@@ -78,9 +78,10 @@ async function clearCloud(token) {
 const cloudData = async (token, ns) => ((await api("GET", "/me/settings", undefined, token)).json[ns] || {}).data || {};
 
 // ---- 瀏覽器 ----
+// 雲端同步依賴登入：account_login 跟著 cloud_sync 的 enabled 一起開關（locked 情境是登入開著、雲端同步鎖住）
 async function featuresJws(on) {
   const flag = typeof on === "object" ? on : { enabled: on, tier: "basic" };
-  return signJws({ iat: Math.floor(Date.now() / 1000), features: { cloud_sync: flag } }, SIGNING_KEY);
+  return signJws({ iat: Math.floor(Date.now() / 1000), features: { cloud_sync: flag, account_login: { enabled: flag.enabled !== false } } }, SIGNING_KEY);
 }
 // 一台「電腦」：獨立的設定檔、全新安裝擴充；cloudOn 決定 /v1/features 回開或關
 async function machine(name, cloudOn) {

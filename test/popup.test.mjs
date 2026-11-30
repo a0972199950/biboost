@@ -707,13 +707,23 @@ describe("cloud backup buttons", () => {
     await env.settle(40);
     return env;
   }
-  test("hidden while the cloud_sync switch is off (the default)", async () => {
-    const env = await bootFlags(null);
-    assert.equal(env.document.getElementById("cloudAdvItem").style.display, "none");
+  // 雲端同步依賴登入：兩個都開才有卡片；只開登入時登入只在歡迎頁，popup 不放入口
+  const BOTH = { account_login: { enabled: true }, cloud_sync: { enabled: true } };
+  for (const [name, features] of [["both switches off (the default)", null], ["only cloud sync on", { cloud_sync: { enabled: true } }], ["only sign-in on", { account_login: { enabled: true } }]]) {
+    test(`hidden while ${name}`, async () => {
+      const env = await bootFlags(features);
+      assert.equal(env.document.getElementById("cloudAdvItem").style.display, "none");
+      assert.equal(env.document.getElementById("cloudBtn"), null);
+      env.close();
+    });
+  }
+  test("only sign-in on: a pending 'open the cloud dialog after sign-in' does nothing", async () => {
+    const env = await bootFlags({ account_login: { enabled: true } }, { cloudOpenOnPopup: Date.now() });
+    assert.equal(env.document.querySelector(".bbcMask"), null);
     env.close();
   });
-  test("switched on: only a settings card above the debug overlay (no button on the home screen); Manage opens the dialog", async () => {
-    const env = await bootFlags({ cloud_sync: { enabled: true } });
+  test("both switches on: only a settings card above the debug overlay (no button on the home screen); Manage opens the dialog", async () => {
+    const env = await bootFlags(BOTH);
     const item = env.document.getElementById("cloudAdvItem"), adv = env.document.getElementById("cloudAdvBtn");
     assert.equal(item.style.display, "");
     assert.equal(env.document.getElementById("cloudBtn"), null, "no cloud backup button on the home screen");
@@ -730,20 +740,20 @@ describe("cloud backup buttons", () => {
     env.close();
   });
   test("after signing in from the popup, the reopened popup goes straight to the cloud backup dialog (once)", async () => {
-    const env = await bootFlags({ cloud_sync: { enabled: true } }, { cloudOpenOnPopup: Date.now() });
+    const env = await bootFlags(BOTH, { cloudOpenOnPopup: Date.now() });
     assert.ok(env.document.querySelector(".bbcMask"), "dialog opened by itself");
     assert.equal(env.document.getElementById("advancedView").style.display, "block", "on the settings page");
     assert.equal("cloudOpenOnPopup" in env.storage, false, "only once");
     env.close();
   });
   test("a stale request to open the dialog is ignored", async () => {
-    const env = await bootFlags({ cloud_sync: { enabled: true } }, { cloudOpenOnPopup: Date.now() - 5 * 60 * 1000 });
+    const env = await bootFlags(BOTH, { cloudOpenOnPopup: Date.now() - 5 * 60 * 1000 });
     assert.equal(env.document.querySelector(".bbcMask"), null);
     assert.equal("cloudOpenOnPopup" in env.storage, false);
     env.close();
   });
   test("the settings card shows the account on the left and a green check next to 'Auto sync' while it is on", async () => {
-    const env = await bootFlags({ cloud_sync: { enabled: true } });
+    const env = await bootFlags(BOTH);
     env.chrome.storage.local.set({ cloudAccount: { api: "https://api.biboost.app", token: "t", email: "a@b.c" }, cloudSync: { auto: true, rev: {}, snap: {}, dirty: [] } });
     await env.settle(40);
     assert.equal(env.document.getElementById("cloudState").classList.contains("on"), true);

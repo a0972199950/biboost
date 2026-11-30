@@ -1,7 +1,8 @@
 // src/cloud.js（雲端備份）＋ cloud-ui.js（視窗）。後台用記憶體裡的假伺服器，行為照後台的 /me/settings（rev 樂觀鎖、整份取代）
-import { test, describe, after } from "node:test";
+import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { createEnv, plain, closeAll } from "./helpers/load.mjs";
+import { createEnv, plain, closeAll, testKey } from "./helpers/load.mjs";
+import { signJws } from "../scripts/lib/jws.mjs";
 
 after(closeAll);
 const API = "https://api.biboost.app";
@@ -377,5 +378,114 @@ describe("cloud dialog", () => {
     assert.match(env.document.querySelector(".bbcErr").textContent, /No backup in the cloud yet/);
     assert.ok(env.document.querySelector(".bbcMask"));
     env.close();
+  });
+});
+
+// 歡迎頁的登入／雲端備份面板：account_login（登入）× cloud_sync（雲端同步）。雲端同步依賴登入
+describe("welcome page: sign-in and cloud sync switches", () => {
+  const FEATURES_API = API + "/v1/features";
+  const BACKUP = { extension: { data: { stVideoMb: 9 }, rev: 1, updatedAt: Date.UTC(2026, 10, 1), updatedBy: "extension" } };
+  let key;
+  before(async () => { key = await testKey(); });
+  // features：API 回的開關（null＝連不上、用預設值）；cached：storage 裡上次驗過章的開關；
+  // locked：cloud_sync 開著時 check 回「不能用」（模擬 check 的結果），mark 把結果寫在按鈕的 data-locked
+  async function bootWelcome({ features = null, cached = null, storage = {}, docs = {}, locked = false } = {}) {
+    const jws = features && await signJws({ iat: 2, features }, key.priv, "t1");
+    const st = { ...storage };
+    if (cached) st.featureFlags = { api: API, jws: await signJws({ iat: 1, features: cached }, key.priv, "t1") };
+    const env = createEnv({ htmlFile: "welcome.html", storage: st });
+    const srv = fakeServer(docs);
+    env.fetchHandler = (url, init) => {
+      if (url === FEATURES_API) {
+        if (!jws) throw new TypeError("Failed to fetch");
+        return { ok: true, status: 200, json: () => Promise.resolve({ ok: true, jws }) };
+      }
+      return srv.handle(url, init);
+    };
+    ["i18n.js", "common.js", "features.js", "cloud.js", "cloud-ui.js", "welcome-hero.js"].forEach((f) => env.load(f));
+    const F = env.window.BBFeatures;
+    F.PUBLIC_KEYS.t1 = key.pub;
+    const checked = [];
+    const check = F.check;
+    F.check = (flags, k) => {
+      checked.push(k);
+      return locked && k === "cloud_sync" && F.enabled(flags, k) ? Promise.resolve({ ok: false, reason: "locked" }) : check(flags, k);
+    };
+    F.mark = (el, r) => { el.dataset.locked = r.ok ? "" : r.reason; };
+    env.load("welcome.js");
+    await env.settle(60);
+    return { env, srv, checked };
+  }
+  const $ = (env, sel) => env.document.querySelector(sel);
+  const btnTexts = (env) => [...env.document.querySelectorAll("#cloudPanel .bbcBtn")].filter((b) => !b.closest("[hidden]")).map((b) => b.textContent);
+  const settingsCalls = (srv) => srv.calls.filter((c) => c.path === "/me/settings").length;
+
+  for (const [name, features] of [["both off (the default)", null], ["only cloud sync on", { cloud_sync: { enabled: true } }]]) {
+    test(`${name}: no panel, just the welcome text and 'Get started'`, async () => {
+      const { env } = await bootWelcome({ features, storage: ACCOUNT });
+      assert.equal($(env, "#cloudPanel").hidden, true);
+      assert.equal($(env, ".bbcCard"), null);
+      assert.equal($(env, "#startBtn").textContent, "Get started");
+      env.close();
+    });
+  }
+
+  test("only sign-in on, signed out: Google sign-in and 'Maybe later'; never locked", async () => {
+    const { env, checked } = await bootWelcome({ features: { account_login: { enabled: true } } });
+    assert.equal($(env, "#cloudPanel").hidden, false);
+    assert.deepEqual(btnTexts(env), ["Sign in with Google", "Maybe later"]);
+    assert.equal($(env, ".bbcBtn.google").dataset.locked, "", "not locked");
+    assert.equal(checked.includes("account_login"), false, "the sign-in switch never goes through check");
+    assert.equal($(env, "#startBtn").textContent, "Get started");
+    env.close();
+  });
+
+  test("only sign-in on, signed in: just the account, no restore question, 'Get started'; never asks the cloud", async () => {
+    const { env, srv } = await bootWelcome({ features: { account_login: { enabled: true } }, storage: ACCOUNT, docs: BACKUP });
+    assert.match($(env, "#cloudPanel").textContent, /Signed in as me@example\.com/);
+    assert.equal($(env, ".bbcAsk"), null);
+    assert.deepEqual(btnTexts(env), []);
+    assert.equal($(env, "#startBtn").textContent, "Get started");
+    assert.equal($(env, "#startBtn").classList.contains("skip"), false);
+    assert.equal(settingsCalls(srv), 0);
+    env.close();
+  });
+
+  test("both on, signed in with a backup: asks to restore, bottom button is 'Skip and get started' (same as before)", async () => {
+    const { env } = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, storage: ACCOUNT, docs: BACKUP });
+    assert.equal($(env, ".bbcAsk").hidden, false);
+    assert.deepEqual(btnTexts(env), ["Restore from cloud"]);
+    assert.equal($(env, "#startBtn").textContent, "Skip and get started");
+    assert.equal($(env, "#startBtn").classList.contains("skip"), true);
+    env.close();
+  });
+
+  test("both on but check says cloud sync is not allowed: panel stays, buttons are locked (same as before)", async () => {
+    const { env } = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, locked: true });
+    assert.deepEqual(btnTexts(env), ["Sign in with Google", "Maybe later"]);
+    assert.equal($(env, ".bbcBtn.google").dataset.locked, "locked");
+    env.close();
+  });
+
+  test("only sign-in on while check would lock cloud sync: the sign-in button is not locked", async () => {
+    const { env } = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: false } }, locked: true });
+    assert.equal($(env, ".bbcBtn.google").dataset.locked, "");
+    env.close();
+  });
+
+  test("switches change after loading: the panel follows (sign-in only → both on → sign-in off)", async () => {
+    const { env } = await bootWelcome({ cached: { account_login: { enabled: true } }, features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, storage: ACCOUNT, docs: BACKUP });
+    await env.settle(200); // 快取的開關先畫一次，API 的新開關驗完章再畫一次
+    assert.equal($(env, ".bbcAsk").hidden, false, "remounted with cloud sync after the fresh answer");
+    assert.equal(env.document.querySelectorAll("#cloudPanel .bbcCard").length, 1);
+    assert.equal($(env, "#startBtn").textContent, "Skip and get started");
+    env.close();
+    const { env: off } = await bootWelcome({ cached: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, features: { cloud_sync: { enabled: true } }, storage: ACCOUNT, docs: BACKUP });
+    await off.settle(200);
+    assert.equal($(off, "#cloudPanel").hidden, true);
+    assert.equal($(off, ".bbcCard"), null);
+    assert.equal($(off, "#startBtn").textContent, "Get started");
+    assert.equal($(off, "#startBtn").classList.contains("skip"), false);
+    off.close();
   });
 });

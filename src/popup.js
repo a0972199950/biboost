@@ -582,7 +582,8 @@ if (detectBrowser() !== "safari") {
 syncRateRow();
 // 雲端備份（cloud.js／cloud-ui.js）：只在進階設定，是 debug 疊層上面的一張選項卡片（右邊「管理」打開視窗，
 // 說明底下一列：左邊登入的 email 或「未登入」，右邊「自動同步」：登入且開著＝綠色圓圈勾，其他＝灰色）。
-// 能不能用看 BBFeatures.check：功能開關 cloud_sync 關閉（off）時都收起來；其他不能用的情況由 BBFeatures.mark 標示在按鈕上
+// 能不能用看 BBFeatures.check(cloud_sync)：關閉（off）時收起來；其他不能用的情況由 BBFeatures.mark 標示在按鈕上。
+// 雲端同步依賴登入：功能開關 account_login 關著時一律收起來（只開登入時，登入只在歡迎頁，popup 不放入口）
 // 從 popup 的雲端備份視窗登入：登入視窗那頭換完 token 後，background 關掉登入視窗、重新打開 popup，並留下 cloudOpenOnPopup（時間）；
 // popup 看到就直接打開進階設定與雲端備份視窗（使用者要求：登入完只留 popup 這一個，不要登入視窗裡再一個）
 var OPEN_ON_POPUP_MS = 60 * 1000;
@@ -614,7 +615,8 @@ showCloudState();
 try { chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && (ch.cloudAccount || ch.cloudSync)) showCloudState(); }); } catch (e) {}
 BBFeatures.watch(function (flags) {
   if (donateByFlag) setDonateVisible(BBFeatures.enabled(flags, "donate"));
-  BBFeatures.check(flags, "cloud_sync").then(setCloudVisible);
+  var login = BBFeatures.enabled(flags, "account_login");
+  BBFeatures.check(flags, "cloud_sync").then(function (r) { setCloudVisible(login ? r : { ok: false, reason: "off" }); });
 });
 // 視窗裡按「從雲端恢復設定」把雲端的設定寫進 storage 後，popup 畫面還是打開時讀的舊值：重新載入（等打勾動畫播完、視窗關掉）
 try {

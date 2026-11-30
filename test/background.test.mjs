@@ -392,13 +392,13 @@ describe("cloud backup in the background", () => {
     env.load("cloud.js").load("background.js");
     return env;
   }
-  test("fresh install always opens the welcome page (the cloud part checks cloud_sync itself)", async () => {
+  test("fresh install always opens the welcome page (the sign-in / cloud part checks the switches itself)", async () => {
     const off = await bootWith(null);
     off.onInstalledListeners[0]({ reason: "install" });
     await off.settle(60);
     assert.ok(off.createdTabs.some((t) => t.url === "chrome-extension://bcs-test/welcome.html"));
     off.close();
-    const on = await bootWith({ cloud_sync: { enabled: true } });
+    const on = await bootWith({ account_login: { enabled: true }, cloud_sync: { enabled: true } });
     on.onInstalledListeners[0]({ reason: "install" });
     await on.settle(60);
     assert.ok(on.createdTabs.some((t) => t.url === "chrome-extension://bcs-test/welcome.html"));

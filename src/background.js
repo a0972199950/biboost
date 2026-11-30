@@ -25,7 +25,7 @@ if (typeof BBCdnList === "undefined" && typeof importScripts === "function") imp
 
 // 7) 雲端備份（cloud.js）：自動同步在這裡跑（監看設定變動、上傳到雲端）
 BBCloud.attachBackground();
-// 全新安裝開歡迎頁（小視窗，跟問題回報一樣）。雲端備份那塊只在功能開關 cloud_sync 開著時出現（welcome.js）
+// 全新安裝開歡迎頁（小視窗，跟問題回報一樣）。登入／雲端備份那塊只在功能開關 account_login 開著時出現（welcome.js）
 function openWelcome() {
   openExtWindow(chrome.runtime.getURL("welcome.html"), 500, 700);
 }

@@ -5,6 +5,7 @@
 //            未登入：說明＋「使用 Google 登入」「稍後再說」（上下排，稍後再說呼叫 onLater）
 //            已登入：「要從雲端恢復設定嗎？」＋主色按鈕「從雲端恢復」＋上次備份時間；雲端沒有備份就只寫「雲端還沒有備份」。
 //            沒有「備份到雲端」、自動同步開關（一打開就會拿全新的預設值蓋掉雲端的備份）、取消、登出（登出只在 popup 的視窗）
+//     noSync：（fresh）不能雲端同步（功能開關只開了登入）：已登入時只寫「已登入：email」，不問要不要恢復、不碰雲端
 //     back：登入在同一個視窗換頁，登入完 auth.html 換回這個擴充頁面（歡迎頁）
 //     onDone：成功動畫播完後呼叫（關掉視窗）
 //     onLater、laterText：fresh 未登入時的「稍後再說」
@@ -150,9 +151,10 @@ var BBCloudUI = (function () {
     }
     function notify(state) { if (alive && typeof opts.onState === "function") opts.onState(state, card); }
     function lastText(l) { return l ? t("cloudLastBackup").replace("{time}", timeText(l.at)) : t("cloudNoBackup"); }
-    // 歡迎頁（剛安裝）登入後：只問要不要從雲端恢復。確定雲端有備份才出現問句與按鈕
+    // 歡迎頁（剛安裝）登入後：只問要不要從雲端恢復（noSync 時連這個也沒有）。確定雲端有備份才出現問句與按鈕
     function renderFreshAccount(st) {
       card.appendChild(el("p", "bbcEmail", t("cloudSignedInAs").replace("{email}", st.account.email || "—")));
+      if (opts.noSync) return notify({ signedIn: true, canRestore: false });
       var ask = card.appendChild(el("p", "bbcAsk", t("cloudRestoreAsk")));
       var btns = card.appendChild(el("div", "bbcBtns"));
       btns.appendChild(actionBtn(t("cloudRestoreShort"), "", function () { return BBCloud.restore(); }, t("cloudRestoreDone"), "primary center", ICON_DOWN));

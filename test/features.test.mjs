@@ -42,13 +42,13 @@ describe("src/features.js（擴充）", () => {
   test("refresh stores the signed answer; load re-verifies it every time", async () => {
     const { env, fx } = boot({ answer: { ok: true, jws: await sign({ donate: { enabled: false }, extra: { enabled: false, group: "x" } }) } });
     const flags = plain(await fx.refresh());
-    assert.deepEqual(flags, { donate: { enabled: false }, cloud_sync: { enabled: false }, extra: { enabled: false, group: "x" } });
+    assert.deepEqual(flags, { donate: { enabled: false }, cloud_sync: { enabled: false }, account_login: { enabled: false }, extra: { enabled: false, group: "x" } });
     assert.equal(env.storage.featureFlags.api, "https://api.biboost.app");
     assert.equal(fx.enabled(await fx.load(), "donate"), false);
     // 有人改了 storage 裡的 payload：驗不過 → 回到預設值
     const [h, , s] = env.storage.featureFlags.jws.split(".");
     env.storage.featureFlags.jws = [h, Buffer.from(JSON.stringify({ iat: 1, features: { donate: { enabled: true, group: "x" } } })).toString("base64url"), s].join(".");
-    assert.deepEqual(plain(await fx.load()), { donate: { enabled: true }, cloud_sync: { enabled: false } });
+    assert.deepEqual(plain(await fx.load()), { donate: { enabled: true }, cloud_sync: { enabled: false }, account_login: { enabled: false } });
     env.close();
   });
 

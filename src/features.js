@@ -16,7 +16,11 @@ var BBFeatures = (function () {
   // 預設值（同 scripts/lib/features.mjs 的 FEATURES，測試會比對）
   var DEFAULTS = {
     donate: { enabled: true },
-    cloud_sync: { enabled: false } // 雲端備份（cloud.js）：測完再到後台打開
+    // 雲端同步（cloud.js 的備份、恢復、自動同步）：popup 的雲端備份卡片、歡迎頁登入後的「從雲端恢復」。
+    // 依賴登入：account_login 關著時就算這個開著也收起來。照舊經過 check（鎖頭）
+    cloud_sync: { enabled: false },
+    // 登入流程（歡迎頁的 Google 登入）：只看 enabled，不經過 check 的其他判斷（那些判斷可能要先登入，登入不能被它們擋住）
+    account_login: { enabled: false }
   };
   var STORE_KEY = "featureFlags";
   // guardPage 的預設文字，key 是 common.js 的 uiLangCode()
