@@ -84,6 +84,105 @@ function setRichText(el, str) {
 }
 function openTab(url) { try { chrome.tabs.create({ url: url }); } catch (e) { window.open(url, "_blank"); } }
 
+// ---- 獨立視窗（chrome.windows.create 的 popup 型）跟著內容調整大小 ----
+// 帳號視窗、登入小視窗（welcome.html?login=1、auth.html）、歡迎頁用。background 開視窗時只能猜大小，
+// 瀏覽器的預設縮放、語言的字數、畫面換了（驗證碼、選用模組的畫面、對話框）都會改變內容高度，裝不下就被擠壓或要捲動。
+// opts.width：內容要的寬度（CSS px，不含捲軸），第一次（或 setWidth 之後）調一次寬度，之後只調高度——
+// 寬度固定，調高度就不會讓文字重新換行，不會「量尺寸 → 調視窗 → 換行改變 → 再量」一直循環
+// （高度量的是內容本身、縮放倍率直接讀，算一次就對；內容比螢幕高時夾在螢幕高度，再量也是同一個值）。
+// opts.minHeight：最少的內容高度（CSS px）。登入會在同一個視窗換到 Google 等登入頁，太矮會擠到那些頁面。
+// 視窗的單位是螢幕像素、內容是 CSS 像素，差頁面縮放（chrome.tabs.getZoom）；不超過螢幕可用範圍，超出就把視窗往上、往左移。
+// 只調 type popup 而且是一般狀態（不是最大化、全螢幕）的視窗；一般分頁、沒有 chrome.windows（Safari 等）什麼都不做。
+// 調過之後只再量一次，使用者自己拉大小不會被拉回來，除非內容又變了。最多調 40 次
+function bbFitWindow(opts) {
+  opts = opts || {};
+  var api = { refit: function () {}, setWidth: function () {} };
+  if (typeof window === "undefined" || typeof document === "undefined" || typeof chrome === "undefined" ||
+      !chrome.windows || typeof chrome.windows.getCurrent !== "function" || typeof chrome.windows.update !== "function") return api;
+  var width = opts.width || 0, widthDone = !width, count = 0, timer = 0, busy = false, again = false;
+  function needHeight() {
+    var bottom = 0;
+    Array.prototype.forEach.call(document.body ? document.body.children : [], function (el) {
+      if (/^(SCRIPT|STYLE|TEMPLATE|DIALOG)$/.test(el.tagName)) return;
+      var cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.position === "fixed" || cs.position === "absolute") return;
+      bottom = Math.max(bottom, el.getBoundingClientRect().bottom + window.scrollY + (parseFloat(cs.marginBottom) || 0));
+    });
+    // 開著的對話框：內容比視窗高時讓視窗長高（對話框上下各留一點空間）
+    var dialog = document.querySelector("dialog[open]");
+    if (dialog) bottom = Math.max(bottom, dialog.scrollHeight + 48);
+    return Math.ceil(bottom);
+  }
+  function zoom(cb) {
+    try {
+      chrome.tabs.getCurrent(function (tab) {
+        void chrome.runtime.lastError;
+        if (!tab || typeof chrome.tabs.getZoom !== "function") return cb(1);
+        chrome.tabs.getZoom(tab.id, function (z) { void chrome.runtime.lastError; cb(z > 0 ? z : 1); });
+      });
+    } catch (e) { cb(1); }
+  }
+  // changed：剛調過視窗，等大小生效、重新排版後再量一次；那一次再量就不再自己接著量（內容變了才會再量）
+  var followUp = false;
+  function finish(changed) {
+    busy = false;
+    var next = changed && !followUp;
+    followUp = next;
+    if (again || next) { again = false; schedule(next ? 200 : 60); }
+  }
+  function fit() {
+    if (busy) { again = true; return; }
+    if (count >= 40) return;
+    busy = true;
+    try {
+      chrome.windows.getCurrent(function (w) {
+        void chrome.runtime.lastError;
+        if (!w || w.type !== "popup" || (w.state && w.state !== "normal") || !(w.width > 0) || !(w.height > 0)) return finish(false);
+        zoom(function (z) {
+          var frameW = w.width - window.innerWidth * z, frameH = w.height - window.innerHeight * z;
+          var availW = screen.availWidth || w.width, availH = screen.availHeight || w.height;
+          var upd = {};
+          if (!widthDone) {
+            var tw = Math.min(Math.max(Math.round(width * z + frameW), 320), availW);
+            if (Math.abs(tw - w.width) >= 4) upd.width = tw;
+            widthDone = true;
+          }
+          var th = Math.min(Math.max(Math.round(Math.max(needHeight(), opts.minHeight || 0) * z + frameH), 240), availH);
+          if (Math.abs(th - w.height) >= 4) upd.height = th;
+          if (upd.width == null && upd.height == null) return finish(false);
+          var sTop = screen.availTop || 0, sLeft = screen.availLeft || 0;
+          var nh = upd.height || w.height, nw = upd.width || w.width;
+          if (w.top != null && w.top + nh > sTop + availH) upd.top = Math.max(sTop, sTop + availH - nh);
+          if (w.left != null && w.left + nw > sLeft + availW) upd.left = Math.max(sLeft, sLeft + availW - nw);
+          count++;
+          chrome.windows.update(w.id, upd, function () { void chrome.runtime.lastError; finish(true); });
+        });
+      });
+    } catch (e) { finish(false); }
+  }
+  function schedule(ms) {
+    clearTimeout(timer);
+    timer = setTimeout(fit, ms == null ? 80 : ms);
+  }
+  // 內容變了（大小、換畫面、對話框開關）就重新量；不監聽視窗的 resize（使用者自己拉的大小不拉回來）
+  function changed() { followUp = false; schedule(); }
+  try {
+    var ro = typeof ResizeObserver === "function" ? new ResizeObserver(changed) : null;
+    var watch = function (el) { if (ro && el.nodeType === 1 && !/^(SCRIPT|STYLE)$/.test(el.tagName)) ro.observe(el); };
+    Array.prototype.forEach.call(document.body.children, watch);
+    new MutationObserver(function (list) {
+      list.forEach(function (m) {
+        Array.prototype.forEach.call(m.addedNodes || [], function (n) { if (n.parentNode === document.body) watch(n); });
+      });
+      changed();
+    }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open", "hidden"] });
+  } catch (e) {}
+  schedule(0);
+  api.refit = changed;
+  api.setWidth = function (n) { width = n; widthDone = !n; changed(); };
+  return api;
+}
+
 // ---- formatting ----
 var QN_LABELS = {
   6: "240P", 16: "360P", 32: "480P", 64: "720P", 74: "720P60",

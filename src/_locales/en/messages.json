@@ -1104,19 +1104,37 @@
     "message": "You can sign in to {browser} in up to {n} places at once. Signing in again beyond the limit signs out the oldest session."
   },
   "accountAdd": {
-    "message": "Add"
+    "message": "Link"
   },
   "accountLinked": {
-    "message": "{provider} sign-in added."
+    "message": "{provider} was linked as a sign-in method."
   },
   "accountUnlink": {
     "message": "Unlink"
   },
   "accountUnlinkConfirm": {
-    "message": "Unlink {provider} sign-in? You'll first verify your identity with {provider}. When you return, we'll unlink it automatically."
+    "message": "Unlink {provider}? Next, you'll sign in once with this {provider} account to confirm. When you return, it's unlinked automatically."
   },
   "accountUnlinked": {
-    "message": "{provider} sign-in unlinked."
+    "message": "{provider} was unlinked."
+  },
+  "accountEmailLabel": {
+    "message": "Email"
+  },
+  "accountBound": {
+    "message": "Linked"
+  },
+  "accountUnlinkTitle": {
+    "message": "Unlink a sign-in method"
+  },
+  "accountUnlinkYes": {
+    "message": "Yes, unlink"
+  },
+  "accountFailTitle": {
+    "message": "Couldn't complete that"
+  },
+  "accountDeleteOpen": {
+    "message": "I want to delete my account"
   },
   "accountMethodMissing": {
     "message": "This sign-in method is no longer linked."

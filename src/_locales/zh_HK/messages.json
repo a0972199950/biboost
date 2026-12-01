@@ -1104,19 +1104,37 @@
     "message": "{browser} 最多可以同時喺 {n} 個地方登入。超出上限就會登出最早嗰次登入。"
   },
   "accountAdd": {
-    "message": "加入"
+    "message": "綁定"
   },
   "accountLinked": {
-    "message": "已加入 {provider} 登入。"
+    "message": "已經綁定 {provider} 登入方式。"
   },
   "accountUnlink": {
-    "message": "解除"
+    "message": "解除綁定"
   },
   "accountUnlinkConfirm": {
-    "message": "解除 {provider} 登入？撳「解除」之後會先用 {provider} 登入確認係你本人，返嚟就會自動解除。"
+    "message": "要解除 {provider} 嗎？跟住會請你用呢個 {provider} 帳戶登入一次確認，返嚟就會自動解除。"
   },
   "accountUnlinked": {
-    "message": "已解除 {provider} 登入。"
+    "message": "已經解除綁定 {provider} 登入方式。"
+  },
+  "accountEmailLabel": {
+    "message": "Email"
+  },
+  "accountBound": {
+    "message": "已綁定"
+  },
+  "accountUnlinkTitle": {
+    "message": "解除綁定登入方式"
+  },
+  "accountUnlinkYes": {
+    "message": "確定解除綁定"
+  },
+  "accountFailTitle": {
+    "message": "做唔到"
+  },
+  "accountDeleteOpen": {
+    "message": "我要刪除帳戶"
   },
   "accountMethodMissing": {
     "message": "呢種登入方式已經解除咗。"

@@ -1,4 +1,7 @@
 <!doctype html>
+<!-- 帳號視窗（background 開的小視窗）。版面、元件照網站的 /account（biboost-web/apps/web/app/account）：
+     白色頁首＋粉紅線、灰底上的白色圓角卡片（帳號、選用模組的卡片、刪除帳號〔紅框〕），登入方式每一列是 logo＋名稱＋「已綁定」標籤，
+     確認與結果都用置中的對話框（遮罩＋卡片）。視窗大小由 common.js 的 bbFitWindow 依內容調整 -->
 <html>
 <head>
   <meta charset="utf-8" />
@@ -6,66 +9,152 @@
   <title></title>
   <script src="theme.js"></script>
   <style>
-    :root {
+    :root, :root[data-theme="light"] {
       color-scheme: light;
-      --bg: #f4f5f7; --raised: #fff; --text: #18191c; --muted: #61666d;
-      --border: #e3e5e7; --accent: #c3315e; --danger: #b3261e;
+      --bg: #f4f5f7; --text: #18191c; --muted: #61666d; --border: #e3e5e7; --control-bg: #fff; --raised: #fff;
+      --accent: #fb7299; --accent-hover: #e85c86; --accent-text: #fff; --hover-bg: #ffecf1; --link: #00aeec;
+      --ok: #2ba471; --danger: #d93025; --danger-hover: #b3261e; --danger-soft: rgba(217, 48, 37, .1);
+      --warn: #b36b00; --warn-bg: #fff4e5; --badge-bg: #ffecf1;
     }
     :root[data-theme="dark"] {
       color-scheme: dark;
-      --bg: #141416; --raised: #232326; --text: #eaeaea; --muted: #a3a3aa;
-      --border: #46464a; --accent: #73cce8; --danger: #ff8981;
+      --bg: #141416; --text: #eaeaea; --muted: #a3a3aa; --border: rgba(128, 128, 128, .4); --control-bg: rgba(255, 255, 255, .04); --raised: #232326;
+      --accent: #00a1d6; --accent-hover: #0090c0; --accent-text: #fff; --hover-bg: rgba(0, 161, 214, .12); --link: #00a1d6;
+      --ok: #3ddc84; --danger: #ff6b6b; --danger-hover: #c62828; --danger-soft: rgba(224, 0, 0, .1);
+      --warn: #e08a00; --warn-bg: rgba(240, 160, 32, .12); --badge-bg: rgba(0, 161, 214, .18);
     }
-    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
-    header { padding: 12px 16px; background: var(--raised); border-bottom: 3px solid #fb7299; }
-    header img { width: 28px; height: 28px; vertical-align: middle; margin-inline-end: 8px; }
-    main { max-width: 440px; margin: auto; padding: 16px; }
-    h1, h2, p { margin: 0 0 8px; }
-    h1 { font-size: 20px; }
-    h2 { font-size: 16px; }
-    #accountEmail { font-weight: 600; overflow-wrap: anywhere; }
-    #accountLimit, .hint { color: var(--muted); }
-    #accountNotice:empty, #accountError:empty, #dialogError:empty { display: none; }
-    .error { color: var(--danger); }
-    .card { padding: 12px; margin: 12px 0; background: var(--raised); border: 1px solid var(--border); border-radius: 10px; }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
-    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-    button { padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--raised); color: inherit; font: inherit; cursor: pointer; }
-    button:hover:not(:disabled) { border-color: var(--accent); }
-    button:disabled { opacity: .55; cursor: default; }
-    button.danger { color: var(--danger); border-color: var(--danger); }
-    dialog { max-width: 400px; width: calc(100% - 32px); max-height: calc(100% - 32px); box-sizing: border-box; padding: 16px; background: var(--raised); color: var(--text); border: 1px solid var(--border); border-radius: 10px; }
-    dialog::backdrop { background: rgba(0, 0, 0, .5); }
-    dialog.danger { border-color: var(--danger); }
-    label { display: block; margin: 10px 0; }
-    label input { margin-inline-end: 6px; vertical-align: middle; }
+    html, body { margin: 0; }
+    body { min-height: 100vh; background: var(--bg); color: var(--text);
+      font: 14px/1.55 -apple-system, "Segoe UI", "Microsoft JhengHei", "Microsoft YaHei", "Hiragino Sans", "Apple SD Gothic Neo", sans-serif; }
+    :lang(ja) { word-break: auto-phrase; line-break: strict; }
+    :lang(ko) { word-break: keep-all; overflow-wrap: break-word; }
+    button { font: inherit; color: inherit; }
+    a { color: var(--link); }
     [hidden] { display: none !important; }
+
+    /* 頁首：白底＋粉紅線（同網站 .acctTop、擴充的 auth.html） */
+    .acctTop { display: flex; align-items: center; gap: 10px; padding: 12px 18px; background: var(--raised); border-bottom: 3px solid #fb7299; }
+    .acctTop img { width: 34px; height: 34px; flex: none; }
+    .acctBrand { flex: 1 1 auto; min-width: 0; }
+    .acctBrand b { display: block; font-size: 16px; line-height: 1.25; }
+    .acctBrand small { display: block; color: var(--muted); font-size: 12px; line-height: 1.3; }
+
+    /* 內容：卡片一張一張往下排 */
+    .acctMain { max-width: 440px; margin: 0 auto; padding: 18px 16px 28px; }
+    .acctMain > :not([hidden]) + :not([hidden]), #accountDetails > * + * { margin-top: 14px; }
+    .acctCard { box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); }
+    .acctCard.center { text-align: center; }
+    .acctTitle { margin: 0 0 8px; font-size: 15px; font-weight: 600; }
+    .acctText { margin: 0 0 12px; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+    .acctText:last-child { margin-bottom: 0; }
+    .acctMeta { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+    .acctLabel { font-size: 12px; color: var(--muted); }
+    .acctValue { font-weight: 600; overflow-wrap: anywhere; }
+    .acctSection { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--border); }
+    .acctTitle + .acctSection { padding-top: 0; margin-top: 0; border-top: 0; }
+    .acctErr { margin: 10px 0 0; font-size: 12.5px; color: var(--danger); text-align: left; }
+    .acctErr:empty { display: none; }
+    .acctDanger { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
+    .acctDanger .acctTitle { color: var(--danger); }
+    .acctBusy { text-align: center; color: var(--muted); padding: 40px 0; }
+    .acctSpin { display: inline-block; width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; border: 2px solid var(--border);
+      border-top-color: var(--accent); border-radius: 50%; animation: acctSpin .8s linear infinite; }
+    @keyframes acctSpin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .acctSpin { animation-duration: 3s; } }
+
+    /* 按鈕（同網站 .acctBtn） */
+    .acctBtns { display: flex; flex-direction: column; gap: 8px; }
+    .acctBtns.row { flex-direction: row; flex-wrap: wrap; }
+    .acctBtns.row > .acctBtn { flex: 1 1 0; min-width: 120px; }
+    .acctActions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .acctBtn { display: flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; width: 100%; padding: 9px 14px;
+      border: 1px solid var(--border); border-radius: 8px; background: var(--control-bg); color: inherit; font-weight: 600; cursor: pointer;
+      transition: background-color .15s, border-color .15s, color .15s; }
+    .acctBtn:hover:not(:disabled), .acctBtn:focus-visible { border-color: var(--accent); background: var(--hover-bg); color: var(--accent); outline: none; }
+    .acctBtn:disabled { opacity: .5; cursor: default; }
+    .acctBtn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+    .acctBtn.primary:hover:not(:disabled), .acctBtn.primary:focus-visible { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-text); }
+    .acctBtn.danger { border-color: var(--danger); color: var(--danger); background: transparent; }
+    .acctBtn.danger:hover:not(:disabled), .acctBtn.danger:focus-visible { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); }
+    .acctBtn.dangerSolid { background: var(--danger); border-color: var(--danger); color: #fff; }
+    .acctBtn.dangerSolid:hover:not(:disabled), .acctBtn.dangerSolid:focus-visible { background: var(--danger-hover); border-color: var(--danger-hover); color: #fff; }
+    .acctBtn.slim { width: auto; padding: 6px 12px; font-size: 13px; }
+
+    /* 登入方式：logo＋名稱＋「已綁定」，右邊「解除綁定」／「綁定」（同網站 IdentityList） */
+    .acctIdentities { list-style: none; margin: 6px 0 0; padding: 0; }
+    .acctIdentity { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 6px 0; border-top: 1px solid var(--border); }
+    .acctIdentity:first-child { border-top: 0; }
+    .acctIdentityName { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+    .acctIdentityName svg { width: 18px; height: 18px; flex: none; }
+    .acctIdentity.off .acctIdentityName { color: var(--muted); }
+    .acctBadge { display: inline-block; padding: 1px 10px; border-radius: 999px; background: var(--badge-bg); color: var(--accent); font-size: 12px; font-weight: 600; }
+    .acctBadge.linked { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+
+    /* 對話框（同網站 Modal：遮罩＋置中卡片、右上角 ✕） */
+    dialog.acctModal { box-sizing: border-box; width: calc(100% - 28px); max-width: 420px; max-height: calc(100% - 28px); overflow-y: auto;
+      padding: 18px 18px 16px; border: 0; border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 8px 28px rgba(0, 0, 0, .35); }
+    dialog.acctModal::backdrop { background: rgba(0, 0, 0, .5); -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); }
+    .acctModalTitle { margin: 0 28px 10px 0; font-size: 15px; font-weight: 600; }
+    .acctModalClose { position: absolute; top: 8px; right: 8px; padding: 6px; border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer; }
+    .acctModalClose:hover:not(:disabled), .acctModalClose:focus-visible { color: var(--text); outline: none; }
+    .acctModalClose:disabled { opacity: .4; cursor: default; }
+    #dialogBody > p { margin: 0 0 12px; font-size: 13px; line-height: 1.6; color: var(--muted); }
+    #dialogActions:not(:empty) { margin-top: 14px; }
+    /* 結果的對話框：上面一個打勾（成功）或驚嘆號（失敗），標題置中 */
+    dialog.acctModal.result { text-align: center; }
+    dialog.acctModal.result .acctModalTitle { margin: 0 0 6px; font-size: 16px; }
+    .acctResultIcon { display: block; width: 52px; height: 52px; margin: 6px auto 10px; }
+    .acctResultIcon * { fill: none; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+    .acctResultIcon.ok * { stroke: var(--ok); }
+    .acctResultIcon.fail * { stroke: var(--danger); }
+    .acctCheck { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 10px; font-size: 13px; text-align: left; cursor: pointer; }
+    .acctCheck input { flex: none; width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
   </style>
 </head>
 <body>
-  <header><img src="logo128.png" alt="" /><strong id="accountBrand"></strong></header>
-  <main>
-    <h1 id="accountTitle"></h1>
-    <p id="accountNotice" role="status"></p>
-    <p id="accountError" class="error" role="alert"></p>
-    <div id="accountEmpty" class="actions"></div>
+  <header class="acctTop">
+    <img src="logo128.png" alt="" />
+    <div class="acctBrand"><b id="accountBrand"></b><small id="accountTagline"></small></div>
+  </header>
+  <main class="acctMain">
+    <div id="accountBusy" class="acctBusy" role="status"><span class="acctSpin"></span><span id="accountBusyText"></span></div>
+    <section id="accountEmptyCard" class="acctCard center" hidden>
+      <p id="accountNotice" class="acctText" role="status"></p>
+      <div id="accountEmpty" class="acctBtns"></div>
+    </section>
+    <p id="accountError" class="acctErr" role="alert"></p>
     <div id="accountDetails" hidden>
-      <p id="accountEmail"></p>
-      <p id="accountLimit" hidden></p>
-      <div id="accountExtras"></div>
-      <section class="card" aria-labelledby="identityTitle">
-        <h2 id="identityTitle"></h2>
-        <div id="identityList"></div>
-        <p id="identityHint" class="hint" hidden></p>
+      <section class="acctCard" aria-labelledby="accountTitle">
+        <h1 id="accountTitle" class="acctTitle"></h1>
+        <div class="acctSection">
+          <div id="emailLabel" class="acctLabel"></div>
+          <div id="accountEmail" class="acctValue"></div>
+          <p id="accountLimit" class="acctMeta" hidden></p>
+        </div>
+        <div class="acctSection">
+          <div id="identityTitle" class="acctLabel"></div>
+          <ul id="identityList" class="acctIdentities"></ul>
+          <p id="identityHint" class="acctMeta" hidden></p>
+        </div>
+        <div class="acctSection">
+          <div id="accountActions" class="acctActions"></div>
+        </div>
       </section>
-      <div id="accountActions" class="actions"></div>
+      <div id="accountExtras"></div>
+      <section class="acctCard acctDanger" aria-labelledby="deleteTitle">
+        <h2 id="deleteTitle" class="acctTitle"></h2>
+        <p id="deleteLead" class="acctText"></p>
+        <div id="deleteActions" class="acctBtns"></div>
+      </section>
     </div>
   </main>
-  <dialog id="accountDialog" class="danger" aria-labelledby="dialogTitle">
-    <h2 id="dialogTitle"></h2>
+  <dialog id="accountDialog" class="acctModal" aria-labelledby="dialogTitle">
+    <button type="button" id="dialogClose" class="acctModalClose">✕</button>
+    <div id="dialogIcon"></div>
+    <h2 id="dialogTitle" class="acctModalTitle"></h2>
     <div id="dialogBody"></div>
-    <p id="dialogError" class="error" role="alert"></p>
-    <div id="dialogActions" class="actions"></div>
+    <p id="dialogError" class="acctErr" role="alert"></p>
+    <div id="dialogActions" class="acctBtns row"></div>
   </dialog>
   <script src="i18n.js"></script>
   <script src="common.js"></script>

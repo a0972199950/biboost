@@ -58,12 +58,20 @@ function openWelcome() {
 }
 // 歡迎頁按「開始使用」：關掉歡迎視窗，在一般視窗打開擴充的 popup 一次。
 // action.openPopup：Chrome 127 起不用政策安裝也能呼叫；Firefox 要使用者手勢、其他環境沒有 → 打不開就算了
+// popup 已經開著時不再呼叫 openPopup：Chrome 在 popup 開著時呼叫 openPopup 會失敗（"Failed to open popup."），
+// 而且會把開著的那個 popup 關掉（2026-12-01 用 Chrome for Testing 實測）。登入小視窗完成（包括在選用模組的畫面按了任何按鈕）時
+// popup 已經開著（例如使用者自己點開、或停在側邊），就只關登入視窗，popup 自己會跟著登入狀態重畫
+function popupIsOpen() {
+  if (!chrome.runtime.getContexts) return Promise.resolve(false);
+  return Promise.resolve().then(function () { return chrome.runtime.getContexts({ contextTypes: ["POPUP"] }); })
+    .then(function (c) { return !!(c && c.length); }, function () { return false; });
+}
 function finishWelcome(tabId) {
   var close = tabId != null
     ? new Promise(function (r) { chrome.tabs.remove(tabId, function () { void chrome.runtime.lastError; r(); }); })
     : Promise.resolve();
-  return close.then(function () {
-    if (!chrome.action || typeof chrome.action.openPopup !== "function" || !chrome.windows) return;
+  return close.then(popupIsOpen).then(function (open) {
+    if (open || !chrome.action || typeof chrome.action.openPopup !== "function" || !chrome.windows) return;
     return new Promise(function (r) {
       chrome.windows.getLastFocused({ windowTypes: ["normal"] }, function (w) {
         void chrome.runtime.lastError;
@@ -84,10 +92,7 @@ function finishWelcome(tabId) {
 function loginDone(tabId) {
   function closeLoginTab() { if (tabId != null) chrome.tabs.remove(tabId, function () { void chrome.runtime.lastError; }); }
   if (!chrome.action || typeof chrome.action.openPopup !== "function" || !chrome.windows) return Promise.resolve(false);
-  var popupOpen = chrome.runtime.getContexts
-    ? Promise.resolve(chrome.runtime.getContexts({ contextTypes: ["POPUP"] })).then(function (c) { return !!(c && c.length); }, function () { return false; })
-    : Promise.resolve(false);
-  return popupOpen.then(function (open) {
+  return popupIsOpen().then(function (open) {
     if (open) { closeLoginTab(); return true; }
     return new Promise(function (r) { chrome.storage.local.set({ cloudOpenOnPopup: Date.now() }, r); }).then(function () {
       return new Promise(function (r) {
@@ -406,7 +411,8 @@ function openAccountWindow() {
         // 剛建立還在載入的分頁網址在 pendingUrl
         var ids = (tabs || []).filter(function (t) { var u = t.url || t.pendingUrl; return typeof u === "string" && u.indexOf(url) === 0; })
           .map(function (t) { return t.id; });
-        function open() { openExtWindow(url, 380, 640, done); }
+        // 寬度照網站 /account 的卡片（約 440px）；高度由帳號頁自己依內容調（common.js 的 bbFitWindow）
+        function open() { openExtWindow(url, 480, 680, done); }
         if (!ids.length) return open();
         chrome.tabs.remove(ids, function () { void chrome.runtime.lastError; open(); });
       });

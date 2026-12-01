@@ -17,6 +17,8 @@ document.documentElement.lang = uiLanguage();
   $("brand").textContent = t("brandName");
   $("tagline").textContent = cut > 0 ? name.slice(cut + 3) : "";
 })();
+// 視窗大小跟著內容（common.js 的 bbFitWindow）：驗證碼、選用模組的畫面等高度不同；寬度跟登入小視窗、帳號視窗一樣
+var fitter = bbFitWindow({ width: 440, minHeight: 560 });
 function closeSelf() {
   try { chrome.tabs.getCurrent(function (tab) { if (tab) chrome.tabs.remove(tab.id); else window.close(); }); }
   catch (e) { window.close(); }
@@ -252,6 +254,7 @@ function renderLink(f) {
   // back 要先拿：失敗時 finishLogin 不會回傳它
   chrome.storage.local.get(["cloudAuthPending", "cloudAuthFlow"], function (s) {
     var back = (s && s.cloudAuthPending && s.cloudAuthPending.back) || "";
+    if (back === "welcome.html") fitter.setWidth(472); // 全新安裝的歡迎頁比較寬（welcome.js）
     // 網址沒有 code（重新整理）而 email 驗證做到一半：接著做
     if (!params.code && !params.error && s && s.cloudAuthFlow) { showFlow(s.cloudAuthFlow); return; }
     var optional = back === "account.html" && typeof BBFeatures !== "undefined" && BBFeatures.optional

@@ -31,7 +31,7 @@ test("the extension popup opens an account window, with a tab fallback, closing 
   assert.equal(env.createdTabs[0].url, url);
   assert.deepEqual(removed, []);
   env.chrome.windows = { create: (opts, cb) => {
-    assert.deepEqual(plain(opts), { url, type: "popup", width: 380, height: 640, focused: true });
+    assert.deepEqual(plain(opts), { url, type: "popup", width: 480, height: 680, focused: true });
     cb();
   } };
   open = [{ id: 7, url }, { id: 8, url: url + "#x" }, { id: 9, url: env.chrome.runtime.getURL("popup.html") }, { id: 10 }];
@@ -60,6 +60,37 @@ test("two account-window requests at once leave one window: the second waits and
   await env.settle(80);
   assert.deepEqual(open.map((t) => t.id), [101]);
   env.close();
+});
+
+describe("closing the sign-in / welcome window and opening the popup", () => {
+  // Chrome 在 popup 已經開著時呼叫 openPopup 會失敗並把它關掉：popup 開著就只關視窗
+  function setup(popupOpen) {
+    const env = boot({}, { senderTab: { id: 9, windowId: 4 } });
+    const opened = [], removed = [];
+    env.chrome.runtime.getContexts = () => Promise.resolve(popupOpen ? [{ contextType: "POPUP" }] : []);
+    env.chrome.action = { openPopup: (o) => { opened.push(o); return Promise.resolve(); } };
+    env.chrome.windows = { getLastFocused: (q, cb) => cb({ id: 3 }), update: (id, p, cb) => cb && cb({ id }) };
+    env.chrome.tabs.remove = (id, cb) => { removed.push(id); cb && cb(); };
+    return { env, opened, removed };
+  }
+  for (const type of ["CDN_SWITCHER_WELCOME_DONE", "CDN_SWITCHER_LOGIN_DONE"]) {
+    test(`${type}: the popup is not open → close the window and open the popup once`, async () => {
+      const { env, opened, removed } = setup(false);
+      env.chrome.runtime.sendMessage({ type });
+      await env.settle(30);
+      assert.deepEqual(removed, [9]);
+      assert.deepEqual(plain(opened), [{ windowId: 3 }]);
+      env.close();
+    });
+    test(`${type}: the popup is already open → only close the window, never call openPopup (it would close the popup)`, async () => {
+      const { env, opened, removed } = setup(true);
+      env.chrome.runtime.sendMessage({ type });
+      await env.settle(30);
+      assert.deepEqual(removed, [9]);
+      assert.equal(opened.length, 0);
+      env.close();
+    });
+  }
 });
 
 describe("onInstalled", () => {

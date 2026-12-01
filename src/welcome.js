@@ -76,32 +76,12 @@ function setCloud(on, sync) {
     cloudPanel = BBCloudUI.mount(box, { fresh: true, noSync: !sync || LOGIN_ONLY, back: BACK, onDone: start, onState: onCloudState, onLater: start, laterText: t("cloudCancel") });
   }
 }
-// 視窗高度跟著內容：background 先開 500×700，但瀏覽器的預設縮放（例如 110%）、語言的字數、雲端備份那塊有沒有出現都會改變內容高度，
-// 裝不下就要捲動才看得到「開始使用」（使用者的 Chrome 預設 110% 就發生過）。內容變了或視窗大小變了就重新對齊，最多連調幾次。
-// 視窗高度是螢幕單位、內容是 CSS 單位（差一個縮放倍率 k）：先當 1，調過一次後用實際變化量算出來
-var fit = { tries: 0, k: 1, lastH: 0, lastInner: 0, timer: 0 };
-function fitWindow() {
-  if (!chrome.windows || !chrome.windows.update) return;
-  chrome.windows.getCurrent(function (w) {
-    if (!w || w.type !== "popup" || w.state !== "normal" || location.pathname.indexOf("welcome.html") < 0) return;
-    var need = document.querySelector(".top").offsetHeight + document.querySelector("main").offsetHeight;
-    var diff = need - window.innerHeight;
-    if (Math.abs(diff) < 3 || fit.tries >= 4) return;
-    if (fit.lastH && w.height !== fit.lastH && window.innerHeight !== fit.lastInner) fit.k = (w.height - fit.lastH) / (window.innerHeight - fit.lastInner);
-    fit.lastH = w.height;
-    fit.lastInner = window.innerHeight;
-    fit.tries++;
-    var h = Math.round(w.height + diff * fit.k);
-    chrome.windows.update(w.id, { height: Math.max(360, Math.min(h, screen.availHeight)) }, function () { void chrome.runtime.lastError; });
-  });
-}
-function fitSoon(reset) {
-  if (reset) fit.tries = 0;
-  clearTimeout(fit.timer);
-  fit.timer = setTimeout(fitWindow, 120);
-}
-try { new ResizeObserver(function () { fitSoon(true); }).observe(document.querySelector("main")); } catch (e) {}
-window.addEventListener("resize", function () { fitSoon(false); });
+// 視窗大小跟著內容（common.js 的 bbFitWindow）：background 先開 500×700，但瀏覽器的預設縮放（例如 110%）、語言的字數、
+// 雲端備份那塊有沒有出現都會改變內容高度，裝不下就要捲動才看得到「開始使用」（使用者的 Chrome 預設 110% 就發生過）。
+// 以前這裡自己調高度：縮放倍率用前後兩次的變化量猜，內容一變（ResizeObserver）就把次數歸零重來；視窗變高 → 捲軸消失 →
+// 內容變寬、重新換行 → 高度又變 → 再調，登入成功畫面會一直慢慢變寬。現在寬度只定一次、縮放倍率直接讀，調完就停。
+// 登入小視窗（?login=1）會在同一個視窗換到 Google 等登入頁，所以不要太矮；寬度跟登入回來的 auth.html、帳號視窗一樣，換頁時不會忽寬忽窄
+bbFitWindow({ width: LOGIN_ONLY ? 440 : 472, minHeight: LOGIN_ONLY ? 560 : 0 });
 
 BBFeatures.watch(function (flags) {
   var login = BBFeatures.enabled(flags, "account_login");

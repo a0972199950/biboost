@@ -1107,16 +1107,34 @@
     "message": "連携する"
   },
   "accountLinked": {
-    "message": "{provider} との連携が完了しました。"
+    "message": "{provider} を連携しました。"
   },
   "accountUnlink": {
     "message": "連携を解除"
   },
   "accountUnlinkConfirm": {
-    "message": "{provider} との連携を解除しますか？まず {provider} にログインして本人確認を行います。戻ると自動的に連携が解除されます。"
+    "message": "{provider} の連携を解除しますか？ 次に、この {provider} アカウントでもう一度ログインして確認していただきます。戻ると自動的に解除されます。"
   },
   "accountUnlinked": {
-    "message": "{provider} との連携を解除しました。"
+    "message": "{provider} の連携を解除しました。"
+  },
+  "accountEmailLabel": {
+    "message": "メールアドレス"
+  },
+  "accountBound": {
+    "message": "連携済み"
+  },
+  "accountUnlinkTitle": {
+    "message": "ログイン方法の連携を解除"
+  },
+  "accountUnlinkYes": {
+    "message": "連携を解除する"
+  },
+  "accountFailTitle": {
+    "message": "完了できませんでした"
+  },
+  "accountDeleteOpen": {
+    "message": "アカウントを削除する"
   },
   "accountMethodMissing": {
     "message": "このログイン方法はすでに連携が解除されています。"

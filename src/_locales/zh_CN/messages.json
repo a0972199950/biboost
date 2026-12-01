@@ -1104,19 +1104,37 @@
     "message": "{browser} 最多同时登录 {n} 处，超出时会退出最早的一次登录。"
   },
   "accountAdd": {
-    "message": "添加"
+    "message": "绑定"
   },
   "accountLinked": {
-    "message": "已添加 {provider} 登录。"
+    "message": "已绑定 {provider} 登录方式。"
   },
   "accountUnlink": {
-    "message": "解绑"
+    "message": "解除绑定"
   },
   "accountUnlinkConfirm": {
-    "message": "解绑 {provider} 登录？点击「解绑」后会先使用 {provider} 登录确认是你本人，返回后会自动解绑。"
+    "message": "要解除 {provider} 吗？接下来会请你用这个 {provider} 账号登录一次确认，返回后会自动解除。"
   },
   "accountUnlinked": {
-    "message": "已解绑 {provider} 登录。"
+    "message": "已解除绑定 {provider} 登录方式。"
+  },
+  "accountEmailLabel": {
+    "message": "Email"
+  },
+  "accountBound": {
+    "message": "已绑定"
+  },
+  "accountUnlinkTitle": {
+    "message": "解除绑定登录方式"
+  },
+  "accountUnlinkYes": {
+    "message": "确定解除绑定"
+  },
+  "accountFailTitle": {
+    "message": "没有完成"
+  },
+  "accountDeleteOpen": {
+    "message": "我要删除账号"
   },
   "accountMethodMissing": {
     "message": "此登录方式已解绑。"

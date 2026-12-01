@@ -218,7 +218,10 @@ export function createEnv(opts = {}) {
       local,
       session,
       ...(sync ? { sync } : {}),
-      onChanged: { addListener: (fn) => onChangedListeners.push(fn) }
+      onChanged: {
+        addListener: (fn) => onChangedListeners.push(fn),
+        removeListener: (fn) => { const i = onChangedListeners.indexOf(fn); if (i >= 0) onChangedListeners.splice(i, 1); }
+      }
     },
     i18n: {
       getMessage: (k) => (enMessages[k] && enMessages[k].message) || "",

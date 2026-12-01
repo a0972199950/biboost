@@ -56,12 +56,16 @@ test("opening requests /me; renders limits and linked providers and passes the u
   assert.deepEqual(env.calls.map((call) => [call.path, call.auth]), [["/me", `Bearer ${account.token}`]]);
   assert.equal($(env, "#accountEmail").textContent, "me@example.com");
   assert.match($(env, "#accountLimit").textContent, /Edge.*5/);
-  assert.match($(env, "#identityList").textContent, /Google ✔/);
+  // 每一列：logo＋名稱，已綁定的多一個「Linked」標籤；沒綁的按鈕是「Link」
+  const rows = [...env.document.querySelectorAll("#identityList li")];
+  assert.deepEqual(rows.map((row) => row.querySelector(".acctIdentityName").textContent), ["GoogleLinked", "Apple", "LINE"]);
+  assert.deepEqual(rows.map((row) => !!row.querySelector("svg")), [true, true, true]);
+  assert.deepEqual(rows.map((row) => row.querySelector("button")?.textContent ?? null), [null, "Link", "Link"]);
   assert.match($(env, "#identityHint").textContent, /at least one/);
   assert.equal(byText(env, "Unlink"), undefined);
   assert.deepEqual(result, data);
   assert.equal($(env, "#accountExtras").textContent, "extra content");
-  $(env, "[aria-label='Add LINE']").click();
+  $(env, "[aria-label='Link LINE']").click();
   await env.settle(30);
   assert.equal(env.storage.cloudAuthPending.back, "account.html");
   assert.equal(env.storage.cloudAuthPending.purpose, "link");
@@ -74,8 +78,9 @@ test("unlink requires confirming with the exact provider, and the verified retur
   const env = boot();
   await env.settle(30);
   $(env, "[aria-label='Unlink LINE']").click();
-  assert.match($(env, "#dialogBody").textContent, /verify your identity with LINE/);
-  $(env, "#dialogActions button.danger").click();
+  assert.equal($(env, "#dialogTitle").textContent, "Unlink a sign-in method");
+  assert.match($(env, "#dialogBody").textContent, /sign in once with this LINE account/);
+  $(env, "#dialogActions button.dangerSolid").click();
   await env.settle(40);
   assert.equal(env.storage.cloudAuthPending.purpose, "reauth");
   assert.equal(env.storage.cloudAuthPending.provider, "line");
@@ -95,8 +100,33 @@ test("unlink requires confirming with the exact provider, and the verified retur
     ["GET", "/me", undefined], ["POST", "/auth/unlink", { provider: "line" }], ["GET", "/me", undefined]
   ]);
   assert.equal(after.storage.cloudAfter, undefined);
-  assert.equal($(after, "#accountNotice").textContent, "LINE sign-in unlinked.");
+  // 結果用對話框（打勾＋標題＋關閉），不是頂端一行字
+  assert.equal($(after, "dialog").open, true);
+  assert.equal($(after, "#dialogTitle").textContent, "LINE was unlinked.");
+  assert.ok($(after, "#dialogIcon svg.ok"));
+  click(after, "Close");
+  assert.equal($(after, "dialog").open, false);
   after.close();
+});
+
+test("a linked sign-in method coming back is announced in a dialog", async () => {
+  const env = boot({ next: { kind: "linked", provider: "apple" } });
+  await env.settle(35);
+  assert.equal($(env, "dialog").open, true);
+  assert.equal($(env, "#dialogTitle").textContent, "Apple was linked as a sign-in method.");
+  env.close();
+});
+
+test("a failed link start is shown in a dialog instead of a line of text", async () => {
+  const env = boot();
+  await env.settle(30);
+  env.window.BBCloud.startLogin = () => Promise.reject(Object.assign(new Error("network"), { code: "network" }));
+  $(env, "[aria-label='Link Apple']").click();
+  await env.settle(20);
+  assert.equal($(env, "dialog").open, true);
+  assert.equal($(env, "#dialogTitle").textContent, "Couldn't complete that");
+  assert.ok($(env, "#dialogIcon svg.fail"));
+  env.close();
 });
 
 test("opening another account window cannot consume an unlink continuation", async () => {
@@ -117,7 +147,7 @@ test("deletion first loads preview and only offers the server's reauthentication
     optional: async (win) => { win.BBAccountHooks = { renderDeletionExtras: (_el, details) => { got = plain(details); } }; }
   });
   await env.settle(25);
-  click(env, "Delete account");
+  click(env, "I want to delete my account");
   await env.settle(25);
   assert.deepEqual(got, data);
   assert.equal(byText(env, "Permanently delete"), undefined);
@@ -174,7 +204,7 @@ test("reauthentication expiry is the server's call: a fast local clock does not 
     }
   });
   await env.settle(25);
-  click(env, "Delete account");
+  click(env, "I want to delete my account");
   await env.settle(25);
   assert.ok(byText(env, "Permanently delete"), "the server said no reauthentication is needed");
   $(env, "dialog input").click();
@@ -198,7 +228,7 @@ test("a deletion failure rereads the preview and allows cancelling the failed re
     }
   });
   await env.settle(25);
-  click(env, "Delete account");
+  click(env, "I want to delete my account");
   await env.settle(25);
   $(env, "dialog input").click();
   click(env, "Permanently delete");
@@ -206,8 +236,10 @@ test("a deletion failure rereads the preview and allows cancelling the failed re
   assert.match($(env, "#dialogError").textContent, /couldn't delete/);
   click(env, "Cancel this deletion request");
   await env.settle(25);
-  assert.equal($(env, "dialog").open, false);
-  assert.equal($(env, "#accountNotice").textContent, "Deletion request cancelled.");
+  // 確認的內容換成結果的對話框
+  assert.equal($(env, "dialog").open, true);
+  assert.equal($(env, "#dialogTitle").textContent, "Deletion request cancelled.");
+  assert.equal(byText(env, "Permanently delete"), undefined);
   assert.equal(env.storage.cloudAccount.token, account.token);
   env.close();
 });
@@ -221,12 +253,12 @@ test("sign out of all devices waits for a successful server response; local sign
   });
   await env.settle(25);
   click(env, "Sign out of all devices");
-  $(env, "#dialogActions button.danger").click();
+  $(env, "#dialogActions button.dangerSolid").click();
   await env.settle(25);
   assert.match($(env, "#dialogError").textContent, /unavailable/);
   assert.equal(env.storage.cloudAccount.token, account.token);
   all = true;
-  $(env, "#dialogActions button.danger").click();
+  $(env, "#dialogActions button.dangerSolid").click();
   await env.settle(25);
   assert.equal(env.storage.cloudAccount, undefined);
   assert.deepEqual(env.closedTabs, [7]);
