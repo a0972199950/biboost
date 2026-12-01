@@ -678,6 +678,88 @@ describe("node list overlay", () => {
     clearInterval(env.internals("popup").showListFail.timer);
     env.close();
   });
+  // 伺服器回過 node_access_required（cdnListDenied）：responder 同上；account：已登入的 cloudAccount
+  async function bootDenied({ account = null, responder = () => ({ ok: false }) } = {}) {
+    const storage = { zoneCheckedAt: Date.now(), countryAutoDone: true, cdnListDenied: Date.now() };
+    if (account) storage.cloudAccount = account;
+    const env = createEnv({ htmlFile: "popup.html", storage, cdnList: false });
+    env.fetchHandler = () => { throw new TypeError("Failed to fetch"); };
+    const calls = { list: 0, login: 0, decorated: [] };
+    env.chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      if (msg.type === "CDN_SWITCHER_CDN_LIST") { calls.list++; sendResponse(responder(msg)); return true; }
+    });
+    ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "cloud.js"].forEach((f) => env.load(f));
+    env.window.BBFeatures.optional = () => {
+      env.window.BBAccountHooks = { decorateListDenied: (el) => { calls.decorated.push(el.id); el.textContent = "extra"; } };
+      return Promise.resolve(env.window.BBAccountHooks);
+    };
+    env.window.BBCloud.openLogin = () => { calls.login++; return Promise.resolve(); };
+    env.load("popup.js");
+    await env.settle(40);
+    return { env, calls };
+  }
+  const ACCOUNT = { api: "https://api.biboost.app", token: "tok", email: "someone@example.com" };
+  test("declined by the server: neutral wording, no automatic retry, hook decorates the overlay", async () => {
+    const { env, calls } = await bootDenied();
+    const doc = env.document;
+    assert.ok(doc.getElementById("listFail").classList.contains("show"));
+    assert.equal(doc.getElementById("lfTitle").textContent, "The bilibili server list isn't available right now");
+    assert.match(doc.getElementById("lfBody").textContent, /didn't provide the list/);
+    assert.doesNotMatch(doc.getElementById("lfBody").textContent, /connection/);
+    assert.equal(doc.getElementById("lfNext").textContent, "");
+    assert.equal(calls.list, 0, "no request on open");
+    assert.equal(env.internals("popup").showListFail.timer, undefined, "no countdown");
+    await env.settle(30);
+    assert.equal(calls.list, 0);
+    assert.deepEqual(calls.decorated, ["lfExtra"]);
+    assert.equal(doc.getElementById("lfExtra").textContent, "extra");
+    // 手動重試：沒拿到就停在原畫面
+    const retry = doc.getElementById("lfRetry");
+    assert.equal(retry.textContent, "Retry");
+    retry.click();
+    await env.settle(10);
+    assert.equal(calls.list, 1);
+    assert.equal(retry.disabled, false);
+    assert.ok(doc.getElementById("listFail").classList.contains("show"));
+    env.close();
+  });
+  test("declined, signed out: the button opens sign-in", async () => {
+    const { env, calls } = await bootDenied();
+    const btn = env.document.getElementById("lfAccount");
+    assert.equal(btn.style.display, "");
+    assert.equal(btn.textContent, "Sign in / Sign up");
+    btn.click();
+    assert.equal(calls.login, 1);
+    env.close();
+  });
+  test("declined, signed in: the button opens the account window", async () => {
+    const { env, calls } = await bootDenied({ account: ACCOUNT });
+    const btn = env.document.getElementById("lfAccount");
+    assert.equal(btn.textContent, env.window.t("accountTitle"));
+    btn.click();
+    await env.settle(10);
+    assert.equal(calls.login, 0);
+    assert.ok(env.runtimeMessages.some((m) => m.type === "CDN_SWITCHER_OPEN_ACCOUNT"));
+    env.close();
+  });
+  test("declined: a successful manual retry reloads", async () => {
+    const { env } = await bootDenied({ responder: () => ({ ok: true }) });
+    const btn = env.document.getElementById("lfRetry");
+    btn.click();
+    await env.settle(10);
+    assert.equal(btn.disabled, true, "stays busy while reloading");
+    env.close();
+  });
+  test("not declined: the unreachable overlay keeps its wording and auto retry; no account button", async () => {
+    let calls = 0;
+    const env = await bootNoList(() => { calls++; return { ok: false }; });
+    assert.equal(env.document.getElementById("lfTitle").textContent, "Sorry, the bilibili server list couldn't be loaded");
+    assert.equal(calls, 1);
+    assert.equal(env.document.getElementById("lfAccount").style.display, "none");
+    assert.ok(env.internals("popup").showListFail.timer);
+    clearInterval(env.internals("popup").showListFail.timer);
+    env.close();
+  });
   test("with a list: no overlay, never-chosen node shows the list's global default without writing it", async () => {
     const env = await boot({ cdnMode: "list", cdnCountry: "OTHER" });
     assert.equal(env.document.getElementById("listFail").classList.contains("show"), false);

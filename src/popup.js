@@ -1143,10 +1143,69 @@ function maybeAutoSpeedtest() {
   });
 }
 
-// 节点清单载入失败（第一次安装就连不上伺服器）：关不掉的遮罩，「重试」＋每 10 秒自动重试（交给 background 拿，拿到它会接着依 IP 选国家）。
-// 拿到就重新载入 popup，照常显示
-var LIST_RETRY_S = 10;
+// 没有节点清单：关不掉的遮罩。伺服器回过 node_access_required（cdn-list.js 记的 cdnListDenied）→ showListDenied；
+// 其他（第一次安装就连不上伺服器）→ showListUnreachable
 function showListFail() {
+  chrome.storage.local.get("cdnListDenied", function (s) {
+    if (s && s.cdnListDenied) showListDenied(); else showListUnreachable();
+  });
+}
+
+// 伺服器没有提供清单：不自动重试（每次都会查伺服器），只留手动按钮——登入／帐号、重试。
+// 选用模组可以在 #lfExtra 补说明（BBAccountHooks.decorateListDenied）。清单出现（例如背景重拿到了）就重新载入 popup
+function showListDenied() {
+  var box = document.getElementById("listFail"), btn = document.getElementById("lfRetry"), acct = document.getElementById("lfAccount");
+  var extra = document.getElementById("lfExtra"), busy = false, signedIn = false;
+  document.getElementById("lfTitle").textContent = t("listDeniedTitle");
+  document.getElementById("lfBody").textContent = t("listDeniedBody");
+  document.getElementById("lfNext").textContent = "";
+  function render() {
+    btn.disabled = busy;
+    btn.textContent = t(busy ? "listRetrying" : "listRetryBtn");
+  }
+  function renderAccount() {
+    if (typeof BBCloud === "undefined") { acct.style.display = "none"; return Promise.resolve(); }
+    return BBCloud.account().then(function (acc) {
+      signedIn = !!acc;
+      acct.textContent = t(acc ? "accountTitle" : "loginOpen");
+      acct.style.display = "";
+    });
+  }
+  function decorate() {
+    Promise.resolve(BBFeatures.optional ? BBFeatures.optional() : null).catch(function () {}).then(function () {
+      var hooks = window.BBAccountHooks;
+      if (hooks && typeof hooks.decorateListDenied === "function") return hooks.decorateListDenied(extra);
+    }).catch(function () {});
+  }
+  acct.addEventListener("click", function () {
+    if (signedIn) chrome.runtime.sendMessage({ type: "CDN_SWITCHER_OPEN_ACCOUNT" }, function () { void chrome.runtime.lastError; });
+    else BBCloud.openLogin();
+  });
+  btn.addEventListener("click", function () {
+    if (busy) return;
+    busy = true;
+    render();
+    chrome.runtime.sendMessage({ type: "CDN_SWITCHER_CDN_LIST", force: true }, function (r) {
+      void chrome.runtime.lastError;
+      if (r && r.ok) { location.reload(); return; }
+      busy = false;
+      render();
+    });
+  });
+  chrome.storage.onChanged.addListener(function (ch, area) {
+    if (area !== "local") return;
+    if (ch.cdnList && ch.cdnList.newValue) { location.reload(); return; }
+    if (ch.cloudAccount) renderAccount().then(decorate);
+  });
+  render();
+  box.classList.add("show");
+  renderAccount().then(decorate);
+  btn.focus();
+}
+
+// 连不上伺服器：「重试」＋每 10 秒自动重试（交给 background 拿，拿到它会接着依 IP 选国家）。拿到就重新载入 popup，照常显示
+var LIST_RETRY_S = 10;
+function showListUnreachable() {
   var box = document.getElementById("listFail"), btn = document.getElementById("lfRetry"), next = document.getElementById("lfNext");
   var left = LIST_RETRY_S, busy = false;
   function render() {

@@ -551,6 +551,12 @@
   "listRetryIn": {
     "message": "{n} 秒后自动重试"
   },
+  "listDeniedTitle": {
+    "message": "目前无法获取 B 站服务器列表"
+  },
+  "listDeniedBody": {
+    "message": "服务器没有向这个浏览器提供列表，扩展暂不启用，B 站会按原来的方式播放。"
+  },
   "reportTitle": {
     "message": "问题反馈／功能许愿"
   },

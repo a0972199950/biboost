@@ -2601,6 +2601,18 @@
       cursor: default;
     }
 
+    /* 伺服器沒有提供清單時，選用模組補的說明（popup.js showListDenied 的掛點） */
+    .lfExtra {
+      margin-top: 8px;
+      font-size: 12.5px;
+      line-height: 1.6;
+      text-align: left;
+    }
+
+    .lfExtra:empty {
+      display: none;
+    }
+
     .lfNext {
       font-size: 12px;
       color: var(--muted);
@@ -3582,7 +3594,9 @@
       </svg>
       <div class="optTitle" id="lfTitle"></div>
       <p class="lfBody" id="lfBody"></p>
+      <div class="lfExtra" id="lfExtra"></div>
       <div class="lfActions">
+        <button type="button" id="lfAccount" style="display:none"></button>
         <button type="button" id="lfRetry"></button>
         <span class="lfNext" id="lfNext"></span>
       </div>

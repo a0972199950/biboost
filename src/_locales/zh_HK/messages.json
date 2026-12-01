@@ -551,6 +551,12 @@
   "listRetryIn": {
     "message": "{n} 秒後自動再試"
   },
+  "listDeniedTitle": {
+    "message": "暫時攞唔到 B 站伺服器清單"
+  },
+  "listDeniedBody": {
+    "message": "伺服器冇提供清單俾呢個瀏覽器，擴充功能暫時唔啟用，B 站會照原本嘅方式播放。"
+  },
   "reportTitle": {
     "message": "問題回報／功能許願"
   },

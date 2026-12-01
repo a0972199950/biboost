@@ -6,7 +6,7 @@
 //   清單由 scripts/cdn-list.mjs 發布時在本機簽章（私鑰同 /v1/features 的 FEATURES_SIGNING_KEY），伺服器只轉交簽好的原文。
 //   回應的處理：
 //     200：驗章、格式、網域白名單都通過才存；版本跟本機一樣（或比較舊）只更新 checkedAt。
-//     403 { error: "node_access_required" }：刪掉本機的清單副本（cdnList、cdnListMeta），回到「沒有清單」。
+//     403 { error: "node_access_required" }：刪掉本機的清單副本（cdnList、cdnListMeta），回到「沒有清單」，並記下 cdnListDenied。
 //     401 而且是登入失效的代碼：交給 cloud.js（BBCloud.requestWithToken）清掉登入；清單照用本機那份，下一輪以沒登入的身分再拿。
 //     其他（連不上、逾時、5xx、內容不對）：照用本機那份，30 分鐘後再試（沒有清單時由 background 每分鐘重試）。
 // 本地快取：storage.local.cdnList = { v, jws } 只存簽章原文，每次讀都重新驗章、檢查網域白名單（不符合就整份不用）；
@@ -16,6 +16,7 @@
 var BBCdnList = (function () {
   var PATH = "/me/cdn-list?product=ext";
   var DENIED = "node_access_required";
+  var DENIED_KEY = "cdnListDenied"; // 伺服器回 node_access_required 的時間（毫秒）；popup 據此顯示「伺服器沒有提供清單」，下一次 200 時刪掉
   // kid → 公鑰（P-256），同 features.js。換金鑰時先在這裡加新的 kid、發版，再換發布用的私鑰
   var PUBLIC_KEYS = {
     f1: { kty: "EC", crv: "P-256", x: "UQMcBk_Bck5s3VFGPLBnNBnEg_dzz6q0Pm2k3RKcN0I", y: "YPwo2Nlyf1gp1vRwzYt3UjQ2iyjN1zoY7gkISL1MWt0" }
@@ -175,7 +176,7 @@ var BBCdnList = (function () {
         if (typeof v !== "number" || !jws) return failed();
         if (cur && v <= curV) {
           var o = {}; o[META_KEY] = { v: cur.v, defaultHost: defaultHost(cur.data), checkedAt: now };
-          return set(o).then(function () { return { ok: true, changed: false, data: cur.data }; });
+          return set(o).then(function () { return remove(DENIED_KEY); }).then(function () { return { ok: true, changed: false, data: cur.data }; });
         }
         return check(jws, v).then(function (p) {
           if (!p) return failed();
@@ -183,12 +184,14 @@ var BBCdnList = (function () {
           o2[STORE_KEY] = { v: v, jws: jws };
           o2[META_KEY] = { v: v, defaultHost: defaultHost(p.data), checkedAt: now };
           memo = { jws: jws, value: { v: v, data: p.data } };
-          return set(o2).then(function () { return { ok: true, changed: true, data: p.data }; });
+          return set(o2).then(function () { return remove(DENIED_KEY); }).then(function () { return { ok: true, changed: true, data: p.data }; });
         });
       }, function (e) {
         if (e && e.status === 403 && e.code === DENIED) {
           memo = null;
-          return remove([STORE_KEY, META_KEY]).then(function () { return { ok: false, changed: false, data: null, denied: true }; });
+          var d = {}; d[DENIED_KEY] = Date.now();
+          return remove([STORE_KEY, META_KEY]).then(function () { return set(d); })
+            .then(function () { return { ok: false, changed: false, data: null, denied: true }; });
         }
         return failed();
       });
@@ -206,7 +209,7 @@ var BBCdnList = (function () {
 
   var api = {
     load: load, refresh: refresh, validate: validate, verifyJws: verifyJws, check: check, defaultHost: defaultHost, countryHosts: countryHosts, isHost: isHost,
-    PATH: PATH, PUBLIC_KEYS: PUBLIC_KEYS, STORE_KEY: STORE_KEY, META_KEY: META_KEY, CHECK_MS: CHECK_MS, FALLBACK: FALLBACK
+    PATH: PATH, PUBLIC_KEYS: PUBLIC_KEYS, STORE_KEY: STORE_KEY, META_KEY: META_KEY, DENIED_KEY: DENIED_KEY, CHECK_MS: CHECK_MS, FALLBACK: FALLBACK
   };
   // Test seam: only the unit-test harness (test/helpers/load.mjs) defines __BCS_TEST__.
   if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") globalThis.__BCS_TEST__.register("cdn-list", api);

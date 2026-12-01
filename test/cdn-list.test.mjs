@@ -198,8 +198,24 @@ describe("refresh", () => {
       assert.equal("cdnListMeta" in env.storage, false);
       assert.equal(await L.load(), null);
       assert.ok(env.storage.cloudAccount, "sign-in untouched");
+      assert.ok(Math.abs(env.storage.cdnListDenied - Date.now()) < 5000, "cdnListDenied records when");
       env.close();
     }
+  });
+  test("any 200 clears cdnListDenied (new list or same version); failures keep it", async () => {
+    const jws = await signCdnList(CDN_FIXTURE, 2);
+    const a = boot({ cdnList: false, storage: { cdnListDenied: 1 }, server: { v: 2, jws } });
+    assert.equal((await a.L.refresh(true)).ok, true);
+    assert.equal("cdnListDenied" in a.env.storage, false);
+    a.env.close();
+    const b = boot({ storage: { ...cdnListStorage({ checkedAt: 0 }), cdnListDenied: 1 }, server: { v: 1, jws: "unused" } });
+    assert.equal((await b.L.refresh(false)).ok, true);
+    assert.equal("cdnListDenied" in b.env.storage, false);
+    b.env.close();
+    const c = boot({ cdnList: false, storage: { cdnListDenied: 1 }, server: "down" });
+    assert.equal((await c.L.refresh(true)).ok, false);
+    assert.equal(c.env.storage.cdnListDenied, 1);
+    c.env.close();
   });
   test("other 403 → treated like a failed request; list kept", async () => {
     const before = cdnListStorage({ checkedAt: 0 });

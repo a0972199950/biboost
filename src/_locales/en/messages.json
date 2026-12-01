@@ -551,6 +551,12 @@
   "listRetryIn": {
     "message": "Retrying automatically in {n}s"
   },
+  "listDeniedTitle": {
+    "message": "The bilibili server list isn't available right now"
+  },
+  "listDeniedBody": {
+    "message": "The server didn't provide the list to this browser, so the extension stays off for now and bilibili plays videos as usual."
+  },
   "reportTitle": {
     "message": "Report a problem / Request a feature"
   },

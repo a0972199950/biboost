@@ -551,6 +551,12 @@
   "listRetryIn": {
     "message": "{n}초 후 자동으로 다시 시도합니다"
   },
+  "listDeniedTitle": {
+    "message": "지금은 bilibili 서버 목록을 가져올 수 없습니다"
+  },
+  "listDeniedBody": {
+    "message": "서버가 이 브라우저에 목록을 제공하지 않아 확장 프로그램은 잠시 꺼져 있으며, bilibili는 원래 방식대로 재생됩니다."
+  },
   "reportTitle": {
     "message": "문제 신고 / 기능 요청"
   },

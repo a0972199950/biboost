@@ -551,6 +551,12 @@
   "listRetryIn": {
     "message": "{n} 秒後に自動で再試行します"
   },
+  "listDeniedTitle": {
+    "message": "現在 bilibili のサーバーリストを取得できません"
+  },
+  "listDeniedBody": {
+    "message": "サーバーからこのブラウザーにリストが提供されなかったため、拡張機能はいったん無効になり、bilibili は通常どおり再生されます。"
+  },
   "reportTitle": {
     "message": "問題の報告／機能リクエスト"
   },
