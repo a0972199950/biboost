@@ -230,6 +230,7 @@ function selectCountry(reason) {
 //    service worker 中途被收掉、瀏覽器重開也不會忘
 var LIST_RETRY_ALARM = "cdnListRetry";
 var LIST_RETRY_MIN = 1; // 還沒拿到清單時每分鐘重試（Chrome 的 alarm 最短 30 秒，Safari／Firefox 保守用 1 分鐘）
+var LIST_DENIED_RETRY_MIN = 6 * 60; // 伺服器拒絕給清單時：同平常的檢查間隔（cdn-list.js 的 CHECK_MS）
 var retryTimer = null;
 function storageGet(keys) { return new Promise(function (r) { chrome.storage.local.get(keys, function (s) { r(s || {}); }); }); }
 function whenListReady(reason) {
@@ -238,7 +239,8 @@ function whenListReady(reason) {
 }
 function refreshList(force) {
   return BBCdnList.refresh(force).then(function (res) {
-    if (!res.ok) { startListRetry(); return res; }
+    // 伺服器拒絕給（node_access_required）：跟平常的檢查一樣 6 小時再問，不要每分鐘問；登入或憑證變了會馬上再問（下面的 onChanged）
+    if (!res.ok) { startListRetry(res.denied ? LIST_DENIED_RETRY_MIN : LIST_RETRY_MIN); return res; }
     stopListRetry();
     return afterList(res).then(function () { return res; });
   }).catch(function () { startListRetry(); return { ok: false, changed: false }; });
@@ -259,9 +261,18 @@ function syncAutoSpeedHosts(data) {
     return new Promise(function (r) { chrome.storage.local.set({ autoSpeedHosts: hosts }, r); });
   });
 }
-function startListRetry() {
-  if (chrome.alarms && chrome.alarms.create) { chrome.alarms.create(LIST_RETRY_ALARM, { delayInMinutes: LIST_RETRY_MIN, periodInMinutes: LIST_RETRY_MIN }); return; }
-  if (!retryTimer) retryTimer = setTimeout(function () { retryTimer = null; refreshList(true); }, LIST_RETRY_MIN * 60000);
+function startListRetry(minutes) {
+  minutes = minutes || LIST_RETRY_MIN;
+  if (chrome.alarms && chrome.alarms.create) { chrome.alarms.create(LIST_RETRY_ALARM, { delayInMinutes: minutes, periodInMinutes: minutes }); return; }
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(function () { retryTimer = null; refreshList(true); }, minutes * 60000);
+}
+// 登入、登出、換帳號、會員憑證更新：還沒有清單就馬上再問一次（被拒絕之後開始試用或訂閱，不用等 6 小時）
+if (chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener(function (ch, area) {
+    if (area !== "local" || !(ch.cloudAccount || ch.membership)) return;
+    BBCdnList.load().then(function (l) { if (!l) refreshList(true); }).catch(function () {});
+  });
 }
 function stopListRetry() {
   if (chrome.alarms && chrome.alarms.clear) chrome.alarms.clear(LIST_RETRY_ALARM, function () { void chrome.runtime.lastError; });

@@ -434,13 +434,31 @@ describe("node list from the server", () => {
     assert.equal(env.storage.cdnList.v, 1);
     env.close();
   });
-  test("403 node_access_required removes the local list; the retry alarm is armed like having no list", async () => {
+  test("403 node_access_required removes the local list and asks again only every 6 hours, not every minute", async () => {
     const env = bootList(cdnListStorage({ checkedAt: 0 }), { listStatus: { status: 403, body: { error: "node_access_required" } } });
     const r = await env.internals("background").refreshList(true);
     assert.equal(r.ok, false);
     assert.equal("cdnList" in env.storage, false);
     assert.equal("cdnListMeta" in env.storage, false);
-    assert.ok(env.alarms.cdnListRetry);
+    assert.equal(env.alarms.cdnListRetry.periodInMinutes, 360);
+    env.close();
+  });
+  test("without a list, signing in or a new access token asks for the list right away", async () => {
+    const env = bootList({}, { listStatus: { status: 403, body: { error: "node_access_required" } } });
+    await env.internals("background").refreshList(true);
+    const asked = () => env.fetchCalls.filter((c) => c.url === LIST_API).length;
+    assert.equal(asked(), 1);
+    const jws = await signCdnList();
+    env.fetchHandler = (url) => { if (url === LIST_API) return listReply(1, jws); throw new TypeError("Failed to fetch"); };
+    await new Promise((r) => env.chrome.storage.local.set({ cloudAccount: { api: "https://api.biboost.app", token: "tok-new", email: "a@example.com" } }, r));
+    await env.settle(80);
+    assert.equal(asked(), 2);
+    assert.equal(env.storage.cdnList.v, 1);
+    assert.equal("cdnListRetry" in env.alarms, false);
+    // 有清單之後，憑證再變也不會多問
+    await new Promise((r) => env.chrome.storage.local.set({ membership: { api: "https://api.biboost.app", token: "x" } }, r));
+    await env.settle(50);
+    assert.equal(asked(), 2);
     env.close();
   });
   test("401 session_expired clears the sign-in but keeps the list", async () => {
