@@ -378,27 +378,37 @@ function openSurveyWindow(surveyId) {
 }
 // 帳號視窗只留一個：先關掉所有開著的帳號頁（包括結帳頁「查看帳號」開的分頁），再開新的。
 // 同時開兩個時，各自的重新驗證會互相蓋掉登入流程的 state。
+// 排隊執行：同時來兩個請求時，後一個等前一個的視窗開好再把它關掉，不會各開一個。
+var accountWindowQueue = Promise.resolve();
 function openAccountWindow() {
   var url = chrome.runtime.getURL("account.html");
-  function open() { openExtWindow(url, 380, 640); }
-  chrome.tabs.query({}, function (tabs) {
-    void chrome.runtime.lastError;
-    var ids = (tabs || []).filter(function (t) { return typeof t.url === "string" && t.url.indexOf(url) === 0; })
-      .map(function (t) { return t.id; });
-    if (!ids.length) return open();
-    chrome.tabs.remove(ids, function () { void chrome.runtime.lastError; open(); });
+  accountWindowQueue = accountWindowQueue.then(function () {
+    return new Promise(function (resolve) {
+      var timer = setTimeout(resolve, 2000); // 保底：瀏覽器沒回呼也不要卡住後面的請求
+      function done() { clearTimeout(timer); resolve(); }
+      chrome.tabs.query({}, function (tabs) {
+        void chrome.runtime.lastError;
+        var ids = (tabs || []).filter(function (t) { return typeof t.url === "string" && t.url.indexOf(url) === 0; })
+          .map(function (t) { return t.id; });
+        function open() { openExtWindow(url, 380, 640, done); }
+        if (!ids.length) return open();
+        chrome.tabs.remove(ids, function () { void chrome.runtime.lastError; open(); });
+      });
+    });
   });
 }
-function openExtWindow(url, width, height) {
+function openExtWindow(url, width, height, done) {
+  done = done || function () {};
   try {
     if (chrome.windows && chrome.windows.create) {
       chrome.windows.create({ url: url, type: "popup", width: width, height: height, focused: true }, function () {
-        if (chrome.runtime.lastError) chrome.tabs.create({ url: url }); // Firefox Android 等沒有視窗的環境
+        if (!chrome.runtime.lastError) return done();
+        chrome.tabs.create({ url: url }, function () { void chrome.runtime.lastError; done(); }); // Firefox Android 等沒有視窗的環境
       });
       return;
     }
   } catch (e) {}
-  chrome.tabs.create({ url: url });
+  chrome.tabs.create({ url: url }, function () { void chrome.runtime.lastError; done(); });
 }
 
 // 8) 公告裡的問卷連結（#bb-survey=<問卷 id>，沒有 id＝任一份還沒填完的）與 console 的 bbSurvey()：

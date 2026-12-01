@@ -231,7 +231,7 @@ export function createEnv(opts = {}) {
         const fn = typeof optsOrCb === "function" ? optsOrCb : cb;
         if (fn) fn(opts.tabResponder ? opts.tabResponder(msg) : undefined);
       },
-      create: (o) => createdTabs.push(o),
+      create: (o, cb) => { createdTabs.push(o); if (typeof cb === "function") cb({ id: 1000 + createdTabs.length }); },
       update(tabId, props, cb) { updatedTabs.push({ tabId, props }); if (cb) cb({ id: tabId, ...props }); },
       reload: () => {},
       connect: () => ({ disconnect() {}, onDisconnect: { addListener() {} } })
