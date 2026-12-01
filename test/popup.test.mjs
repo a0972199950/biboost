@@ -2,7 +2,7 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { createEnv, readSrcJson, plain, closeAll, testKey, SRC, CDN_FIXTURE, CDN_DEFAULT_HOST } from "./helpers/load.mjs";
+import { createEnv, readSrc, readSrcJson, plain, closeAll, testKey, SRC, CDN_FIXTURE, CDN_DEFAULT_HOST } from "./helpers/load.mjs";
 import { signJws } from "../scripts/lib/jws.mjs";
 
 const CDN = CDN_FIXTURE; // 測試用假清單（test/fixtures/cdn-list.json），helpers 預設已經簽章放進 storage
@@ -892,16 +892,26 @@ describe("account footer and signed-out notice", () => {
     assert.equal($(env, "versionRow").classList.contains("acctOn"), true);
     assert.equal($(env, "acctBox").style.display, "");
     assert.equal($(env, "acctLoginBtn").textContent, "Sign in / Sign up");
+    assert.ok($(env, "acctLoginBtn").classList.contains("acctLink"), "same underlined text button as 'Manage membership'");
     assert.equal($(env, "acctUser").style.display, "none");
+    assert.equal($(env, "acctState").textContent, "", "no status badge while signed out");
     $(env, "acctLoginBtn").click();
     await env.settle(10);
     assert.equal(env.createdTabs[0].url, "chrome-extension://bcs-test/welcome.html?login=1");
     env.close();
   });
-  test("sign-in on, signed in: the first 5 letters before @, full email on hover; follows sign-in / sign-out", async () => {
+  test("sign-in on, signed in: an underlined 'Manage membership' button (no email shown, full email on hover); follows sign-in / sign-out", async () => {
     const env = await bootFlags(LOGIN, ACC);
-    assert.equal($(env, "acctEmail").textContent, "👤 johnn…");
-    assert.equal($(env, "acctUser").title, "johnny.h@example.com");
+    const user = $(env, "acctUser");
+    assert.equal(user.textContent, "Manage membership");
+    assert.ok(user.classList.contains("acctLink"));
+    assert.doesNotMatch($(env, "versionRow").textContent, /johnny/, "the email is not printed in the footer");
+    assert.equal(user.title, "johnny.h@example.com");
+    assert.equal($(env, "acctEmail"), null);
+    // 狀態標籤是另一個元素（不在按鈕裡）
+    assert.equal(user.contains($(env, "acctState")), false);
+    assert.ok($(env, "acctState").classList.contains("acctBadge"));
+    assert.equal($(env, "acctState").parentNode, $(env, "acctBox"));
     assert.equal($(env, "acctLoginBtn").style.display, "none");
     $(env, "acctUser").click();
     assert.ok(env.runtimeMessages.some((msg) => msg.type === "CDN_SWITCHER_OPEN_ACCOUNT"));
@@ -958,6 +968,96 @@ describe("account footer and signed-out notice", () => {
     await env.settle(20);
     assert.equal($(env, "signedOutBanner").style.display, "");
     env.close();
+  });
+  test("'Manage membership' is in every language", () => {
+    for (const lang of ["zh_TW", "zh_HK", "zh_CN", "en", "ja", "ko"]) {
+      assert.ok(readSrcJson(`_locales/${lang}/messages.json`).accountManage?.message, lang);
+    }
+  });
+});
+
+// 總開關被鎖住（選用模組的 masterAccess 回 ok:false）：評分與贊助收起來；有說明區塊（BBLock.renderPanel）時在 #masterBody 的位置顯示
+describe("locked master switch", () => {
+  const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36";
+  // access：masterAccess 的結果（可以在測試中途換）；panel：要不要提供 BBLock.renderPanel
+  async function bootLocked({ access, panel = true } = {}) {
+    const env = createEnv({ htmlFile: "popup.html", storage: { zoneCheckedAt: Date.now(), countryAutoDone: true } });
+    Object.defineProperty(env.window.navigator, "userAgent", { value: CHROME_UA, configurable: true });
+    env.fetchHandler = () => { throw new TypeError("Failed to fetch"); };
+    ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "cloud.js"].forEach((f) => env.load(f));
+    const state = { access, panels: [], marks: [] };
+    const guard = {
+      masterAccess: () => Promise.resolve(state.access),
+      isAccessChange: (ch) => !!ch.membership,
+      check: () => Promise.resolve({ ok: true, reason: "" }),
+      mark: (el, r) => state.marks.push([el.id, r && r.reason])
+    };
+    env.window.BBGuard = guard;
+    if (panel) env.window.BBLock = { renderPanel: (el, reason) => { state.panels.push([el.id, reason]); el.textContent = reason ? "panel:" + reason : ""; } };
+    env.window.BBFeatures.optional = () => Promise.resolve(guard);
+    env.load("popup.js");
+    await env.settle(40);
+    return { env, state, $: (id) => env.document.getElementById(id) };
+  }
+  const rateRow = ($) => $("rateBtn").parentNode.style.display;
+
+  test("not locked (gate off, or the check passes): rating and donate show, no panel", async () => {
+    const { env, $ } = await bootLocked({ access: null });
+    assert.equal($("rateBtn").style.display, "");
+    assert.equal($("donateBtn").style.display, "");
+    assert.equal(rateRow($), "");
+    assert.equal($("lockPanel").style.display, "none");
+    assert.equal($("enabled").disabled, false);
+    env.close();
+  });
+  test("locked: rating and donate hide, the panel replaces the switch's section with the reason, the switch is only greyed", async () => {
+    const { env, state, $ } = await bootLocked({ access: { ok: false, reason: "anon" } });
+    assert.equal(rateRow($), "none");
+    assert.equal($("feedbackBtn").style.display, "", "the report button stays");
+    assert.equal($("lockPanel").style.display, "");
+    assert.equal($("masterBody").style.display, "none");
+    assert.equal($("masterOffHint").style.display, "none");
+    assert.deepEqual(state.panels.at(-1), ["lockPanelBody", "anon"]);
+    assert.equal($("lockPanelBody").textContent, "panel:anon");
+    assert.equal($("enabled").checked, false);
+    assert.equal($("enabled").disabled, true);
+    assert.ok($("masterRow").classList.contains("masterLocked"));
+    assert.equal(state.marks.length, 0, "no hover card on the switch: one set of buttons, in the panel");
+    env.close();
+  });
+  test("access comes back: the panel goes away, the switch works, rating and donate return", async () => {
+    const { env, state, $ } = await bootLocked({ access: { ok: false, reason: "free" } });
+    assert.equal(rateRow($), "none");
+    state.access = { ok: true, reason: "" };
+    env.chrome.storage.local.set({ membership: { at: 1 } });
+    await env.settle(40);
+    assert.equal(rateRow($), "");
+    assert.equal($("lockPanel").style.display, "none");
+    assert.deepEqual(state.panels.at(-1), ["lockPanelBody", null]);
+    assert.equal($("enabled").disabled, false);
+    assert.equal($("masterRow").classList.contains("masterLocked"), false);
+    assert.equal($("masterBody").style.display, "");
+    env.close();
+  });
+  test("the reason changes (signed in, now no access): the panel is drawn again with the new reason", async () => {
+    const { env, state } = await bootLocked({ access: { ok: false, reason: "anon" } });
+    state.access = { ok: false, reason: "free" };
+    env.chrome.storage.local.set({ membership: { at: 2 } });
+    await env.settle(40);
+    assert.deepEqual(state.panels.at(-1), ["lockPanelBody", "free"]);
+    env.close();
+  });
+  test("locked without the panel module: rating and donate still hide, the switch keeps the old lock mark", async () => {
+    const { env, state, $ } = await bootLocked({ access: { ok: false, reason: "anon" }, panel: false });
+    assert.equal(rateRow($), "none");
+    assert.equal($("lockPanel").style.display, "none");
+    assert.deepEqual(state.marks.at(-1), ["masterRow", "anon"]);
+    env.close();
+  });
+  test("the panel area is neutral in the public popup (text comes from the optional module)", () => {
+    const html = readSrc("popup.html");
+    const block = html.slice(html.indexOf('id="lockPanel"'), html.indexOf("</div>", html.indexOf('id="lockPanelBody"')));
+    assert.doesNotMatch(block, /訂閱|試用|會員|subscri|trial|member/i);
   });
 });
 

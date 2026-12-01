@@ -1178,6 +1178,9 @@
   "accountRetry": {
     "message": "重试"
   },
+  "accountManage": {
+    "message": "会员管理"
+  },
   "loginOpen": {
     "message": "登录／注册"
   },

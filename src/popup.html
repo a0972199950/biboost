@@ -686,34 +686,104 @@
       align-items: center;
       justify-content: space-between;
       gap: 8px;
-      margin: 10px -14px -14px;
-      padding: 7px 14px;
+      margin: 12px -14px -14px;
+      padding: 12px 14px;
+      min-height: 26px;
       border-top: 1px solid var(--line);
       background: var(--bg);
     }
 
+    .versionRow.acctOn #versionLink {
+      flex: 0 0 auto;
+      font-size: 12px;
+    }
+
     .acctBox {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
       min-width: 0;
-      font-size: 12px;
+      font-size: 13px;
     }
 
-    .versionRow .acctBox button.linkBtn {
-      color: var(--link);
-      font-size: 12px;
+    /* 「登入／註冊」「會員管理」：同一種帶底線的文字按鈕 */
+    .versionRow .acctBox button.acctLink {
+      color: var(--text);
+      font-size: 13px;
       font-weight: 600;
+      white-space: nowrap;
+      text-decoration: underline;
+      text-decoration-color: var(--muted);
+      text-underline-offset: 3px;
     }
 
-    .acctUser {
+    .versionRow .acctBox button.acctLink:hover {
+      color: var(--link);
+      text-decoration-color: currentColor;
+    }
+
+    /* 狀態標籤（文字由選用模組填）：跟著主題的強調色 */
+    .acctBadge {
+      display: inline-block;
+      padding: 2px 9px;
+      border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+      border-radius: 999px;
+      background: var(--hover-bg);
+      color: var(--accent);
+      font-size: 11.5px;
+      font-weight: 600;
+      line-height: 1.5;
       white-space: nowrap;
     }
 
-    .acctUser small {
-      margin-left: 6px;
-      color: var(--muted);
-      font-size: 11px;
+    .acctBadge:empty {
+      display: none;
     }
 
-    .acctUser small:empty {
+    /* 總開關被鎖住時的說明區塊：圖示緩慢漂浮（減少動態效果時不動），文字與按鈕由選用模組填 */
+    .lockPanel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      margin: 8px 0 4px;
+      padding: 18px 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--raised);
+      text-align: center;
+    }
+
+    #masterRow.masterLocked .switch {
+      opacity: .5;
+      filter: grayscale(1);
+      cursor: not-allowed;
+    }
+
+    .lockLogo {
+      width: 56px;
+      height: 56px;
+      border-radius: 14px;
+      box-shadow: 0 6px 16px rgba(251, 114, 153, .28);
+      animation: lockFloat 3.6s ease-in-out infinite;
+    }
+
+    @keyframes lockFloat {
+      0%, 100% { transform: translateY(0) scale(1); box-shadow: 0 6px 16px rgba(251, 114, 153, .28); }
+      50% { transform: translateY(-4px) scale(1.03); box-shadow: 0 10px 20px rgba(251, 114, 153, .18); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .lockLogo { animation: none; }
+    }
+
+    .lockPanelBody {
+      width: 100%;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .lockPanelBody:empty {
       display: none;
     }
 
@@ -2872,6 +2942,11 @@
       <label class="switch"><input type="checkbox" id="enabled" /><span class="slider"></span></label>
     </div>
     <div class="hint" id="masterOffHint" style="display:none"></div>
+    <!-- 總開關被鎖住（不能打開）時取代 #masterBody 的說明區塊：圖示＋選用模組（BBLock.renderPanel）填的說明與按鈕；沒有選用模組就不出現 -->
+    <div class="lockPanel" id="lockPanel" style="display:none">
+      <img class="lockLogo" src="icons/icon128.png" alt="" width="56" height="56" />
+      <div class="lockPanelBody" id="lockPanelBody"></div>
+    </div>
 
     <!-- 總開關關著時整塊收起（設定保留），只留公告、問題回報以下、底部與進階設定 -->
     <div id="masterBody">
@@ -2964,11 +3039,12 @@
     </div>
     <div id="reportHistory" class="reportHistory" style="display:none"></div>
 
-    <!-- account_login 開著時（.acctOn）固定在底部：左邊登入狀態（未登入「登入／註冊」、登入後 email 的前幾個字＋小字狀態），右邊版號 -->
+    <!-- account_login 開著時（.acctOn）固定在底部：左邊登入狀態（未登入「登入／註冊」、登入後「會員管理」＋狀態標籤），右邊版號 -->
     <div class="versionRow" id="versionRow">
       <span class="acctBox" id="acctBox" style="display:none">
-        <button id="acctLoginBtn" type="button" class="linkBtn"></button>
-        <button type="button" class="acctUser linkBtn" id="acctUser" style="display:none"><span id="acctEmail"></span><small id="acctState"></small></button>
+        <button id="acctLoginBtn" type="button" class="linkBtn acctLink"></button>
+        <button type="button" class="linkBtn acctLink" id="acctUser" style="display:none"></button>
+        <span class="acctBadge" id="acctState"></span>
       </span>
       <button id="versionLink" type="button" class="linkBtn"></button>
     </div>

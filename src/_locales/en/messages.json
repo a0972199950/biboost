@@ -1178,6 +1178,9 @@
   "accountRetry": {
     "message": "Retry"
   },
+  "accountManage": {
+    "message": "Manage membership"
+  },
   "loginOpen": {
     "message": "Sign in / Sign up"
   },

@@ -559,9 +559,11 @@ function bindDonateBtn() {
     });
   });
 }
-// 兩顆都沒顯示（iPhone / iPad Safari、暫停贊助且沒有評分連結）時整列收起來，不然空的一列會多佔一個間距
+// 兩顆都沒顯示（iPhone / iPad Safari、暫停贊助且沒有評分連結）時整列收起來，不然空的一列會多佔一個間距。
+// 總開關被鎖住（不能打開）時也整列收起來，能打開就照常顯示（masterLocked 由下面的 renderMaster 維護）
+var masterLocked = false;
 function syncRateRow() {
-  els.rateBtn.parentNode.style.display = els.rateBtn.style.display === "none" && els.donateBtn.style.display === "none" ? "none" : "";
+  els.rateBtn.parentNode.style.display = masterLocked || els.rateBtn.style.display === "none" && els.donateBtn.style.display === "none" ? "none" : "";
 }
 function setDonateVisible(on) {
   els.donateBtn.style.display = on ? "" : "none";
@@ -614,11 +616,12 @@ function showCloudState() {
 showCloudState();
 try { chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && (ch.cloudAccount || ch.cloudSync)) showCloudState(); }); } catch (e) {}
 // 登入流程（功能開關 account_login）：底部固定一列（左邊登入狀態、右邊版號）、被伺服器登出的提示。關著時一切照舊
-// 未登入：「登入／註冊」開跟歡迎頁同一張登入卡片的小視窗（BBCloud.openLogin）；登入後：👤 email 「@」前 5 個字…（滑過顯示完整 email）
-// ＋小字狀態（選用模組的掛點 BBAccountHooks.decorateFooter 填）
+// 未登入：「登入／註冊」開跟歡迎頁同一張登入卡片的小視窗（BBCloud.openLogin）；登入後：「會員管理」（開帳號視窗，滑過顯示完整 email）
+// ＋狀態標籤（選用模組的掛點 BBAccountHooks.decorateFooter 填）。兩個都是帶底線的文字按鈕，不顯示 email
 var accountLogin = false;
 var BROWSER_NAMES = { chrome: "Chrome", edge: "Edge", firefox: "Firefox", safari: "Safari" };
 document.getElementById("acctLoginBtn").textContent = t("loginOpen");
+document.getElementById("acctUser").textContent = t("accountManage");
 document.getElementById("acctLoginBtn").addEventListener("click", function () { BBCloud.openLogin(); });
 document.getElementById("acctUser").addEventListener("click", function () {
   chrome.runtime.sendMessage({ type: "CDN_SWITCHER_OPEN_ACCOUNT" }, function () { void chrome.runtime.lastError; });
@@ -639,9 +642,8 @@ function showAccount() {
     state.textContent = "";
     if (!acc) return;
     var email = acc.email || "";
-    document.getElementById("acctEmail").textContent = "👤 " + email.split("@")[0].slice(0, 5) + "…";
     user.title = email;
-    user.setAttribute("aria-label", t("accountTitle") + " · " + email);
+    user.setAttribute("aria-label", t("accountManage") + (email ? " · " + email : ""));
     Promise.resolve(BBFeatures.optional ? BBFeatures.optional() : null).catch(function () {}).then(function () {
       if (render !== accountRender) return;
       var hooks = window.BBAccountHooks;
@@ -1237,11 +1239,25 @@ function showListUnreachable() {
 
 // 總開關關著：收起分頁、國家、節點清單、直播線路、測速（設定照樣保留），只留公告、問題回報以下、底部與進階設定
 var masterEnabled = !!DEFAULTS.enabled, masterResult, masterCheck = 0, accessHooks;
+// 總開關被鎖住（不能打開）時，選用模組有說明區塊（BBLock.renderPanel）就在 #masterBody 的位置顯示 #lockPanel：
+// 開關只灰掉、說明與按鈕都在區塊裡（不另外掛滑過的小卡）；沒有說明區塊時照舊用 BBFeatures.mark
+function lockPanelHook() {
+  return window.BBLock && typeof window.BBLock.renderPanel === "function" ? window.BBLock : null;
+}
 function renderMaster() {
   var canEnable = !masterResult || masterResult.ok;
+  masterLocked = !canEnable;
   els.enabled.checked = masterEnabled && canEnable;
-  BBFeatures.mark(document.getElementById("masterRow"), masterResult);
+  var row = document.getElementById("masterRow"), hook = lockPanelHook();
+  if (hook) {
+    els.enabled.disabled = masterLocked;
+    row.classList.toggle("masterLocked", masterLocked);
+    hook.renderPanel(document.getElementById("lockPanelBody"), masterLocked ? masterResult.reason : null);
+  } else {
+    BBFeatures.mark(row, masterResult);
+  }
   syncMasterBody();
+  syncRateRow();
 }
 function refreshMaster() {
   var check = ++masterCheck;
@@ -1272,7 +1288,8 @@ chrome.storage.onChanged.addListener(function (changes, area) {
 function syncMasterBody() {
   var on = els.enabled.checked;
   document.getElementById("masterBody").style.display = on ? "" : "none";
-  document.getElementById("masterOffHint").style.display = on || masterResult && !masterResult.ok ? "none" : "";
+  document.getElementById("masterOffHint").style.display = on || masterLocked ? "none" : "";
+  document.getElementById("lockPanel").style.display = masterLocked && lockPanelHook() ? "" : "none";
 }
 els.enabled.addEventListener("change", function () {
   if (masterResult && !masterResult.ok) { renderMaster(); return; }

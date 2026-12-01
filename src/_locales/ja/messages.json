@@ -1178,6 +1178,9 @@
   "accountRetry": {
     "message": "再試行"
   },
+  "accountManage": {
+    "message": "メンバーシップ管理"
+  },
   "loginOpen": {
     "message": "ログイン／新規登録"
   },
