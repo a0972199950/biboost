@@ -1196,6 +1196,12 @@
   "accountRetry": {
     "message": "Retry"
   },
+  "nodeFallbackName": {
+    "message": "Server {n}"
+  },
+  "nodeUnlisted": {
+    "message": "Unlisted server"
+  },
   "accountManage": {
     "message": "Manage membership"
   },

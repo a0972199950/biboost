@@ -1196,6 +1196,12 @@
   "accountRetry": {
     "message": "再試"
   },
+  "nodeFallbackName": {
+    "message": "節點 {n}"
+  },
+  "nodeUnlisted": {
+    "message": "清單以外嘅節點"
+  },
   "accountManage": {
     "message": "會員管理"
   },

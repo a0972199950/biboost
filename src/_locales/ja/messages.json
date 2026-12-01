@@ -1196,6 +1196,12 @@
   "accountRetry": {
     "message": "再試行"
   },
+  "nodeFallbackName": {
+    "message": "サーバー {n}"
+  },
+  "nodeUnlisted": {
+    "message": "リスト外のサーバー"
+  },
   "accountManage": {
     "message": "メンバーシップ管理"
   },

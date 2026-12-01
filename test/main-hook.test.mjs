@@ -7,6 +7,7 @@ const HOST = "upos-sz-mirror08ct.bilivideo.com";
 const COS = "upos-sz-mirrorcos.bilivideo.com";
 const ALI = "upos-sz-mirrorali.bilivideo.com";
 const MCDN = "xy1.mcdn.bilivideo.cn";
+const NAMES = { [HOST]: "08ct", [COS]: "cos" };
 const FUTURE = Math.floor(Date.now() / 1000) + 3600;
 const PAST = Math.floor(Date.now() / 1000) - 3600;
 
@@ -16,6 +17,7 @@ const PAST = Math.floor(Date.now() / 1000) - 3600;
 function boot(cfg, url = VIDEO_URL, before) {
   const env = createEnv({ url });
   env.window.localStorage.setItem("__CDN_SWITCHER_CFG__", JSON.stringify({ cdnHost: HOST, ...cfg }));
+  env.window.localStorage.setItem("__CDN_SWITCHER_NAMES__", JSON.stringify(NAMES)); // bridge 推的節點名稱
   if (before) before(env);
   env.load("main-hook.js");
   env.internals("main-hook").stopTick();
@@ -352,6 +354,55 @@ describe("fetch hook", () => {
   });
 });
 
+// toast 與 debug 疊層只顯示節點名稱（bridge 推的 host → 名稱），不顯示伺服器網址；送給回報的日誌照舊是 host
+describe("node names instead of server addresses on the page", () => {
+  test("labels: list names, the user's typed hosts as typed (bridge maps them to themselves), live routes, a neutral fallback", () => {
+    const env = boot({});
+    const mh = env.internals("main-hook");
+    assert.equal(mh.nodeLabel(HOST), "08ct");
+    assert.equal(mh.nodeLabel("upos-sz-mirrorcos"), "cos", "shortened hosts from the event log too");
+    assert.equal(mh.nodeLabel("backup"), "備用URL（優先）");
+    assert.equal(mh.nodeLabel("ov-gotcha05b.bilivideo.com"), "國際備用線路(ov-b)");
+    assert.equal(mh.nodeLabel(ALI), "清單外的節點");
+    env.postMessage({ __cdnSwitcher: 1, dir: "names", payload: { [ALI]: "ali", "my.own.host": "my.own.host" } });
+    assert.equal(mh.nodeLabel(ALI), "ali", "bridge pushes new names (list update, new custom node)");
+    assert.equal(mh.nodeLabel("my.own.host"), "my.own.host");
+    assert.equal(mh.maskHosts("auto-fallback(stall): " + HOST + " -> " + ALI), "auto-fallback(stall): 清單外的節點 -> ali");
+    env.close();
+  });
+  test("the debug overlay text and its recent events show names; the journal sent for reports keeps the hosts", () => {
+    const env = boot({});
+    const mh = env.internals("main-hook");
+    mh.debug.currentCdn = COS;
+    mh.debug.pickVideoHost = HOST;
+    mh.debug.pickAudioHost = ALI;
+    mh.debug.lastError = "auto-fallback(stall): " + HOST + " -> " + COS;
+    const posted = [];
+    const realPost = env.window.postMessage.bind(env.window);
+    env.window.postMessage = (m, o) => { if (m && m.dir === "journal") posted.push(m.payload); return realPost(m, o); };
+    mh.rewriteRoot(playurl(), "playurl"); // logs cdn.rewrite orig=<B 站給的> to=<使用者的節點>
+    env.window.postMessage = realPost;
+    const rw = posted.find((e) => e.k === "cdn.rewrite");
+    assert.equal(rw.d.orig, "upos-sz-mirrorcos", "the journal for reports keeps the host");
+    assert.equal(rw.d.to, "upos-sz-mirror08ct");
+    const ev = mh.recentEvents().map((e) => e.s).find((s) => s.startsWith("cdn.rewrite"));
+    assert.match(ev, /orig=cos .*to=08ct/);
+    assert.match(ev, /backups=(cos|清單外的節點)(\|(cos|清單外的節點))*( |$)/);
+    assert.doesNotMatch(ev, /mirror|mcdn/);
+    mh.debug.currentCdn = COS;
+    mh.debug.pickVideoHost = HOST;
+    mh.debug.pickAudioHost = ALI;
+    mh.debug.lastError = "auto-fallback(stall): " + HOST + " -> " + COS;
+    const text = mh.buildDebugText();
+    assert.match(text, /target=08ct/);
+    assert.match(text, /cdn=cos/);
+    assert.match(text, /v=08ct {2}a=清單外的節點/);
+    assert.match(text, /err=auto-fallback\(stall\): 08ct -> cos/);
+    assert.doesNotMatch(text, /bilivideo|mirror08ct|mirrorcos|mirrorali/);
+    env.close();
+  });
+});
+
 describe("config messages from bridge", () => {
   test("only messages from the same window with the marker are accepted", () => {
     const env = boot({});
@@ -377,7 +428,9 @@ describe("config messages from bridge", () => {
     env.postMessage({ __cdnSwitcher: 1, dir: "config", payload: { cdnHost: COS } });
     assert.equal(mh.cfg().cdnHost, COS);
     assert.equal(mh.effHost(), COS);
-    assert.ok(env.window.sessionStorage.getItem("__CDN_SWITCHER_SWITCH_TOAST__").includes(COS));
+    const saved = env.window.sessionStorage.getItem("__CDN_SWITCHER_SWITCH_TOAST__");
+    assert.ok(saved.includes("切換到 cos"), saved);
+    assert.ok(!saved.includes(COS), "the node's name, not its address");
     env.close();
   });
   test("a forged cdnHost that is neither a CDN host nor one of the user's nodes is rejected", () => {
@@ -984,7 +1037,7 @@ describe("restored from master: node change on a stalled tab (#41, #33)", () => 
     addVideo(env, { paused: true, currentTime: 168 }); // 播過、前方沒有緩衝
     assert.equal(mh.mainVideoIdle(), false);
     env.postMessage({ __cdnSwitcher: 1, dir: "config", payload: { cdnHost: COS } });
-    assert.ok(env.window.sessionStorage.getItem("__CDN_SWITCHER_SWITCH_TOAST__").includes(COS), "a reload was queued");
+    assert.ok(env.window.sessionStorage.getItem("__CDN_SWITCHER_SWITCH_TOAST__").includes("cos"), "a reload was queued");
     env.close();
   });
   test("never played yet → still idle (no reload that would start playback, #33)", () => {

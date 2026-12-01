@@ -297,14 +297,6 @@
       white-space: nowrap;
     }
 
-    .cdnSelectHost {
-      font-size: 10px;
-      color: var(--muted);
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
     .cdnSelectArrow {
       flex: 0 0 auto;
       color: var(--muted);
@@ -1697,8 +1689,7 @@
     /* 直播下拉：這個直播沒有此線路 → 名稱與網址變淡並加註記，但仍可點選（不禁止使用者選） */
     .cdnOptRow.missing .cdnOptName,
     .cdnOptRow.missing .cdnOptHost,
-    .cdnSelectTrigger.missing .cdnSelectName,
-    .cdnSelectTrigger.missing .cdnSelectHost {
+    .cdnSelectTrigger.missing .cdnSelectName {
       opacity: .55;
     }
 
@@ -2976,7 +2967,6 @@
         <button type="button" class="cdnSelectTrigger" id="cdnSelectTrigger">
           <span class="cdnSelectText">
             <span class="cdnSelectName" id="cdnSelectName"></span>
-            <span class="cdnSelectHost" id="cdnSelectHost"></span>
           </span>
           <span class="cdnSelectArrow">▾</span>
         </button>
@@ -3014,7 +3004,6 @@
         <button type="button" class="cdnSelectTrigger" id="liveSelectTrigger">
           <span class="cdnSelectText">
             <span class="cdnSelectName" id="liveSelectName"></span>
-            <span class="cdnSelectHost" id="liveSelectHost"></span>
           </span>
           <span class="cdnSelectArrow">▾</span>
         </button>

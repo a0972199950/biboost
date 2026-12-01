@@ -1196,6 +1196,12 @@
   "accountRetry": {
     "message": "다시 시도"
   },
+  "nodeFallbackName": {
+    "message": "서버 {n}"
+  },
+  "nodeUnlisted": {
+    "message": "목록에 없는 서버"
+  },
   "accountManage": {
     "message": "멤버십 관리"
   },

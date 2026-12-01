@@ -421,6 +421,34 @@ describe("no node list yet", () => {
   });
 });
 
+// 頁面上的提示只顯示節點名稱：bridge 從清單與自訂節點算出 host → 名稱推給 MAIN
+describe("node names for the page", () => {
+  const names = (env) => JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_NAMES__"));
+  test("list nodes map to their names; the user's typed custom hosts map to themselves; no 'backup' entry", () => {
+    const env = boot({ customHosts: ["mine.example.com", A] });
+    const n = names(env);
+    assert.equal(n[A], "08ct");
+    assert.equal(n["upos-hz-mirrorakam.akamaized.net"], "akam");
+    assert.equal(n["mine.example.com"], "mine.example.com");
+    assert.equal("backup" in n, false);
+    env.close();
+  });
+  test("pushed again when the custom list or the node list changes; no list → no names", () => {
+    const env = createEnv({ url: "https://www.bilibili.com/video/BV1xx", storage: {}, cdnList: false });
+    loadBridge(env);
+    assert.deepEqual(names(env), {});
+    env.chrome.storage.local.set({ customHosts: ["mine.example.com"] });
+    assert.deepEqual(names(env), { "mine.example.com": "mine.example.com" });
+    env.close();
+  });
+  test("a list node without a name gets a neutral 'Server N', never its address", () => {
+    const payload = Buffer.from(JSON.stringify({ typ: "cdn-list", v: 9, data: { options: [{ value: A, name: "08ct" }, { value: B }] } })).toString("base64url");
+    const env = boot({ cdnList: { v: 9, jws: "e30." + payload + ".sig" } });
+    assert.deepEqual(names(env), { [A]: "08ct", [B]: "Server 2" });
+    env.close();
+  });
+});
+
 describe("buttons on the page's notices", () => {
   // 真的点了扩充自己的提示按钮（isTrusted）：jsdom 造不出来，用 test seam 记下
   const realClick = (env) => env.internals("bridge").markOwnClick();

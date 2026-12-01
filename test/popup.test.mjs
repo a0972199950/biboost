@@ -343,7 +343,7 @@ describe("user actions", () => {
     const env = await boot({ cdnMode: "list", cdnHost: DEFAULT_HOST, cdnCountry: "TW" });
     const p = env.internals("popup");
     const target = nodesOf("TW")[1];
-    const row = Array.from(p.els.cdnSelectList.children).find((r) => r.dataset.value === target);
+    const row = Array.from(p.els.cdnSelectList.children).find((r) => r.bbValue === target);
     row.click();
     assert.equal(env.storage.cdnHost, target);
     assert.equal(env.storage.videoEnabled, true);
@@ -372,10 +372,13 @@ describe("user actions", () => {
   test("removing the current custom host moves to the next; removing the last one returns to the country list", async () => {
     const env = await boot({ cdnMode: "custom", customHosts: ["a.example.com", "b.example.com"], cdnHost: "a.example.com", cdnCountry: "TW" });
     const p = env.internals("popup");
-    p.els.cdnSelectList.querySelector('[data-value="a.example.com"] .cdnOptDel').click();
+    const rowOf = (h) => Array.from(p.els.cdnSelectList.children).find((r) => r.bbValue === h);
+    // 使用者自己輸入的節點沒有名稱：照輸入的內容顯示
+    assert.equal(rowOf("a.example.com").querySelector(".cdnOptName").textContent, "a.example.com");
+    rowOf("a.example.com").querySelector(".cdnOptDel").click();
     assert.deepEqual(env.storage.customHosts, ["b.example.com"]);
     assert.equal(env.storage.cdnHost, "b.example.com");
-    p.els.cdnSelectList.querySelector('[data-value="b.example.com"] .cdnOptDel').click();
+    rowOf("b.example.com").querySelector(".cdnOptDel").click();
     assert.deepEqual(env.storage.customHosts, []);
     assert.equal(env.storage.cdnMode, "list");
     assert.equal(env.storage.cdnHost, nodesOf("TW")[0]);
@@ -1212,7 +1215,7 @@ describe("advanced settings: old / new homepage switch", () => {
 
 // 救援只在卡住的分頁覆寫節點、不改設定：popup 要說明這個分頁暫用哪個節點，點使用者自己的節點可以換回來
 describe("a tab using a rescue-picked node (per-tab override)", () => {
-  const HW = "upos-sz-mirrorhw.bilivideo.com";
+  const HW = "upos-sz-mirror08ct.bilivideo.com"; // 清單裡的節點，名稱 08ct
   async function bootWithTab(autoHost) {
     const env = createEnv({ htmlFile: "popup.html", storage: { zoneCheckedAt: Date.now(), countryAutoDone: true, cdnMode: "list", cdnHost: DEFAULT_HOST },
       tabs: [{ id: 7, url: "https://www.bilibili.com/video/BV1xx411c7mD", status: "complete" }],
@@ -1226,10 +1229,10 @@ describe("a tab using a rescue-picked node (per-tab override)", () => {
     const env = await bootWithTab(HW);
     const hint = env.window.document.getElementById("autoHostHint");
     assert.equal(hint.style.display, "block");
-    assert.ok(hint.textContent.includes("upos-sz-mirrorhw"), hint.textContent);
-    assert.ok(!hint.textContent.includes(".bilivideo.com"));
+    assert.ok(hint.textContent.includes("08ct"), hint.textContent);
+    assert.ok(!hint.textContent.includes("upos-sz-mirror"), "only the node's name, not its address");
     const p = env.internals("popup");
-    const own = Array.from(p.els.cdnSelectList.children).find((r) => r.dataset.value === DEFAULT_HOST);
+    const own = Array.from(p.els.cdnSelectList.children).find((r) => r.bbValue === DEFAULT_HOST);
     own.click();
     assert.ok(env.tabMessages.some((m) => m.msg.type === "CDN_SWITCHER_CLEAR_AUTO"), "asks the tab to drop its override");
     assert.equal(env.storage.cdnHost, DEFAULT_HOST);
@@ -1240,8 +1243,95 @@ describe("a tab using a rescue-picked node (per-tab override)", () => {
     const env = await bootWithTab(null);
     assert.equal(env.window.document.getElementById("autoHostHint").style.display, "none");
     const p = env.internals("popup");
-    Array.from(p.els.cdnSelectList.children).find((r) => r.dataset.value === DEFAULT_HOST).click();
+    Array.from(p.els.cdnSelectList.children).find((r) => r.bbValue === DEFAULT_HOST).click();
     assert.equal(env.tabMessages.some((m) => m.msg.type === "CDN_SWITCHER_CLEAR_AUTO"), false);
+    env.close();
+  });
+  test("a node that isn't in the list (and isn't one the user typed) shows a neutral name, never its address", async () => {
+    const env = await bootWithTab("upos-sz-mirrorhw.bilivideo.com");
+    const hint = env.window.document.getElementById("autoHostHint");
+    assert.match(hint.textContent, /Unlisted server/);
+    assert.doesNotMatch(hint.textContent, /mirrorhw/);
+    env.close();
+  });
+});
+
+// 畫面上一律只顯示節點名稱，不顯示伺服器網址（含 title、aria-label、data-* 屬性）；使用者自己輸入的自訂節點照輸入的內容
+describe("server addresses never appear on screen", () => {
+  const LIST_HOSTS = CDN_FIXTURE.options.map((o) => o.value).filter((v) => v !== "backup");
+  const leaks = (env) => LIST_HOSTS.filter((h) => env.window.document.documentElement.outerHTML.includes(h));
+  async function bootTab(storage, tabResponder = () => ({ ok: true })) {
+    const env = createEnv({ htmlFile: "popup.html", storage: { zoneCheckedAt: Date.now(), countryAutoDone: true, ...storage },
+      tabs: [{ id: 7, url: "https://www.bilibili.com/video/BV1xx411c7mD", status: "complete" }], tabResponder });
+    env.chrome.tabs.get = (id, cb) => cb({ id, url: "https://www.bilibili.com/video/BV1xx411c7mD", status: "complete" });
+    env.fetchHandler = () => { throw new TypeError("Failed to fetch"); };
+    ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "popup.js"].forEach((f) => env.load(f));
+    await env.settle(30);
+    return env;
+  }
+
+  test("main screen: the node dropdown (closed and open) shows names only", async () => {
+    for (const country of ["TW", "ALL"]) {
+      const env = await bootTab({ cdnMode: "list", cdnCountry: country, cdnHost: "upos-sz-mirror08ct.bilivideo.com" });
+      const p = env.internals("popup");
+      assert.equal(p.els.cdnSelectName.textContent.startsWith("08ct"), true, p.els.cdnSelectName.textContent);
+      p.els.cdnSelectTrigger.click();
+      assert.ok(p.els.cdnSelectList.children.length > 1);
+      assert.deepEqual(leaks(env), [], country);
+      env.close();
+    }
+  });
+
+  test("custom list: the user's own typed hosts show as typed; list nodes in it show their names", async () => {
+    const env = await bootTab({ cdnMode: "custom", customHosts: ["upos-sz-mirror08ct.bilivideo.com", "mine.example.com"], cdnHost: "mine.example.com" });
+    const p = env.internals("popup");
+    const names = Array.from(p.els.cdnSelectList.querySelectorAll(".cdnOptName")).map((n) => n.textContent);
+    assert.ok(names[0].startsWith("08ct"));
+    assert.equal(names[1], "mine.example.com");
+    assert.equal(p.els.cdnSelectName.textContent, "mine.example.com");
+    assert.deepEqual(leaks(env), []);
+    env.close();
+  });
+
+  test("a list node without a name falls back to 'Server N'; anything else unknown is 'Unlisted server'", async () => {
+    const env = await bootTab({ cdnMode: "list", cdnCountry: "TW" });
+    const p = env.internals("popup");
+    assert.equal(p.cdnDisplayName({ value: "nameless.bilivideo.com" }), "Server ?");
+    assert.equal(p.nodeLabel("upos-sz-mirrorhw.bilivideo.com"), "Unlisted server");
+    assert.equal(p.nodeLabel("backup"), p.t("mhCdnTargetBackup"));
+    assert.equal(p.nodeLabel("ov-gotcha05b.bilivideo.com"), p.t("liveRouteOvB"));
+    assert.equal(p.maskHosts("auto-fallback(x): upos-sz-mirror08ct.bilivideo.com -> upos-sz-mirrorhw.bilivideo.com"), "auto-fallback(x): 08ct (" + p.localized(CDN_FIXTURE.pools["hw-biliv6"]) + ") -> Unlisted server");
+    env.close();
+  });
+
+  test("speed-test results: names only; clicking a row still switches to that node", async () => {
+    const env = await bootTab({ cdnMode: "list", cdnCountry: "TW", cdnHost: DEFAULT_HOST, speedtestOnPopup: { at: Date.now(), tabId: 7 } });
+    const run = env.tabMessages.find((m) => m.msg.type === "CDN_SWITCHER_RUN_SPEEDTEST");
+    const hosts = run.msg.hosts;
+    const p = env.internals("popup");
+    p.renderSpeedtest({ running: false, results: [{ host: hosts[0], bps: 4e6 }, { host: hosts[1], error: "timeout" }], total: hosts.length });
+    const list = env.window.document.getElementById("stList");
+    assert.ok(list.querySelectorAll(".stRow").length >= 2);
+    assert.equal(list.querySelector(".stRowHost"), null);
+    assert.deepEqual(leaks(env), []);
+    const row = Array.from(list.querySelectorAll(".stRow")).find((r) => r.bbHost === hosts[1]);
+    row.click();
+    assert.equal(env.storage.cdnHost, hosts[1]);
+    env.close();
+  });
+
+  test("debug section and live routes: names, not addresses (errors are masked too)", async () => {
+    const env = await bootTab({ cdnMode: "list", cdnCountry: "TW", cdnHost: DEFAULT_HOST, showDebug: true });
+    const p = env.internals("popup");
+    p.renderDebug({ enabled: true, cdnHost: "upos-sz-mirror08ct.bilivideo.com", autoHost: "test-tw-01.bilivideo.com", currentCdn: "upos-sz-mirror08ct.bilivideo.com",
+      pickVideoHost: "upos-sz-mirrorhw.bilivideo.com", pickAudioHost: null, lastError: "auto-fallback(stall): upos-sz-mirror08ct.bilivideo.com -> test-tw-01.bilivideo.com" });
+    const text = p.els.debug.textContent;
+    assert.match(text, /target=08ct/);
+    assert.match(text, /v=Unlisted server/);
+    assert.doesNotMatch(text, /bilivideo|mirror08ct|mirrorhw/);
+    p.renderDebug({ enabled: true, live: { route: "ov", activeHost: "ov-gotcha05.bilivideo.com", hosts: { ov: "ov-gotcha05.bilivideo.com", cn: "cn-gotcha01.bilivideo.com" } } });
+    assert.doesNotMatch(env.window.document.documentElement.outerHTML, /gotcha/);
+    assert.match(p.els.debug.textContent, new RegExp("cdn=" + p.t("liveRouteOv").replace(/[()]/g, "\\$&")));
     env.close();
   });
 });
