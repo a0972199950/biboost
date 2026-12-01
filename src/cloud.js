@@ -1,12 +1,16 @@
-// 雲端備份：後台在 api.biboost.app 的 /auth/*、/me、/me/settings（另一個私人 Worker）。
+// 帳號與雲端備份：後台在 api.biboost.app 的 /auth/*、/me、/me/settings（另一個私人 Worker）。
 // background、popup、歡迎頁、登入回跳頁（auth.html）共用。規格：spec/cloud-sync.md。
 //
-// 登入（只有 Google）：<API>/auth/oauth/google/start?state&return=<本擴充的 auth.html>&code_challenge（PKCE, S256）
-//   → Google → 伺服器 callback → 導回 auth.html?code&state → POST /auth/oauth/exchange {code, state, code_verifier} 換 token。
+// 登入（Google、Apple、LINE，看 GET /auth/providers；讀不到只給 Google）：
+//   <API>/auth/oauth/<provider>/start?state&return=<本擴充的 auth.html>&code_challenge（PKCE, S256）[&purpose=reauth]
+//   → 登入服務 → 伺服器 callback → 導回 auth.html?code&state → POST /auth/oauth/exchange 換 token
+//   （{ code, state, code_verifier, apiVersion: 2, client, locale }；重新登入多帶 reauth、加入登入方式多帶 link，兩者都帶 Authorization）。
+//   回應可能要下一步（email_required、link_confirmation_required）：auth.html 在同一個視窗做 email 驗證（/auth/flows/*）。
 //   在哪裡開：歡迎頁（小視窗）直接在同一個視窗換頁，登入完 auth.html 再換回歡迎頁，整個過程只有一個視窗（使用者回饋：登入完出現兩個歡迎頁）；
-//   popup 開一個小視窗（跟問題回報一樣），登入完在那個視窗裡顯示雲端備份面板。
+//   popup 開一個小視窗顯示同一張登入卡片（welcome.html?login=1，openLogin），登入完關掉視窗、打開 popup。
 //   不用瀏覽器的 identity API（要多一個權限、Safari 沒有）；auth.html 在 manifest 的 web_accessible_resources 開給 api.biboost.app。
 //   PKCE：只有發起登入的這個擴充知道 code_verifier，別人攔到 code 也換不到 token。
+// 401：只有伺服器確定撤銷登入的四種代碼（SIGNED_OUT）才清掉本機的登入並記下原因（cloudSignedOut），其他 401 當成這次連不上。
 // 備份內容（命名空間）：
 //   shared：customHosts（自訂節點列表）
 //   extension：EXT_FIELDS（設定、目前節點與國家、問題回報紀錄）
@@ -18,7 +22,10 @@
 //     目前節點與國家也一起上傳（使用者決定：自動備份就是隨時備份一切）。兩台同時改不同欄位都保留（rev 樂觀鎖＋欄位層級合併）。
 // storage.local：
 //   cloudAccount = { api, token, email }：登入狀態（token 沒有到期日，登出時作廢）
-//   cloudAuthPending = { api, state, verifier, t, back }：登入進行中（auth.html 驗 state、拿 verifier 換 token；back＝登入完要換回去的擴充頁面，例如 welcome.html）
+//   cloudAuthPending = { api, state, verifier, t, back, provider, purpose }：登入進行中（auth.html 驗 state、拿 verifier 換 token；
+//     back＝登入完要換回去的擴充頁面，例如 welcome.html；purpose：沒有＝登入、reauth、link）
+//   cloudAuthFlow：email 驗證進行中（auth.js 寫）；cloudAfter：回到帳號視窗後要接著做的事
+//   cloudSignedOut = { reason, at }：被伺服器登出的原因（deleted、displaced、expired、revoked），popup 顯示一次就刪
 //   cloudSync = { auto, rev: { ns: n }, snap: { 欄位: JSON }, dirty: [欄位], lastUp, lastDown, lastErr }
 //   cloudAppliedAt：還原（從雲端恢復設定）寫進本機的時間；popup 開著時看到它變了就重新載入，畫面才會是新的設定
 var BBCloud = (function () {
@@ -31,6 +38,12 @@ var BBCloud = (function () {
   var CLIENT = "extension";
   var PUSH_DELAY_MS = 2000;
   var PENDING_MAX_MS = 30 * 60 * 1000;
+  var API_VERSION = 2;
+  var PROVIDERS = ["google", "apple", "line"];
+  // 伺服器確定撤銷登入的 401 代碼 → cloudSignedOut.reason。其他 401（no_token、bad_token、沒見過的）不清登入
+  var SIGNED_OUT = { account_deleted: "deleted", session_displaced: "displaced", session_expired: "expired", session_revoked: "revoked" };
+  // 清掉登入時一起刪的 key（雲端同步的狀態另外重設）
+  var LOGIN_KEYS = ["cloudAccount", "cloudAuthPending", "cloudAuthFlow", "cloudAfter", "cloudOpenOnPopup"];
 
   function get(keys) { return new Promise(function (r) { chrome.storage.local.get(keys, function (s) { r(s || {}); }); }); }
   function set(obj) { return new Promise(function (r) { chrome.storage.local.set(obj, function () { r(); }); }); }
@@ -49,22 +62,55 @@ var BBCloud = (function () {
       return acc && acc.token && acc.api === a[0] ? acc : null;
     });
   }
-  function request(method, path, body, token) {
+  function request(method, path, body, token, extraHeaders) {
     return apiBase().then(function (api) {
       var headers = {};
       if (token) headers.Authorization = "Bearer " + token;
       if (body !== undefined) headers["Content-Type"] = "application/json";
+      for (var h in extraHeaders || {}) headers[h] = extraHeaders[h];
       return fetch(api + path, { method: method, headers: headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "omit", cache: "no-store" })
         .catch(function () { throw CloudError("network"); })
         .then(function (r) {
           return r.json().catch(function () { return {}; }).then(function (j) {
             if (r.ok) return j;
-            if (r.status === 401) return remove("cloudAccount").then(function () { throw CloudError("unauthorized", 401); });
-            var err = CloudError((j && j.error) || "http_" + r.status, r.status);
+            var code = (j && j.error) || "http_" + r.status;
+            var err = CloudError(code, r.status);
             err.body = j;
-            throw err;
+            if (r.status !== 401 || !token || !Object.prototype.hasOwnProperty.call(SIGNED_OUT, code)) throw err;
+            // 只在這個 token 還是目前的登入時才清（登出再登入之後，舊 token 的請求晚回來不能把新的登入清掉）
+            return get("cloudAccount").then(function (s) {
+              if (!s.cloudAccount || s.cloudAccount.token !== token) throw err;
+              return clearLogin(SIGNED_OUT[code]).then(function () {
+                var e = CloudError("unauthorized", 401);
+                e.signedOut = SIGNED_OUT[code];
+                throw e;
+              });
+            });
           });
         });
+    });
+  }
+  // 登出的通知：私人模組在這裡清自己的 key。fn(reason)，reason 是 logout 或 cloudSignedOut 的原因；
+  // 回傳的物件（可以是 Promise）會併進 cloudSignedOut（例如同時登入的上限）
+  var signedOutFns = [];
+  function onSignedOut(fn) { if (typeof fn === "function") signedOutFns.push(fn); }
+  // 清掉本機的登入：登出（reason "logout"，不記原因）或伺服器撤銷（記 cloudSignedOut）
+  function clearLogin(reason) {
+    var extra = {};
+    return Promise.all(signedOutFns.map(function (fn) {
+      return Promise.resolve().then(function () { return fn(reason); }).then(function (x) {
+        if (x && typeof x === "object") for (var k in x) extra[k] = x[k];
+      }, function () {});
+    })).then(function () {
+      return Promise.all([remove(LOGIN_KEYS), get("cloudSync").then(function (s) {
+        var c = s.cloudSync || {};
+        return set({ cloudSync: { auto: false, rev: {}, snap: {}, dirty: [], lastUp: c.lastUp || 0, lastDown: c.lastDown || 0 } });
+      })]);
+    }).then(function () {
+      if (reason === "logout") return;
+      var so = { reason: reason, at: Date.now() };
+      for (var k in extra) if (!(k in so)) so[k] = extra[k];
+      return set({ cloudSignedOut: so });
     });
   }
   function authed(method, path, body) {
@@ -83,68 +129,150 @@ var BBCloud = (function () {
   function challengeOf(verifier) {
     return crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)).then(function (h) { return b64url(new Uint8Array(h)); });
   }
-  // 登入網址：state 與 PKCE verifier 先存起來，auth.html 回來時用
-  function loginUrl(back) {
+  // 登入網址：state 與 PKCE verifier 先存起來，auth.html 回來時用。
+  // opts：{ back, provider（google／apple／line，預設 google）, purpose（沒有＝登入、reauth、link）}
+  function loginUrl(opts) {
+    opts = opts || {};
+    var provider = PROVIDERS.indexOf(opts.provider) >= 0 ? opts.provider : "google";
+    var purpose = opts.purpose === "reauth" || opts.purpose === "link" ? opts.purpose : "";
     var state = randomString(24), verifier = randomString(48);
     return Promise.all([apiBase(), challengeOf(verifier)]).then(function (a) {
-      var api = a[0], pending = { api: api, state: state, verifier: verifier, t: Date.now() };
-      if (back) pending.back = back;
-      return set({ cloudAuthPending: pending }).then(function () {
+      var api = a[0], pending = { api: api, state: state, verifier: verifier, t: Date.now(), provider: provider };
+      if (opts.back) pending.back = opts.back;
+      if (purpose) pending.purpose = purpose;
+      return Promise.all([set({ cloudAuthPending: pending }), remove("cloudAuthFlow")]).then(function () {
         var q = "state=" + encodeURIComponent(state) + "&return=" + encodeURIComponent(chrome.runtime.getURL("auth.html")) +
           "&code_challenge=" + encodeURIComponent(a[1]) + "&code_challenge_method=S256";
-        return api + "/auth/oauth/google/start?" + q;
+        // 加入登入方式不帶 purpose（回來 exchange 才帶 link）
+        if (purpose === "reauth") q += "&purpose=reauth";
+        return api + "/auth/oauth/" + provider + "/start?" + q;
       });
     });
   }
-  // opts.back：在目前這一頁換頁登入，登入完 auth.html 換回這個擴充頁面（歡迎頁用）。沒有 back 就開一個小視窗（沒有視窗 API 的環境開新分頁）
+  // 開一個小視窗（沒有視窗 API 的環境開新分頁）
   var LOGIN_W = 500, LOGIN_H = 720;
+  function openWindow(url) {
+    return new Promise(function (r) {
+      function tab() { chrome.tabs.create({ url: url }, function () { void chrome.runtime.lastError; r(url); }); }
+      try {
+        if (chrome.windows && chrome.windows.create) {
+          chrome.windows.create({ url: url, type: "popup", width: LOGIN_W, height: LOGIN_H, focused: true }, function () {
+            if (chrome.runtime.lastError) tab(); else r(url);
+          });
+          return;
+        }
+      } catch (e) {}
+      tab();
+    });
+  }
+  // opts.back：在目前這一頁換頁登入，登入完 auth.html 換回這個擴充頁面（歡迎頁用）。沒有 back 就開一個小視窗
   function startLogin(opts) {
     var back = opts && opts.back;
-    return loginUrl(back).then(function (url) {
+    return loginUrl(opts).then(function (url) {
       if (back) { location.href = url; return url; }
-      return new Promise(function (r) {
-        function tab() { chrome.tabs.create({ url: url }, function () { void chrome.runtime.lastError; r(url); }); }
-        try {
-          if (chrome.windows && chrome.windows.create) {
-            chrome.windows.create({ url: url, type: "popup", width: LOGIN_W, height: LOGIN_H, focused: true }, function () {
-              if (chrome.runtime.lastError) tab(); else r(url);
-            });
-            return;
-          }
-        } catch (e) {}
-        tab();
-      });
+      return openWindow(url);
     });
   }
-  // auth.html：網址上的 { code, state, error } → 換 token、存帳號。回傳 { email, back }
+  // popup 等處的「登入／註冊」：開一個小視窗顯示跟歡迎頁同一張登入卡片
+  var LOGIN_PAGE = "welcome.html?login=1";
+  function openLogin() { return openWindow(chrome.runtime.getURL(LOGIN_PAGE)); }
+  // 登入卡片要顯示哪幾種登入方式：{ google, apple, line }。讀不到才只給 Google
+  function providers() {
+    return request("GET", "/auth/providers").then(function (j) {
+      return j && PROVIDERS.every(function (p) { return typeof j[p] === "boolean"; }) ? j : null;
+    }, function () { return null; }).then(function (p) { return p || { google: true, apple: false, line: false }; });
+  }
+  // 這個 session 的用戶端：platform（瀏覽器；Chrome、Edge 的商店版伺服器看 Origin）、deviceLabel（例如「Chrome · Windows」）
+  var BROWSER_NAMES = { chrome: "Chrome", edge: "Edge", firefox: "Firefox", safari: "Safari" };
+  function osName() {
+    var ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+    if (/iPhone|iPad|iPod/.test(ua)) return "iOS";
+    if (/Android/.test(ua)) return "Android";
+    if (/CrOS/.test(ua)) return "ChromeOS";
+    if (/Windows/.test(ua)) return "Windows";
+    if (/Mac OS X|Macintosh/.test(ua)) return typeof navigator !== "undefined" && navigator.maxTouchPoints > 1 ? "iPadOS" : "macOS";
+    if (/Linux/.test(ua)) return "Linux";
+    return "";
+  }
+  function clientInfo() {
+    var b = typeof detectBrowser === "function" ? detectBrowser() : "chrome";
+    var os = osName();
+    return { platform: b, deviceLabel: (BROWSER_NAMES[b] || b) + (os ? " · " + os : "") };
+  }
+  function locale() { try { return typeof uiLanguage === "function" ? String(uiLanguage() || "").slice(0, 16) : undefined; } catch (e) { return undefined; } }
+  // 登入成功（exchange 或 email 驗證完成）：存帳號、清掉上次被登出的原因
+  function saveSignedIn(api, j) {
+    if (!j || !j.token) throw CloudError("bad_response");
+    var email = (j.account && j.account.email) || j.email || "";
+    return Promise.all([set({ cloudAccount: { api: api, token: j.token, email: email } }), remove("cloudSignedOut")]).then(function () {
+      if (email) return email;
+      return authed("GET", "/me").then(function (me) {
+        return set({ cloudAccount: { api: api, token: j.token, email: me.email || "" } }).then(function () { return me.email || ""; });
+      }).catch(function () { return ""; });
+    });
+  }
+  // auth.html：網址上的 { code, state, error } → 換 token。回傳 { status, back, purpose, provider, ... }：
+  //   signed_in（email）：已存好帳號
+  //   email_required、link_confirmation_required（flow＝伺服器的回應）：要做 email 驗證
+  //   reauthenticated（expiresAt）、linked（account）：重新登入、加入登入方式完成
+  // 錯誤：伺服器的代碼（bad_code、reauth_identity_mismatch…）；登入方式已被別的帳號使用一律 merge_not_supported（不做合併）
   function finishLogin(params) {
     return get("cloudAuthPending").then(function (s) {
       var p = s.cloudAuthPending;
       if (params.error) throw CloudError(params.error);
       if (!p || !params.code || params.state !== p.state || Date.now() - p.t > PENDING_MAX_MS) throw CloudError("bad_state");
+      var base = { back: p.back || "", purpose: p.purpose || "", provider: p.provider || "google" };
+      var body = { code: params.code, state: params.state, code_verifier: p.verifier, apiVersion: API_VERSION, client: clientInfo() };
+      var loc = locale();
+      if (loc) body.locale = loc;
+      var needToken = p.purpose === "reauth" || p.purpose === "link";
+      if (p.purpose === "reauth") body.reauth = true;
+      if (p.purpose === "link") body.link = true;
       return remove("cloudAuthPending")
-        .then(function () { return request("POST", "/auth/oauth/exchange", { code: params.code, state: params.state, code_verifier: p.verifier }); })
-        .then(function (j) {
-          if (!j || !j.token) throw CloudError("bad_response");
-          var email = (j.account && j.account.email) || j.email || "";
-          return set({ cloudAccount: { api: p.api, token: j.token, email: email } }).then(function () {
-            if (email) return email;
-            return authed("GET", "/me").then(function (me) {
-              return set({ cloudAccount: { api: p.api, token: j.token, email: me.email || "" } }).then(function () { return me.email || ""; });
-            }).catch(function () { return ""; });
-          });
+        .then(function () { return needToken ? account() : null; })
+        .then(function (acc) {
+          if (needToken && !acc) throw CloudError("not_logged_in");
+          return request("POST", "/auth/oauth/exchange", body, acc ? acc.token : undefined);
         })
-        .then(function (email) { return { email: email, back: p.back || "" }; });
+        .then(function (j) {
+          var st = (j && j.status) || (j && j.token ? "signed_in" : "");
+          var out = Object.assign({}, base, { status: st });
+          if (st === "signed_in") return saveSignedIn(p.api, j).then(function (email) { out.email = email; return out; });
+          if (st === "email_required" || st === "link_confirmation_required") { out.flow = j; out.api = p.api; return out; }
+          if (st === "reauthenticated") { out.expiresAt = j.expiresAt || 0; return out; }
+          if (st === "linked") { out.account = j.account || null; return out; }
+          if (st === "merge_confirmation_required") throw CloudError("merge_not_supported");
+          throw CloudError("bad_response");
+        })
+        .catch(function (e) {
+          if (e.code === "merge_not_supported" || e.code === "web_merge_not_supported") e.code = "merge_not_supported";
+          e.provider = base.provider;
+          e.back = base.back;
+          throw e;
+        });
     });
   }
+  // email 驗證（auth.html）：POST /auth/flows/<step>。一次只送一個（同一步送兩次伺服器回 409 flow_state）。
+  // 完成登入（signed_in）就存帳號，回傳 { status: "signed_in", email }；其他回傳伺服器的回應
+  function flowStep(step, body, api) {
+    return Promise.all([bbIsDevBuild(), get("devCodeSecret")]).then(function (a) {
+      // 測試環境的驗證碼：只有開發版、而且本機設了 devCodeSecret 才帶（正式建置一律不帶）
+      var headers = a[0] && a[1].devCodeSecret ? { "X-BB-Dev-Code-Secret": String(a[1].devCodeSecret) } : undefined;
+      return request("POST", "/auth/flows/" + step, body, undefined, headers);
+    }).then(function (j) {
+      if (j && j.status === "signed_in") return apiBase().then(function (cur) { return saveSignedIn(api || cur, j); }).then(function (email) { return { status: "signed_in", email: email }; });
+      return j || {};
+    });
+  }
+  function flowEmail(flow, email, api) { var b = { flow: flow, email: email }, loc = locale(); if (loc) b.locale = loc; return flowStep("email", b, api); }
+  function flowVerify(flow, code, api) { return flowStep("verify", { flow: flow, code: code }, api); }
+  function flowConfirm(flow, accept, api) { return flowStep("confirm", { flow: flow, accept: !!accept }, api); }
   function logout() {
     return account().then(function (acc) {
-      var done = function () { return Promise.all([remove(["cloudAccount", "cloudAuthPending"]), get("cloudSync").then(function (s) {
-        var c = s.cloudSync || {};
-        return set({ cloudSync: { auto: false, rev: {}, snap: {}, dirty: [], lastUp: c.lastUp || 0, lastDown: c.lastDown || 0 } });
-      })]); };
-      if (!acc) return done();
-      return request("POST", "/auth/logout", {}, acc.token).catch(function () {}).then(done);
+      var done = function () { return clearLogin("logout"); };
+      var posted = acc ? request("POST", "/auth/logout", {}, acc.token).catch(function () {}) : Promise.resolve();
+      // 自己登出不保留被登出的提示
+      return posted.then(done).then(function () { return remove("cloudSignedOut"); });
     });
   }
 
@@ -355,6 +483,8 @@ var BBCloud = (function () {
 
   var api = {
     apiBase: apiBase, account: account, status: status, loginUrl: loginUrl, startLogin: startLogin, finishLogin: finishLogin, logout: logout,
+    openLogin: openLogin, providers: providers, flowEmail: flowEmail, flowVerify: flowVerify, flowConfirm: flowConfirm, onSignedOut: onSignedOut,
+    clientInfo: clientInfo, LOGIN_PAGE: LOGIN_PAGE, PROVIDERS: PROVIDERS,
     remoteInfo: remoteInfo, backup: backup, restore: restore, setAuto: setAuto, push: push, onLocalChange: onLocalChange, attachBackground: attachBackground,
     collect: collect, patchFrom: patchFrom, lastBackup: lastBackup, challengeOf: challengeOf,
     EXT_FIELDS: EXT_FIELDS, SHARED_FIELDS: SHARED_FIELDS, PUSH_DELAY_MS: PUSH_DELAY_MS

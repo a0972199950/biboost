@@ -1,16 +1,21 @@
 // 雲端備份的端對端測試：用 Chrome for Testing（puppeteer）載入 src/，打 staging 後台（api-staging.biboost.app）。
 //   npm run e2e:cloud [-- --only on|off|locked] [--headful] [--out <截圖資料夾>]
+//   npm run e2e:cloud -- --only login --provider google|apple|line：使用真的 staging 開關，開啟視窗讓使用者登入，不修改備份。
 //
 // 功能開關不看 staging 資料庫：攔截擴充對 /v1/features 的請求，回本機用 FEATURES_SIGNING_KEY（.env.local）簽的開／關。
-// Google 登入畫面沒辦法自動化（要真的 Google 帳號），所以：
+// 登入服務（Google）的畫面沒辦法自動化（要真的帳號），所以：
 //   · 只驗到「點登入 → 後台 start → Google 授權頁」這段，並檢查 Google 沒回 redirect_uri_mismatch 之類的錯誤
-//   · 登入後的流程用 staging 的驗證碼登入（DEV_EXPOSE_CODE）拿 token，寫進擴充的 cloudAccount，等同登入完成
-// 測試帳號：E2E_EMAIL（預設 e2e-extension@example.com）；每次開始先清空它在雲端的備份。
+//   · 登入後的流程用一個現成的 staging session token：環境變數 E2E_TOKEN（或 .env.local 的 E2E_TOKEN），寫進擴充的 cloudAccount，等同登入完成。
+//     取得方式：用開發版擴充（載入 src/）登入一次，在 service worker 的 console 執行 chrome.storage.local.get("cloudAccount")。
+//     最後一步會登出，token 在後台作廢：每次跑都要換一個新的。沒有 token 時「開啟」情境只跑到登入前。
+// 每次開始先清空這個帳號在雲端的備份。
 //
-// 開啟（on）：歡迎頁（小視窗）有動畫與雲端備份面板 → 在同一個視窗換到 Google 授權頁（沒錯誤）→ 登入失敗可返回 → 登入後只有「從雲端恢復設定」「取消」
-//            → 取消關掉視窗 → 設定頁卡片（灰／綠）、視窗兩顆按鈕一樣且滑過變色 → A 備份 → B 歡迎頁恢復後視窗自己關掉
-//            → 兩台打開自動同步：改設定（含節點與國家）會自動上傳、但不會蓋掉另一台，另一台手動恢復才拿到 → 登出 → 從 popup 登入開小視窗
-// 關閉（off）：全新安裝照樣開歡迎頁，但只有歡迎詞與「開始使用」；popup 沒有雲端備份按鈕與設定卡片
+// 開啟（on）：歡迎頁（小視窗）有動畫與登入卡片（Google 登入＋灰色「取消」，沒有「開始使用」）→ 在同一個視窗換到 Google 授權頁（沒錯誤）
+//            → 登入失敗可返回 → 登入後「登入成功」與「開始使用」（雲端沒有備份就沒有「恢復備份」）
+//            → 開始使用關掉視窗 → popup 底部的帳號、設定頁卡片（灰／綠）、視窗兩顆按鈕一樣且滑過變色 → A 備份 → B 歡迎頁「恢復備份」後視窗自己關掉
+//            → 兩台打開自動同步：改設定（含節點與國家）會自動上傳、但不會蓋掉另一台，另一台手動恢復才拿到
+//            → 登出 → 雲端備份視窗的「請先登入」開登入小視窗（welcome.html?login=1）→ 換到 Google 授權頁
+// 關閉（off）：全新安裝照樣開歡迎頁，但只有歡迎詞與「開始使用」；popup 沒有雲端備份按鈕與設定卡片、底部沒有登入
 // 進階（locked）：功能開著但等級是進階、沒有會員資格：popup 的按鈕灰掉加鎖頭（private/ 的模組），歡迎頁不放雲端備份
 import fs from "node:fs";
 import os from "node:os";
@@ -26,15 +31,15 @@ const opt = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1
 const ONLY = opt("--only");
 const HEADFUL = argv.includes("--headful");
 const OUT = path.resolve(opt("--out") || path.join(os.tmpdir(), "biboost-e2e-cloud"));
-const EMAIL = process.env.E2E_EMAIL || "e2e-extension@example.com";
 fs.mkdirSync(OUT, { recursive: true });
 
-function envLocal(key) {
-  const line = fs.readFileSync(path.join(ROOT, ".env.local"), "utf8").split(/\r?\n/).find((l) => l.startsWith(key + "="));
-  if (!line) throw new Error(`.env.local 沒有 ${key}`);
+function envLocal(key, optional) {
+  const line = fs.readFileSync(process.env.E2E_ENV_FILE || path.join(ROOT, ".env.local"), "utf8").split(/\r?\n/).find((l) => l.startsWith(key + "="));
+  if (!line) { if (optional) return ""; throw new Error(`.env.local 沒有 ${key}`); }
   return line.slice(key.length + 1).trim().replace(/^'(.*)'$/, "$1");
 }
-const SIGNING_KEY = envLocal("FEATURES_SIGNING_KEY");
+const SIGNING_KEY = ONLY === "login" ? null : envLocal("FEATURES_SIGNING_KEY");
+const TOKEN = ONLY === "on" || !ONLY ? process.env.E2E_TOKEN || envLocal("E2E_TOKEN", true) : null;
 
 // ---- 結果 ----
 const results = [];
@@ -62,12 +67,11 @@ async function api(method, p, body, token) {
   const r = await fetch(API + p, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: r.status, json: await r.json().catch(() => ({})) };
 }
-async function loginToken() {
-  const s = await api("POST", "/auth/start", { email: EMAIL });
-  if (!s.json.devCode) throw new Error(`拿不到驗證碼：${s.status} ${JSON.stringify(s.json)}（一分鐘內只能要一次）`);
-  const v = await api("POST", "/auth/verify", { email: EMAIL, code: s.json.devCode });
-  if (!v.json.token) throw new Error(`驗證碼登入失敗：${v.status} ${JSON.stringify(v.json)}`);
-  return v.json.token;
+// 現成的 session token（見最上面）→ 它的 email；token 不能用就回 null
+async function tokenEmail(token) {
+  if (!token) return null;
+  const me = await api("GET", "/me", undefined, token);
+  return me.status === 200 ? me.json.email || "" : null;
 }
 async function clearCloud(token) {
   const all = (await api("GET", "/me/settings", undefined, token)).json || {};
@@ -86,10 +90,10 @@ async function featuresJws(on) {
 // 一台「電腦」：獨立的設定檔、全新安裝擴充；cloudOn 決定 /v1/features 回開或關
 async function machine(name, cloudOn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), `biboost-e2e-${name}-`));
-  const browser = await puppeteer.launch({ headless: !HEADFUL, enableExtensions: true, userDataDir: dir, args: ["--no-first-run", "--no-default-browser-check"] });
+  const browser = await puppeteer.launch({ headless: !HEADFUL && ONLY !== "login", enableExtensions: true, userDataDir: dir, args: ["--no-first-run", "--no-default-browser-check"] });
   const cdp = await browser.target().createCDPSession();
   let flagOn = cloudOn;
-  await cdp.send("Fetch.enable", { patterns: [{ urlPattern: `${API}/v1/features*` }] });
+  if (cloudOn !== undefined) await cdp.send("Fetch.enable", { patterns: [{ urlPattern: `${API}/v1/features*` }] });
   cdp.on("Fetch.requestPaused", async (e) => {
     const body = JSON.stringify({ ok: true, jws: await featuresJws(flagOn) });
     await cdp.send("Fetch.fulfillRequest", {
@@ -146,6 +150,7 @@ async function scenarioOff() {
     await sleep(2500);
     await c.shot(pop, "popup");
     check("popup 設定頁沒有「雲端備份」卡片", !(await pop.$eval("#cloudAdvItem", (e) => e.style.display !== "none").catch(() => false)));
+    check("popup 底部沒有登入", !(await visible(pop, "#acctBox")) && !(await pop.$eval("#versionRow", (e) => e.classList.contains("acctOn")).catch(() => true)));
   } finally { await c.close(); }
 }
 
@@ -160,13 +165,8 @@ async function scenarioLocked() {
     const w = await c.findPage("welcome.html");
     await sleep(3000);
     await c.shot(w, "welcome");
-    check("歡迎頁照樣有雲端備份卡片", await visible(w, "#cloudPanel .bbcCard"));
-    const gLocked = await until(async () => w.$eval("#cloudPanel .bbcBtn.google", (e) => e.classList.contains("bb-locked") && !!e.querySelector(".bb-lock-badge")).catch(() => false), 10000);
-    check("歡迎頁的「使用 Google 登入」灰掉加鎖頭", gLocked);
-    await w.click("#cloudPanel .bbcBtn.google");
-    await sleep(500);
-    check("點了不去 Google，改開說明", !/accounts\.google\.com/.test(w.url()) && await visible(w, ".bb-lock-dialog"));
-    await c.shot(w, "welcome-dialog");
+    await w.waitForSelector("#cloudPanel .bbcBtn.google");
+    check("歡迎頁的登入卡片不受雲端備份鎖影響", await w.$eval("#cloudPanel .bbcBtn.google", (e) => !e.disabled && !e.classList.contains("bb-locked")));
     const pop = await c.page("popup.html");
     await pop.evaluate(() => document.getElementById("gearBtn").click());
     const adv = await until(async () => pop.$eval("#cloudAdvBtn", (e) => e.classList.contains("bb-locked") && !!e.querySelector(".bb-lock-badge")).catch(() => false), 10000);
@@ -183,8 +183,10 @@ async function scenarioLocked() {
 async function scenarioOn() {
   current = "on";
   console.log("\n【功能開啟】");
-  const token = await loginToken();
-  await clearCloud(token);
+  const token = TOKEN;
+  const EMAIL = await tokenEmail(token);
+  const hasToken = check("有可用的 staging session token（E2E_TOKEN）", EMAIL !== null, EMAIL !== null ? "" : "沒有或已失效：只跑到登入前");
+  if (hasToken) await clearCloud(token);
   const account = { api: API, token, email: EMAIL };
   const A = await machine("A", true);
   let B = null;
@@ -203,7 +205,7 @@ async function scenarioOn() {
   }
   const closed = (p, ms = 8000) => until(async () => p.isClosed(), ms, 200);
   try {
-    // 1. 歡迎頁（小視窗）：動畫、大大的歡迎詞與賣點（沒有三步驟），雲端備份（Google 登入／稍後再說，上下排），最下面「開始使用」
+    // 1. 歡迎頁（小視窗）：動畫、大大的歡迎詞與賣點（沒有三步驟），登入卡片（登入按鈕在上、灰色「取消」在最下面），沒有「開始使用」
     const wa = await A.findPage("welcome.html");
     if (!check("全新安裝自動開歡迎頁", wa)) return;
     await wa.waitForSelector("#cloudPanel .bbcBtn.google", { timeout: 15000 }).catch(() => {});
@@ -212,22 +214,23 @@ async function scenarioOn() {
     check("歡迎頁是小視窗（不是分頁）", await wa.evaluate(() => new Promise((r) => chrome.windows.getCurrent((w) => r(w.type)))) === "popup");
     check("歡迎頁有開場動畫（圖示＋眼睛）", await wa.$("#hero svg.wh .eye") !== null);
     check("歡迎頁有大標題與賣點、沒有三步驟", (await text(wa, "#welcomeTitle")).length > 3 && (await text(wa, "#welcomeBody")).length > 5 && !(await wa.$(".tips")));
-    check("歡迎頁直接顯示雲端備份說明", (await text(wa, "#cloudPanel .bbcText")).length > 10, await text(wa, "#cloudPanel .bbcText"));
-    const loginBtns = await wa.$$eval("#cloudPanel .bbcBtn", (bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), top: r.top }; }));
-    check("未登入：「使用 Google 登入」在上、「稍後再說」在下", loginBtns.length === 2 && loginBtns[1].top > loginBtns[0].top && (await visible(wa, "#cloudPanel .bbcBtn.google")), loginBtns.map((b) => b.t).join("／"));
-    check("最下面有主按鈕「開始使用」", await visible(wa, "#startBtn"));
+    check("登入卡片：「登入或註冊」與說明", (await text(wa, "#cloudPanel .bbcTitle")) === "登入或註冊" && (await text(wa, "#cloudPanel .bbcText")).length > 5, await text(wa, "#cloudPanel .bbcText"));
+    const loginBtns = await wa.$$eval("#cloudPanel .bbcBtn", (bs) => bs.map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent.trim(), top: r.top, cls: b.className }; }));
+    const last = loginBtns[loginBtns.length - 1] || {};
+    check("未登入：登入按鈕在上（依 /auth/providers）、灰色「取消」在最下面", loginBtns.length >= 2 && /gray/.test(last.cls) && last.t === "取消" && loginBtns[0].top < last.top && (await visible(wa, "#cloudPanel .bbcBtn.google")), loginBtns.map((b) => b.t).join("／"));
+    check("沒登入時沒有「開始使用」", !(await visible(wa, "#startBtn")));
     // puppeteer 預設把頁面設成 800×600：換成歡迎視窗真正的內容大小（500×700 的視窗扣掉標題列）再量
     await wa.setViewport({ width: 500, height: 660 });
     await sleep(300);
     await A.shot(wa, "1-welcome-500");
-    const fits = await wa.evaluate(() => { const b = document.getElementById("startBtn").getBoundingClientRect(); return b.bottom <= window.innerHeight; });
-    check("不用捲動就看得到「開始使用」", fits);
+    const fits = await wa.evaluate(() => { const b = document.querySelector("#cloudPanel .bbcLater").getBoundingClientRect(); return b.bottom <= window.innerHeight; });
+    check("不用捲動就看得到「取消」", fits);
 
     // 2. Google 登入：在同一個視窗換頁到 Google 授權頁（不能有 redirect_uri_mismatch），不另開分頁
     const pagesBefore = (await A.browser.pages()).length;
     await wa.click("#cloudPanel .bbcBtn.google");
     const onGoogle = await until(async () => /accounts\.google\.com/.test(wa.url()), 20000);
-    if (check("點登入在同一個視窗換到 Google 授權頁", onGoogle, wa.url())) {
+    if (check("點登入在同一個視窗換到 Google 授權頁", onGoogle, new URL(wa.url()).origin)) {
       await wa.waitForNetworkIdle({ timeout: 10000 }).catch(() => {});
       await A.shot(wa, "2-google");
       const body = await wa.evaluate(() => document.body.innerText).catch(() => "");
@@ -243,17 +246,35 @@ async function scenarioOn() {
     await wa.click(".authBack").catch(() => {});
     check("登入失敗按「返回」回到歡迎頁", await until(async () => wa.url().startsWith(A.base + "welcome.html"), 10000), wa.url());
 
-    // 3. 登入完成（staging 驗證碼登入的 token）。auth.html 成功時會換回 welcome.html，這裡直接寫帳號再回到歡迎頁
+    // 3. 登入完成（現成的 staging token）。auth.html 成功時會換回 welcome.html，這裡直接寫帳號再回到歡迎頁
+    if (!hasToken) {
+      const pop = await A.page("popup.html");
+      await pop.waitForSelector("#acctLoginBtn", { visible: true });
+      await pop.click("#acctLoginBtn");
+      const login = await A.findPage("welcome.html?login=1");
+      if (!check("popup 底部開啟登入小視窗", login)) return;
+      await login.waitForSelector("#cloudPanel .bbcBtn.google", { visible: true });
+      check("登入小視窗只顯示登入卡片", !(await visible(login, "#welcomeHero")) && !(await visible(login, "#startBtn")));
+      await login.click("#cloudPanel .bbcLater");
+      check("取消會關閉登入小視窗", await closed(login));
+      const fallback = await A.page("welcome.html?login=1");
+      await fallback.waitForSelector("#cloudPanel .bbcLater", { visible: true });
+      await fallback.click("#cloudPanel .bbcLater");
+      check("登入以分頁開啟時，取消只關閉該分頁", await closed(fallback) && !pop.isClosed());
+      return;
+    }
     await settled(A);
     await A.setStorage({ cloudAccount: account });
     await wa.goto(A.base + "welcome.html");
     check("登入後歡迎頁面板換成帳號", await until(async () => (await text(wa, "#cloudPanel .bbcEmail")).includes(EMAIL), 10000));
     await sleep(1200);
     await A.shot(wa, "3-signed-in");
+    check("登入後是「登入成功」", (await text(wa, "#cloudPanel .bbcTitle")) === "登入成功");
     check("登入後不再顯示歡迎的部分", !(await visible(wa, "#welcomeHero")));
-    check("登入後沒有自動同步開關、沒有登出、沒有取消", !(await wa.$("#cloudPanel .bbcAuto")) && !(await wa.$("#cloudPanel .bbcLogout")) && !(await wa.$("#cloudPanel .bbcCancel")));
-    check("雲端沒有備份：不問要不要恢復，只寫雲端還沒有備份", await until(async () => !(await visible(wa, "#cloudPanel .bbcAsk")) && (await text(wa, "#cloudPanel .bbcMeta")).length > 0, 8000), await text(wa, "#cloudPanel .bbcMeta"));
-    check("雲端沒有備份：最下面還是主色的「開始使用」", await wa.$eval("#startBtn", (b) => !b.classList.contains("skip") && b.textContent.trim() === "開始使用"));
+    check("登入後沒有自動同步開關、沒有登出、沒有取消", !(await wa.$("#cloudPanel .bbcAuto")) && !(await wa.$("#cloudPanel .bbcLogout")) && !(await wa.$("#cloudPanel .bbcLater")));
+    await sleep(1500);
+    check("雲端沒有備份：沒有「恢復備份」", !(await visible(wa, "#cloudPanel .bbcBtn.primary")));
+    check("雲端沒有備份：最下面是主色的「開始使用」", await wa.$eval("#startBtn", (b) => !b.hidden && !b.classList.contains("skip") && b.textContent.trim() === "開始使用"));
     await wa.click("#startBtn");
     check("按「開始使用」就關掉歡迎頁", await closed(wa));
     const popT = await A.browser.waitForTarget((t) => t.url() === A.base + "popup.html", { timeout: 5000 }).catch(() => null);
@@ -278,6 +299,8 @@ async function scenarioOn() {
     await A.shot(pa, "4-settings-card");
     check("設定頁有雲端備份卡片，在 debug 疊層上面", card.shown && card.aboveDebug, JSON.stringify(card));
     check("卡片左邊是登入的帳號", card.who === EMAIL, card.who);
+    const foot = await pa.evaluate(() => ({ on: document.getElementById("versionRow").classList.contains("acctOn"), email: document.getElementById("acctEmail").textContent, title: document.getElementById("acctUser").title }));
+    check("popup 底部是登入的帳號（email 前幾個字，滑過看完整的）", foot.on && foot.email.startsWith("👤 ") && foot.title === EMAIL, JSON.stringify(foot));
     check("卡片右邊是灰色的「自動同步」", !card.on && card.state.length > 0 && card.state.length <= 8, card.state);
     await pa.click("#cloudAdvBtn");
     await pa.waitForSelector(".bbcMask .bbcBtn", { timeout: 15000 });
@@ -309,11 +332,11 @@ async function scenarioOn() {
     await settled(B);
     await B.setStorage({ cloudAccount: account });
     await until(async () => (await text(wb, "#cloudPanel .bbcEmail")).includes(EMAIL), 10000);
-    check("雲端有備份：問「要從雲端恢復設定嗎？」", await until(async () => visible(wb, "#cloudPanel .bbcAsk"), 10000), await text(wb, "#cloudPanel .bbcAsk"));
+    check("雲端有備份：出現「恢復備份」", await until(async () => visible(wb, "#cloudPanel .bbcBtn.primary"), 10000));
     const restoreBtns = await wb.$$eval("#cloudPanel .bbcBtn", (bs) => bs.map((b) => b.className + ":" + b.textContent.trim()));
-    check("只有一顆主色的「從雲端恢復」", restoreBtns.length === 1 && /primary/.test(restoreBtns[0]), restoreBtns.join("／"));
+    check("只有一顆主色的「恢復備份（上次備份 時間）」", restoreBtns.length === 1 && /primary/.test(restoreBtns[0]) && /恢復備份（上次備份 .+）/.test(restoreBtns[0]), restoreBtns.join("／"));
     const skipBtn = await wb.$eval("#startBtn", (b) => ({ t: b.textContent.trim(), skip: b.classList.contains("skip"), bg: getComputedStyle(b).backgroundColor }));
-    check("最下面是灰色的「跳過，開始使用」", skipBtn.skip && /跳過/.test(skipBtn.t), JSON.stringify(skipBtn));
+    check("最下面是灰色的「開始使用」", skipBtn.skip && skipBtn.t === "開始使用", JSON.stringify(skipBtn));
     await wb.setViewport({ width: 500, height: 660 });
     await sleep(500);
     await B.shot(wb, "5-welcome-restore");
@@ -359,31 +382,34 @@ async function scenarioOn() {
     const errs = [(await A.storage("cloudSync")).cloudSync?.lastErr, (await B.storage("cloudSync")).cloudSync?.lastErr].filter(Boolean);
     check("自動同步沒有錯誤", !errs.length, errs.join("、"));
 
-    // 7. 登出 → 從 popup 登入：開一個小視窗到 Google（不是分頁）
+    // 7. 登出 → 雲端備份視窗的「請先登入」：開登入小視窗（跟歡迎頁同一張登入卡片，不是分頁）→ 在那個視窗換到 Google
     pa = await popupModal(A);
     await until(async () => pa.$(".bbcMask .bbcLogout"), 10000);
     await pa.click(".bbcMask .bbcLogout");
-    check("A 登出後視窗回到「使用 Google 登入」", await until(async () => visible(pa, ".bbcMask .bbcBtn.google"), 10000));
+    check("A 登出後視窗變成「請先登入」（沒有自己的 Google 登入）", await until(async () => visible(pa, ".bbcMask .bbcLoginFirst"), 10000) && !(await pa.$(".bbcMask .bbcBtn.google")));
     const sa = await A.storage(["cloudAccount", "cloudSync"]);
     check("A 登出後清掉帳號、關掉自動同步", !sa.cloudAccount && sa.cloudSync && sa.cloudSync.auto === false);
     check("登出後 token 在後台作廢", (await api("GET", "/me", undefined, token)).status === 401);
     check("登出後設定頁卡片回到灰色", await until(async () => !(await pa.$eval("#cloudState", (e) => e.classList.contains("on"))), 5000));
-    await pa.click(".bbcMask .bbcBtn.google");
-    const gt = await A.browser.waitForTarget((t) => t.type() === "page" && /accounts\.google\.com/.test(t.url()), { timeout: 20000 }).catch(() => null);
-    if (check("從 popup 登入會開到 Google 授權頁", gt)) {
-      const gp = await gt.page();
-      const wins = await (await A.sw()).evaluate(() => new Promise((r) => chrome.windows.getAll({ populate: true }, (ws) => r(ws.map((w) => ({ type: w.type, urls: w.tabs.map((t) => t.url || t.pendingUrl) }))))));
-      // 擴充沒有 tabs 權限，看不到網址；歡迎頁已經關掉，這時唯一的小視窗就是登入視窗
-      check("從 popup 登入開的是小視窗", wins.filter((w) => w.type === "popup").length === 1, JSON.stringify(wins.map((w) => w.type)));
-      await gp.close();
+    check("登出後 popup 底部是「登入／註冊」", await until(async () => visible(pa, "#acctLoginBtn"), 5000));
+    await pa.click(".bbcMask .bbcLoginFirst");
+    const lw = await A.findPage("welcome.html?login=1", 10000);
+    if (check("「請先登入」開登入小視窗（welcome.html?login=1）", lw)) {
+      await lw.waitForSelector("#cloudPanel .bbcBtn.google", { timeout: 15000 }).catch(() => {});
+      const wins = await (await A.sw()).evaluate(() => new Promise((r) => chrome.windows.getAll({}, (ws) => r(ws.map((w) => w.type)))));
+      check("登入小視窗是小視窗", wins.filter((w) => w === "popup").length === 1, JSON.stringify(wins));
+      check("登入小視窗只有登入卡片（沒有歡迎詞、沒有開始使用）", !(await visible(lw, "#welcomeHero")) && !(await visible(lw, "#startBtn")));
+      await A.shot(lw, "7-login-window");
+      await lw.click("#cloudPanel .bbcBtn.google");
+      check("在同一個小視窗換到 Google 授權頁", await until(async () => /accounts\.google\.com/.test(lw.url()), 20000), new URL(lw.url()).origin);
+      check("登入小視窗記得要回去的頁面", ((await A.storage("cloudAuthPending")).cloudAuthPending || {}).back === "welcome.html?login=1");
+      // 登入失敗：「返回」回到登入卡片
+      await lw.goto(A.base + "auth.html?error=access_denied&state=x");
+      await lw.waitForSelector(".authBack", { timeout: 10000 }).catch(() => {});
+      await lw.click(".authBack").catch(() => {});
+      check("登入失敗按「返回」回到登入小視窗", await until(async () => lw.url() === A.base + "welcome.html?login=1", 10000), lw.url());
+      await lw.close().catch(() => {});
     }
-    check("從 popup 登入不記要回去的頁面", !((await A.storage("cloudAuthPending")).cloudAuthPending || {}).back);
-    // 從 popup 登入失敗：只有一顆「關閉」
-    const af = await A.page("auth.html?error=access_denied&state=x");
-    await af.waitForSelector(".authBack", { timeout: 10000 }).catch(() => {});
-    check("從 popup 登入失敗時按鈕是「關閉」", (await text(af, ".authBack")).length > 0, await text(af, ".authBack"));
-    await af.click(".authBack");
-    check("按「關閉」關掉登入視窗", await closed(af));
     await pa.close().catch(() => {});
   } finally {
     await A.close();
@@ -391,7 +417,33 @@ async function scenarioOn() {
   }
 }
 
+async function scenarioLogin() {
+  current = "login";
+  const provider = opt("--provider") || "google";
+  if (!["google", "apple", "line"].includes(provider)) throw new Error("Unknown sign-in provider");
+  const c = await machine("login");
+  try {
+    const page = await c.findPage("welcome.html");
+    const selector = `#cloudPanel button.${provider}`;
+    await page.waitForSelector(selector, { visible: true });
+    await page.click(selector);
+    console.log(`請在開啟的視窗完成 ${provider} 登入。`);
+    const outcome = await Promise.race([
+      page.waitForSelector("#cloudPanel .bbcEmail", { visible: true, timeout: 0 }).then(() => "signed_in"),
+      page.waitForSelector("#authPanel .authBack", { visible: true, timeout: 0 }).then(() => "auth_error"),
+      sleep(5 * 60 * 1000).then(() => "incomplete"),
+    ]);
+    if (outcome !== "signed_in") {
+      check("完成 OAuth 回跳並登入", false, outcome === "auth_error" ? await text(page, "#authLead") : `尚未登入完成，目前頁面：${new URL(page.url()).origin}`);
+      return;
+    }
+    const { cloudAccount } = await c.storage("cloudAccount");
+    check("回到歡迎頁，staging 確認目前 session 的帳號", cloudAccount?.api === API && !!cloudAccount.email && await tokenEmail(cloudAccount.token) === cloudAccount.email);
+  } finally { await c.close(); }
+}
+
 try {
+  if (ONLY === "login") await scenarioLogin();
   if (!ONLY || ONLY === "off") await scenarioOff();
   if (!ONLY || ONLY === "locked") await scenarioLocked();
   if (!ONLY || ONLY === "on") await scenarioOn();

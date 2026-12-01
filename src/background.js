@@ -31,9 +31,9 @@ function openWelcome() {
 }
 // 歡迎頁按「開始使用」：關掉歡迎視窗，在一般視窗打開擴充的 popup 一次。
 // action.openPopup：Chrome 127 起不用政策安裝也能呼叫；Firefox 要使用者手勢、其他環境沒有 → 打不開就算了
-function finishWelcome(windowId) {
-  var close = windowId != null && chrome.windows && chrome.windows.remove
-    ? new Promise(function (r) { chrome.windows.remove(windowId, function () { void chrome.runtime.lastError; r(); }); })
+function finishWelcome(tabId) {
+  var close = tabId != null
+    ? new Promise(function (r) { chrome.tabs.remove(tabId, function () { void chrome.runtime.lastError; r(); }); })
     : Promise.resolve();
   return close.then(function () {
     if (!chrome.action || typeof chrome.action.openPopup !== "function" || !chrome.windows) return;
@@ -541,7 +541,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === "CDN_SWITCHER_OPEN_HANDOFF_URL" && /^macappstore:/.test(msg.url || "")) { openHandoffUrl(msg.url); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_LOGIN_DONE") { loginDone(sender && sender.tab ? sender.tab.id : null).then(function (ok) { sendResponse({ popup: ok }); }); return true; }
   if (msg.type === "CDN_SWITCHER_OPEN_SPEEDTEST") { openSpeedtestPopup(sender && sender.tab).then(sendResponse); return true; }
-  if (msg.type === "CDN_SWITCHER_WELCOME_DONE") { finishWelcome(msg.windowId); sendResponse({ ok: true }); return true; }
+  if (msg.type === "CDN_SWITCHER_WELCOME_DONE") { finishWelcome(sender.tab && sender.tab.id); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_OPEN_REPORT_WINDOW") { openReportWindow(msg.tab != null ? msg.tab : tabId); sendResponse({ ok: true }); return true; }
 });
 

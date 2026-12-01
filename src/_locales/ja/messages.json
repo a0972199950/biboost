@@ -1057,5 +1057,137 @@
   },
   "surveyClosedNotice": {
     "message": "このアンケートは今後表示されません。気が変わったら、お知らせからもう一度開けます。"
+  },
+  "loginTitle": {
+    "message": "ログインまたは新規登録"
+  },
+  "loginHint": {
+    "message": "ログインすると、別のブラウザでも同じアカウントを使えます。"
+  },
+  "loginApple": {
+    "message": "Apple でログイン"
+  },
+  "loginLine": {
+    "message": "LINE でログイン"
+  },
+  "loginDoneTitle": {
+    "message": "ログインしました"
+  },
+  "loginRestore": {
+    "message": "バックアップを復元（前回 {time}）"
+  },
+  "loginFirst": {
+    "message": "先にログインしてください"
+  },
+  "loginOpen": {
+    "message": "ログイン／新規登録"
+  },
+  "signedOutDeleted": {
+    "message": "このアカウントは削除されたため、ここではログアウトしました。"
+  },
+  "signedOutDisplaced": {
+    "message": "このアカウントが別の場所で使われたため、このブラウザではログアウトしました。{browser} で同時にログインできるのは {n} か所までです。"
+  },
+  "signedOutDisplacedShort": {
+    "message": "このアカウントが別の場所でログインしたため、ここではログアウトしました。"
+  },
+  "signedOutExpired": {
+    "message": "ログインの有効期限が切れました。もう一度ログインしてください。"
+  },
+  "signedOutRelogin": {
+    "message": "もう一度ログイン"
+  },
+  "signedOutOk": {
+    "message": "OK"
+  },
+  "authMergeNotSupported": {
+    "message": "この {provider} ログインは別のアカウントで使われています。誤って作成したアカウントの場合は、{provider} でそのアカウントにログインしてアカウント画面で削除し、もう一度追加してください。"
+  },
+  "authReauthMismatch": {
+    "message": "このアカウントに連携済みのログイン方法で確認してください"
+  },
+  "authNotRegistered": {
+    "message": "このアカウントはまだ登録されていません"
+  },
+  "authRegisterAsk": {
+    "message": "新しく会員登録しますか？"
+  },
+  "authRegisterHint": {
+    "message": "以前に別の方法で登録した場合は「別の方法でログイン」を選んでください。同じメールアドレスを入力すると、このログイン方法を既存のアカウントに追加するか確認できます。"
+  },
+  "authRegister": {
+    "message": "会員登録"
+  },
+  "authOtherWay": {
+    "message": "別の方法でログイン"
+  },
+  "authEmailHead": {
+    "message": "メールアドレスを入力"
+  },
+  "authEmailLead": {
+    "message": "認証コードをこのアドレスに送ります。送信後はメールアドレスを変更できません。"
+  },
+  "authSendCode": {
+    "message": "認証コードを送信"
+  },
+  "authCodeHead": {
+    "message": "認証コードを入力"
+  },
+  "authCodeLead": {
+    "message": "{email} に 6 桁の認証コードを送りました。"
+  },
+  "authVerify": {
+    "message": "確認"
+  },
+  "authResend": {
+    "message": "コードを再送信"
+  },
+  "authResendIn": {
+    "message": "{s} 秒後に再送信できます"
+  },
+  "authChangeEmail": {
+    "message": "別のメールアドレスにする"
+  },
+  "authLinkHead": {
+    "message": "このメールアドレスは登録済みです"
+  },
+  "authLinkLead": {
+    "message": "{email} にはすでに BiBoost アカウントがあります。この {provider} ログインをそのアカウントに追加しますか？"
+  },
+  "authLinkAccept": {
+    "message": "追加してログイン"
+  },
+  "authLinkDecline": {
+    "message": "別のメールアドレスで新規登録"
+  },
+  "authRestart": {
+    "message": "もう一度ログイン"
+  },
+  "authErrBadEmail": {
+    "message": "メールアドレスの形式が正しくありません。"
+  },
+  "authErrCodeWrong": {
+    "message": "認証コードが違います。あと {n} 回試せます。"
+  },
+  "authErrCodeWrongShort": {
+    "message": "認証コードが違います。"
+  },
+  "authErrCodeFormat": {
+    "message": "6 桁の認証コードを入力してください。"
+  },
+  "authErrCodeExpired": {
+    "message": "認証コードの有効期限が切れました。再送信してください。"
+  },
+  "authErrTooSoon": {
+    "message": "{s} 秒待ってからもう一度お試しください。"
+  },
+  "authErrMailLimited": {
+    "message": "送信回数が多すぎます。しばらくしてからお試しください。"
+  },
+  "authErrMailFailed": {
+    "message": "現在認証コードを送れません。しばらくしてからお試しください。"
+  },
+  "authErrFlowGone": {
+    "message": "この認証は無効になりました。もう一度ログインしてください。"
   }
 }

@@ -1,18 +1,18 @@
 // 雲端備份的視窗（popup、歡迎頁、登入回跳頁共用）。資料與 API 在 cloud.js（BBCloud），文字用 common.js 的 t()。
 //   BBCloudUI.open()           蓋在整頁上的視窗（右上角 ✕、點外面關掉）；成功時播打勾動畫，約 1.5 秒後自己關掉
 //   BBCloudUI.mount(el, opts)  直接畫在某個元素裡（歡迎頁、登入回跳頁），沒有 ✕。opts：
-//     fresh：剛安裝（歡迎頁）。
-//            未登入：說明＋「使用 Google 登入」「稍後再說」（上下排，稍後再說呼叫 onLater）
-//            已登入：「要從雲端恢復設定嗎？」＋主色按鈕「從雲端恢復」＋上次備份時間；雲端沒有備份就只寫「雲端還沒有備份」。
-//            沒有「備份到雲端」、自動同步開關（一打開就會拿全新的預設值蓋掉雲端的備份）、取消、登出（登出只在 popup 的視窗）
-//     noSync：（fresh）不能雲端同步（功能開關只開了登入）：已登入時只寫「已登入：email」，不問要不要恢復、不碰雲端
+//     fresh：歡迎頁的登入卡片（剛安裝，或 popup 開的登入小視窗）。
+//            未登入：「登入或註冊」＋說明＋「使用 Google／Apple／LINE 登入」（依 /auth/providers）＋灰色的「取消」（呼叫 onLater）
+//            已登入：「登入成功」＋「已登入：email」；雲端有備份才多一顆主色的「恢復備份（上次備份 時間）」。
+//            沒有「備份到雲端」、自動同步開關（一打開就會拿全新的預設值蓋掉雲端的備份）、登出（登出只在 popup 的視窗）
+//     noSync：（fresh）不能雲端同步（cloud_sync 關著）：已登入時只寫「已登入：email」，不碰雲端
 //     back：登入在同一個視窗換頁，登入完 auth.html 換回這個擴充頁面（歡迎頁）
 //     onDone：成功動畫播完後呼叫（關掉視窗）
-//     onLater、laterText：fresh 未登入時的「稍後再說」
-//     onState(state, card)：每次畫完、雲端有沒有備份確定時、成功動畫開始時呼叫，state = { signedIn, canRestore, done }（歡迎頁用來換「開始使用」的文字、畫鎖頭、恢復成功時收起按鈕）
+//     onLater、laterText：fresh 未登入時的「取消」
+//     onState(state, card)：每次畫完、雲端有沒有備份確定時、成功動畫開始時呼叫，state = { signedIn, canRestore, done }（歡迎頁用來換「開始使用」、畫鎖頭、恢復成功時收起按鈕）
 //     onCancel、cancelText：（非 fresh）多一顆一樣樣式的「關閉」（登入回跳頁用）
-// 狀態：
-//   未登入：說明＋「使用 Google 登入」（popup 開小視窗；歡迎頁在同一個視窗換頁。登入完成後 storage 變動，視窗自己換成已登入）
+// 狀態（非 fresh）：
+//   未登入：說明＋「請先登入」（開跟歡迎頁同一張登入卡片的小視窗，BBCloud.openLogin。登入完成後 storage 變動，視窗自己換成已登入）
 //   已登入：email、「備份到雲端」「從雲端恢復設定」（不分主次、滑過變色）、上次備份的時間、自動同步開關、最下面小字「登出」
 var BBCloudUI = (function () {
   var STYLE_ID = "bbCloudStyle";
@@ -32,7 +32,10 @@ var BBCloudUI = (function () {
     ".bbcBtn:hover:not(:disabled),.bbcBtn:focus-visible{border-color:var(--accent,#fb7299);background:var(--hover-bg,#ffecf1);color:var(--accent,#fb7299);outline:none}",
     ".bbcBtn:hover:not(:disabled) small{color:inherit;opacity:.85}",
     ".bbcBtn:disabled{opacity:.5;cursor:default}",
-    ".bbcBtn.google{flex-direction:row;gap:8px}",
+    ".bbcBtn.google,.bbcBtn.provider{flex-direction:row;gap:8px}",
+    // 登入卡片的「取消」：灰色
+    ".bbcBtn.gray{background:var(--gray-btn,#e3e5e7);border-color:transparent;color:var(--text,#18191c)}",
+    ".bbcBtn.gray:hover:not(:disabled),.bbcBtn.gray:focus-visible{background:var(--gray-btn-hover,#d5d8dc);border-color:transparent;color:var(--text,#18191c)}",
     // 帶圖標的按鈕（備份到雲端、從雲端恢復設定）：圖標在左、文字靠左；圖標是細線，平常灰色，滑過時跟著變主題色
     ".bbcBtn.withIcon{flex-direction:row;justify-content:flex-start;gap:12px;padding:9px 14px;text-align:left}",
     ".bbcBtn.withIcon .bbcLbl{display:flex;flex-direction:column;gap:1px;min-width:0}",
@@ -64,6 +67,8 @@ var BBCloudUI = (function () {
     "@keyframes bbcPop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}",
     "@media (prefers-reduced-motion:reduce){.bbcDone circle,.bbcDone path,.bbcDone .bbcTitle{animation:none;stroke-dashoffset:0}}"
   ].join("\n");
+  var APPLE_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.37 12.62c-.03-2.6 2.13-3.86 2.22-3.92-1.21-1.77-3.1-2.01-3.77-2.04-1.6-.16-3.13.95-3.94.95-.82 0-2.07-.93-3.4-.9-1.75.03-3.36 1.02-4.26 2.58-1.82 3.15-.47 7.81 1.3 10.37.87 1.25 1.9 2.65 3.25 2.6 1.31-.05 1.8-.84 3.38-.84 1.57 0 2.02.84 3.4.82 1.4-.03 2.29-1.27 3.15-2.53.99-1.45 1.4-2.86 1.42-2.93-.03-.01-2.72-1.04-2.75-4.16zM13.79 4.98c.72-.87 1.2-2.08 1.07-3.29-1.03.04-2.29.69-3.03 1.56-.66.77-1.25 2-1.09 3.18 1.15.09 2.32-.58 3.05-1.45z"/></svg>';
+  var LINE_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="5.5" fill="#06C755"/><path fill="#fff" d="M12 5.2c-4.2 0-7.6 2.75-7.6 6.15 0 3.05 2.7 5.6 6.35 6.08.25.05.58.17.67.38.08.19.05.5.03.69l-.11.65c-.03.19-.15.75.66.41.8-.34 4.35-2.56 5.94-4.39 1.1-1.2 1.63-2.42 1.63-3.82C19.6 7.95 16.2 5.2 12 5.2z"/></svg>';
   var GOOGLE_SVG = '<svg width="16" height="16" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.3-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 8 3l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.2-.1-2.3-.4-3.5z"/></svg>';
   // 圖標：電腦 → 箭頭 → 雲（備份）、雲 → 箭頭 → 電腦（恢復）。viewBox 46×20：螢幕 0–14、箭頭 17–28、雲 31–45
   var ICON_MON = '<rect x="1" y="3" width="13" height="9.5" rx="1.8"/><path d="M7.5 12.5v3M4.5 16.5h6"/>';
@@ -74,6 +79,7 @@ var BBCloudUI = (function () {
   var ICON_DOWN = iconSvg('<g transform="translate(-30 0)">' + ICON_CLOUD + "</g>" + ICON_ARROW + '<g transform="translate(31 0)">' + ICON_MON + "</g>");
   var DONE_SVG = '<svg viewBox="0 0 56 56" aria-hidden="true"><circle cx="28" cy="28" r="25"/><path d="M16 29l8 8 16-17"/></svg>';
   var DONE_MS = 1500;
+  var PROVIDER_BTNS = { google: [GOOGLE_SVG, "cloudLoginGoogle"], apple: [APPLE_SVG, "loginApple"], line: [LINE_SVG, "loginLine"] };
 
   function style() {
     if (document.getElementById(STYLE_ID)) return;
@@ -112,8 +118,8 @@ var BBCloudUI = (function () {
       BBCloud.status().then(function (st) {
         if (!alive || busy) return;
         clear();
-        card.appendChild(el("div", "bbcTitle", t("cloudTitle")));
-        if (!st.account) return renderLogin();
+        card.appendChild(el("div", "bbcTitle", t(!opts.fresh ? "cloudTitle" : st.account ? "loginDoneTitle" : "loginTitle")));
+        if (!st.account) return opts.fresh ? renderProviders() : renderLogin();
         renderAccount(st);
       });
     }
@@ -123,50 +129,64 @@ var BBCloudUI = (function () {
       c.addEventListener("click", function () { if (!busy) opts.onCancel(); });
       return c;
     }
-    function renderLogin(err) {
-      card.appendChild(el("p", "bbcText", t(opts.fresh ? "cloudWelcomeHint" : "cloudLoginHint")));
-      var btns = el("div", "bbcBtns"), b = el("button", "bbcBtn google");
+    // 雲端備份視窗（popup）沒登入：「請先登入」開跟歡迎頁同一張登入卡片的小視窗
+    function renderLogin() {
+      card.appendChild(el("p", "bbcText", t("cloudLoginHint")));
+      var btns = el("div", "bbcBtns"), b = el("button", "bbcBtn bbcLoginFirst", t("loginFirst"));
       b.type = "button";
-      b.insertAdjacentHTML("beforeend", GOOGLE_SVG);
-      b.appendChild(el("span", "", t("cloudLoginGoogle")));
-      b.addEventListener("click", function () {
-        b.disabled = true;
-        BBCloud.startLogin(opts.back ? { back: opts.back } : null).then(function () {
-          if (opts.back) return; // 這一頁正在換到 Google
-          var hint = card.querySelector(".bbcMeta") || card.appendChild(el("p", "bbcMeta"));
-          hint.textContent = t("cloudLoginOpened");
-          b.disabled = false;
-        }, function (e) { b.disabled = false; showErr(e); });
-      });
+      b.addEventListener("click", function () { BBCloud.openLogin(); });
       btns.appendChild(b);
-      if (opts.fresh && opts.onLater) {
-        var later = el("button", "bbcBtn bbcLater", opts.laterText || t("cloudLater"));
+      if (opts.onCancel) btns.appendChild(cancelBtn());
+      card.appendChild(btns);
+      notify({ signedIn: false, canRestore: false });
+    }
+    // 登入卡片（fresh）：依 /auth/providers 顯示，讀不到才顯示 Google
+    function renderProviders() {
+      card.appendChild(el("p", "bbcText", t("loginHint")));
+      var btns = el("div", "bbcBtns"), list = el("div", "bbcBtns");
+      btns.appendChild(list);
+      function draw(p) {
+        list.textContent = "";
+        BBCloud.PROVIDERS.forEach(function (name) {
+          if (!p[name]) return;
+          var b = el("button", "bbcBtn provider " + name);
+          b.type = "button";
+          b.insertAdjacentHTML("beforeend", PROVIDER_BTNS[name][0]);
+          b.appendChild(el("span", "", t(PROVIDER_BTNS[name][1])));
+          b.addEventListener("click", function () {
+            list.querySelectorAll("button").forEach(function (x) { x.disabled = true; });
+            BBCloud.startLogin({ back: opts.back, provider: name }).then(function () {
+              if (!opts.back) list.querySelectorAll("button").forEach(function (x) { x.disabled = false; });
+            }, function (e) { list.querySelectorAll("button").forEach(function (x) { x.disabled = false; }); showErr(e); });
+          });
+          list.appendChild(b);
+        });
+      }
+      BBCloud.providers().then(function (p) { if (alive && list.isConnected && !list.querySelector(":disabled")) draw(p); });
+      if (opts.onLater) {
+        var later = el("button", "bbcBtn gray bbcLater", opts.laterText || t("cloudCancel"));
         later.type = "button";
         later.addEventListener("click", function () { opts.onLater(); });
         btns.appendChild(later);
-      } else if (opts.onCancel) btns.appendChild(cancelBtn());
+      }
       card.appendChild(btns);
-      if (err) showErr(err);
       notify({ signedIn: false, canRestore: false });
     }
     function notify(state) { if (alive && typeof opts.onState === "function") opts.onState(state, card); }
     function lastText(l) { return l ? t("cloudLastBackup").replace("{time}", timeText(l.at)) : t("cloudNoBackup"); }
-    // 歡迎頁（剛安裝）登入後：只問要不要從雲端恢復（noSync 時連這個也沒有）。確定雲端有備份才出現問句與按鈕
+    // 歡迎頁登入後（「登入成功」）：雲端有備份才多一顆「恢復備份（上次備份 時間）」（noSync 時不問雲端）
     function renderFreshAccount(st) {
       card.appendChild(el("p", "bbcEmail", t("cloudSignedInAs").replace("{email}", st.account.email || "—")));
       if (opts.noSync) return notify({ signedIn: true, canRestore: false });
-      var ask = card.appendChild(el("p", "bbcAsk", t("cloudRestoreAsk")));
       var btns = card.appendChild(el("div", "bbcBtns"));
-      btns.appendChild(actionBtn(t("cloudRestoreShort"), "", function () { return BBCloud.restore(); }, t("cloudRestoreDone"), "primary center", ICON_DOWN));
-      var meta = card.appendChild(el("p", "bbcMeta", t("cloudWorking")));
-      ask.hidden = btns.hidden = true;
+      btns.hidden = true;
       notify({ signedIn: true, canRestore: false });
       BBCloud.remoteInfo().then(function (info) {
-        if (!alive) return;
-        meta.textContent = lastText(info.last);
-        ask.hidden = btns.hidden = !info.last;
-        notify({ signedIn: true, canRestore: !!info.last });
-      }, function (e) { if (!alive) return; meta.textContent = errText(e); if (e.code === "unauthorized") render(); });
+        if (!alive || !btns.isConnected || !info.last) return;
+        btns.appendChild(actionBtn(t("loginRestore").replace("{time}", timeText(info.last.at)), "", function () { return BBCloud.restore(); }, t("cloudRestoreDone"), "primary center", ICON_DOWN));
+        btns.hidden = false;
+        notify({ signedIn: true, canRestore: true });
+      }, function (e) { if (!alive) return; if (e.code === "unauthorized") render(); });
     }
     function renderAccount(st) {
       if (opts.fresh) return renderFreshAccount(st);

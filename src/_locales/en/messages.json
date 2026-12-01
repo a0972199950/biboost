@@ -1057,5 +1057,137 @@
   },
   "surveyClosedNotice": {
     "message": "This survey won't show up again. If you change your mind, you can find it in the announcements."
+  },
+  "loginTitle": {
+    "message": "Sign in or sign up"
+  },
+  "loginHint": {
+    "message": "Sign in to use the same account across browsers."
+  },
+  "loginApple": {
+    "message": "Sign in with Apple"
+  },
+  "loginLine": {
+    "message": "Sign in with LINE"
+  },
+  "loginDoneTitle": {
+    "message": "You're signed in"
+  },
+  "loginRestore": {
+    "message": "Restore backup (last backup {time})"
+  },
+  "loginFirst": {
+    "message": "Sign in first"
+  },
+  "loginOpen": {
+    "message": "Sign in / Sign up"
+  },
+  "signedOutDeleted": {
+    "message": "This account has been deleted, so you've been signed out here."
+  },
+  "signedOutDisplaced": {
+    "message": "This account was signed in somewhere else, so you've been signed out here. {browser} allows up to {n} active sessions."
+  },
+  "signedOutDisplacedShort": {
+    "message": "This account was signed in somewhere else, so you've been signed out here."
+  },
+  "signedOutExpired": {
+    "message": "Your sign-in has expired. Please sign in again."
+  },
+  "signedOutRelogin": {
+    "message": "Sign in again"
+  },
+  "signedOutOk": {
+    "message": "OK"
+  },
+  "authMergeNotSupported": {
+    "message": "This {provider} sign-in is already used by another account. If you created that account by mistake, sign in to it with {provider}, delete it in the account window, then come back and add it."
+  },
+  "authReauthMismatch": {
+    "message": "Please confirm with a sign-in method already linked to this account"
+  },
+  "authNotRegistered": {
+    "message": "This account isn't registered yet"
+  },
+  "authRegisterAsk": {
+    "message": "Create a new account?"
+  },
+  "authRegisterHint": {
+    "message": "If you signed up another way before, choose “Sign in another way.” You can also enter the same email address and we'll ask whether to add this sign-in method to your existing account."
+  },
+  "authRegister": {
+    "message": "Sign up"
+  },
+  "authOtherWay": {
+    "message": "Sign in another way"
+  },
+  "authEmailHead": {
+    "message": "Enter your email"
+  },
+  "authEmailLead": {
+    "message": "We'll send a code to this address. You can't change the address once the code is sent."
+  },
+  "authSendCode": {
+    "message": "Send code"
+  },
+  "authCodeHead": {
+    "message": "Enter the code"
+  },
+  "authCodeLead": {
+    "message": "We sent a 6-digit code to {email}."
+  },
+  "authVerify": {
+    "message": "Verify"
+  },
+  "authResend": {
+    "message": "Resend code"
+  },
+  "authResendIn": {
+    "message": "Resend in {s}s"
+  },
+  "authChangeEmail": {
+    "message": "Use a different email"
+  },
+  "authLinkHead": {
+    "message": "This email already has an account"
+  },
+  "authLinkLead": {
+    "message": "{email} already has a BiBoost account. Add this {provider} sign-in to that account?"
+  },
+  "authLinkAccept": {
+    "message": "Add and sign in"
+  },
+  "authLinkDecline": {
+    "message": "Sign up with a different email"
+  },
+  "authRestart": {
+    "message": "Sign in again"
+  },
+  "authErrBadEmail": {
+    "message": "That email doesn't look right. Please check it."
+  },
+  "authErrCodeWrong": {
+    "message": "Wrong code. Tries left: {n}."
+  },
+  "authErrCodeWrongShort": {
+    "message": "Wrong code."
+  },
+  "authErrCodeFormat": {
+    "message": "Enter the 6-digit code."
+  },
+  "authErrCodeExpired": {
+    "message": "The code has expired. Please resend it."
+  },
+  "authErrTooSoon": {
+    "message": "Please wait {s}s and try again."
+  },
+  "authErrMailLimited": {
+    "message": "Too many emails sent. Please try again later."
+  },
+  "authErrMailFailed": {
+    "message": "We couldn't send the code right now. Please try again later."
+  },
+  "authErrFlowGone": {
+    "message": "This verification has expired. Please sign in again."
   }
 }

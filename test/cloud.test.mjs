@@ -10,20 +10,26 @@ const TOKEN = "a".repeat(64);
 const ACCOUNT = { cloudAccount: { api: API, token: TOKEN, email: "me@example.com" } };
 
 // 假後台：docs = { ns: { data, rev, updatedAt, updatedBy } }
+// exchangeReply(body, auth) / flowReply(step, body, headers) / authReply(path) → [status, obj]：換掉預設的回應
 function fakeServer(docs = {}) {
-  const srv = { docs, calls: [], exchange: null, down: false, conflictOnce: null };
+  const srv = { docs, calls: [], exchange: null, down: false, conflictOnce: null, exchangeReply: null, flowReply: null, authReply: null, providers: null };
   srv.handle = (url, init = {}) => {
     const u = new URL(url);
     const method = (init.method || "GET").toUpperCase();
     const body = init.body ? JSON.parse(init.body) : undefined;
-    srv.calls.push({ method, path: u.pathname, body, auth: init.headers && init.headers.Authorization });
+    srv.calls.push({ method, path: u.pathname, body, auth: init.headers && init.headers.Authorization, headers: init.headers || {} });
     if (srv.down) throw new TypeError("Failed to fetch");
     const reply = (status, obj) => ({ ok: status < 300, status, json: () => Promise.resolve(obj) });
+    if (u.pathname === "/auth/providers") return srv.providers ? reply(...srv.providers) : reply(404, { error: "not_found" });
     if (u.pathname === "/auth/oauth/exchange") {
       srv.exchange = body;
-      return reply(200, { token: TOKEN, account: { email: "me@example.com" } });
+      if (srv.exchangeReply) return reply(...srv.exchangeReply(body, init.headers && init.headers.Authorization));
+      return reply(200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } });
     }
+    const flow = u.pathname.match(/^\/auth\/flows\/(\w+)$/);
+    if (flow && srv.flowReply) return reply(...srv.flowReply(flow[1], body, init.headers || {}));
     if (u.pathname === "/auth/logout") return reply(200, { ok: true });
+    if (srv.authReply) { const r = srv.authReply(u.pathname); if (r) return reply(...r); }
     if (init.headers?.Authorization !== "Bearer " + TOKEN) return reply(401, { error: "bad_token" });
     if (method === "GET" && u.pathname === "/me/settings") return reply(200, JSON.parse(JSON.stringify(srv.docs)));
     const m = u.pathname.match(/^\/me\/settings\/(\w+)$/);
@@ -63,25 +69,121 @@ describe("login (PKCE)", () => {
     assert.ok(p.verifier.length >= 43);
     env.close();
   });
-  test("finishLogin exchanges with the verifier and stores the account; the pending login is used up", async () => {
-    const { env, C, srv } = boot();
+  test("Apple / LINE go to their own start; re-login adds purpose=reauth, adding a sign-in method does not", async () => {
+    const { env, C } = boot();
+    assert.equal(new URL(await C.loginUrl({ provider: "apple" })).pathname, "/auth/oauth/apple/start");
+    assert.equal(env.storage.cloudAuthPending.provider, "apple");
+    assert.equal(new URL(await C.loginUrl({ provider: "line" })).pathname, "/auth/oauth/line/start");
+    assert.equal(new URL(await C.loginUrl({ provider: "evil" })).pathname, "/auth/oauth/google/start", "unknown provider falls back to Google");
+    const re = new URL(await C.loginUrl({ provider: "line", purpose: "reauth", back: "account.html" }));
+    assert.equal(re.searchParams.get("purpose"), "reauth");
+    assert.equal(env.storage.cloudAuthPending.purpose, "reauth");
+    const link = new URL(await C.loginUrl({ provider: "line", purpose: "link" }));
+    assert.equal(link.searchParams.get("purpose"), null);
+    assert.equal(env.storage.cloudAuthPending.purpose, "link");
+    env.close();
+  });
+  test("finishLogin exchanges with the verifier (apiVersion 2, client, locale) and stores the account; the pending login is used up", async () => {
+    const { env, C, srv } = boot({ storage: { cloudSignedOut: { reason: "expired", at: 1 } } });
     await C.loginUrl();
     const { state, verifier } = env.storage.cloudAuthPending;
     const r = await C.finishLogin({ code: "c1", state });
+    assert.equal(r.status, "signed_in");
     assert.equal(r.email, "me@example.com");
-    assert.deepEqual(srv.exchange, { code: "c1", state, code_verifier: verifier });
+    assert.equal(srv.exchange.code, "c1");
+    assert.equal(srv.exchange.state, state);
+    assert.equal(srv.exchange.code_verifier, verifier);
+    assert.equal(srv.exchange.apiVersion, 2);
+    assert.equal(typeof srv.exchange.client.platform, "string");
+    assert.match(srv.exchange.client.deviceLabel, /^\w+/);
+    assert.equal(srv.exchange.locale, "en");
+    assert.equal("reauth" in srv.exchange || "link" in srv.exchange, false);
+    assert.equal(srv.calls.find((c) => c.path === "/auth/oauth/exchange").auth, undefined, "a plain sign-in sends no token");
     assert.deepEqual(env.storage.cloudAccount, { api: API, token: TOKEN, email: "me@example.com" });
     assert.equal("cloudAuthPending" in env.storage, false);
+    assert.equal("cloudSignedOut" in env.storage, false, "the old sign-out reason is gone");
     await assert.rejects(C.finishLogin({ code: "c1", state }), { code: "bad_state" });
     env.close();
   });
   test("login from the welcome page remembers where to go back to; finishLogin hands it to auth.html", async () => {
     const { env, C } = boot();
-    await C.loginUrl("welcome.html");
+    await C.loginUrl({ back: "welcome.html" });
     const { state } = env.storage.cloudAuthPending;
     assert.equal(env.storage.cloudAuthPending.back, "welcome.html");
     const r = await C.finishLogin({ code: "c1", state });
     assert.equal(r.back, "welcome.html");
+    env.close();
+  });
+  test("a sign-in that needs an email step hands the flow to auth.html without storing an account", async () => {
+    const { env, C, srv } = boot();
+    const step = { status: "email_required", flow: "f".repeat(64), flowExpiresAt: Date.now() + 1800e3, provider: "apple", suggestedEmail: "x@privaterelay.appleid.com" };
+    srv.exchangeReply = () => [200, step];
+    await C.loginUrl({ provider: "apple", back: "welcome.html" });
+    const r = await C.finishLogin({ code: "c1", state: env.storage.cloudAuthPending.state });
+    assert.equal(r.status, "email_required");
+    assert.equal(r.provider, "apple");
+    assert.equal(r.api, API);
+    assert.deepEqual(plain(r.flow), step);
+    assert.equal("cloudAccount" in env.storage, false);
+    env.close();
+  });
+  test("re-login and adding a sign-in method send the current token with reauth / link", async () => {
+    const { env, C, srv } = boot({ storage: ACCOUNT });
+    srv.exchangeReply = (body) => [200, body.reauth ? { status: "reauthenticated", expiresAt: 123 } : { status: "linked", merged: false, account: { email: "me@example.com", identities: ["google", "line"] } }];
+    await C.loginUrl({ provider: "google", purpose: "reauth", back: "account.html" });
+    const re = await C.finishLogin({ code: "c1", state: env.storage.cloudAuthPending.state });
+    assert.equal(re.status, "reauthenticated");
+    assert.equal(re.expiresAt, 123);
+    assert.equal(srv.exchange.reauth, true);
+    assert.equal(srv.calls.at(-1).auth, "Bearer " + TOKEN);
+    await C.loginUrl({ provider: "line", purpose: "link", back: "account.html" });
+    const li = await C.finishLogin({ code: "c2", state: env.storage.cloudAuthPending.state });
+    assert.equal(li.status, "linked");
+    assert.equal(li.provider, "line");
+    assert.deepEqual(plain(li.account.identities), ["google", "line"]);
+    assert.equal(srv.exchange.link, true);
+    assert.equal(srv.calls.at(-1).auth, "Bearer " + TOKEN);
+    assert.equal(env.storage.cloudAccount.token, TOKEN, "the account is untouched");
+    env.close();
+  });
+  test("a sign-in method already used by another account is never merged (409 merge_not_supported, or the old 200 merge question)", async () => {
+    for (const reply of [[409, { error: "merge_not_supported" }], [200, { status: "merge_confirmation_required", flow: "f".repeat(64), flowExpiresAt: 1, provider: "line", otherAccountEmail: "o@x.com" }]]) {
+      const { env, C, srv } = boot({ storage: ACCOUNT });
+      srv.exchangeReply = () => reply;
+      await C.loginUrl({ provider: "line", purpose: "link", back: "account.html" });
+      await assert.rejects(C.finishLogin({ code: "c1", state: env.storage.cloudAuthPending.state }), (e) => e.code === "merge_not_supported" && e.provider === "line" && e.back === "account.html");
+      assert.equal(srv.calls.some((c) => c.path.startsWith("/auth/flows/")), false, "no confirm");
+      env.close();
+    }
+  });
+  test("re-login with a method this account doesn't have: reauth_identity_mismatch, still signed in", async () => {
+    const { env, C, srv } = boot({ storage: ACCOUNT });
+    srv.exchangeReply = () => [403, { error: "reauth_identity_mismatch" }];
+    await C.loginUrl({ provider: "apple", purpose: "reauth" });
+    await assert.rejects(C.finishLogin({ code: "c1", state: env.storage.cloudAuthPending.state }), { code: "reauth_identity_mismatch" });
+    assert.ok(env.storage.cloudAccount);
+    env.close();
+  });
+  test("which sign-in buttons to show comes from /auth/providers; only an unreadable response falls back to Google", async () => {
+    const { env, C, srv } = boot();
+    assert.deepEqual(plain(await C.providers()), { google: true, apple: false, line: false }, "404 before the server allows it");
+    srv.providers = [200, { google: true, apple: true, line: true }];
+    assert.deepEqual(plain(await C.providers()), { google: true, apple: true, line: true });
+    srv.providers = [200, { google: false, apple: false, line: true }];
+    assert.deepEqual(plain(await C.providers()), { google: false, apple: false, line: true });
+    srv.providers = [200, { google: false, apple: false, line: false }];
+    assert.deepEqual(plain(await C.providers()), { google: false, apple: false, line: false });
+    srv.down = true;
+    assert.deepEqual(plain(await C.providers()), { google: true, apple: false, line: false });
+    env.close();
+  });
+  test("openLogin opens the login card page in a small window", async () => {
+    const { env, C } = boot();
+    const wins = [];
+    env.chrome.windows = { create: (o, cb) => { wins.push(o); cb && cb({ id: 1 }); } };
+    await C.openLogin();
+    assert.equal(wins[0].url, "chrome-extension://bcs-test/welcome.html?login=1");
+    assert.equal(wins[0].type, "popup");
     env.close();
   });
   test("login from the popup opens a small window (not a tab) when the browser has windows", async () => {
@@ -105,19 +207,118 @@ describe("login (PKCE)", () => {
     assert.equal("cloudAccount" in env.storage, false);
     env.close();
   });
-  test("logout calls the server, forgets the token and turns auto sync off", async () => {
-    const { env, C, srv } = boot({ storage: { ...ACCOUNT, cloudSync: { auto: true, rev: { extension: 3 }, snap: {}, dirty: ["x"], lastUp: 5 } } });
+  test("logout calls the server, forgets the token and the login steps, turns auto sync off; no sign-out notice", async () => {
+    const { env, C, srv } = boot({ storage: { ...ACCOUNT, cloudAuthFlow: { flow: "x" }, cloudAfter: { kind: "delete" }, cloudSync: { auto: true, rev: { extension: 3 }, snap: {}, dirty: ["x"], lastUp: 5 } } });
+    const seen = [];
+    C.onSignedOut((r) => { seen.push(r); });
     await C.logout();
     assert.ok(srv.calls.some((c) => c.path === "/auth/logout"));
     assert.equal("cloudAccount" in env.storage, false);
+    assert.equal("cloudAuthFlow" in env.storage, false);
+    assert.equal("cloudAfter" in env.storage, false);
     assert.equal(env.storage.cloudSync.auto, false);
     assert.equal(env.storage.cloudSync.lastUp, 5);
+    assert.equal("cloudSignedOut" in env.storage, false);
+    assert.deepEqual(seen, ["logout"]);
     env.close();
   });
-  test("a 401 signs the user out locally", async () => {
-    const { env, C } = boot({ storage: { cloudAccount: { api: API, token: "b".repeat(64), email: "x" } } });
-    await assert.rejects(C.backup(), { code: "unauthorized" });
-    assert.equal("cloudAccount" in env.storage, false);
+});
+
+// 401：只有伺服器確定撤銷的四種代碼清掉登入（記 cloudSignedOut），其他當成這次連不上
+describe("401 handling", () => {
+  const SETTINGS = { cloudSync: { auto: true, rev: { extension: 2 }, snap: { a: "1" }, dirty: [], lastUp: 7 } };
+  for (const [code, reason] of [["account_deleted", "deleted"], ["session_displaced", "displaced"], ["session_expired", "expired"], ["session_revoked", "revoked"]]) {
+    test(`${code}: signs out here, remembers why (${reason}), tells the listeners`, async () => {
+      const { env, C, srv } = boot({ storage: { ...ACCOUNT, ...SETTINGS, cloudAuthFlow: { flow: "x" }, cloudAfter: { kind: "delete" }, customHosts: ["a.bilivideo.com"] } });
+      srv.authReply = (p) => p === "/me/settings" ? [401, { error: code }] : null;
+      const seen = [];
+      C.onSignedOut((r) => { seen.push(r); return { maxSessions: 2 }; });
+      await assert.rejects(C.backup(), (e) => e.code === "unauthorized" && e.signedOut === reason);
+      assert.equal("cloudAccount" in env.storage, false);
+      assert.equal("cloudAuthFlow" in env.storage, false);
+      assert.equal("cloudAfter" in env.storage, false);
+      assert.equal(env.storage.cloudSync.auto, false);
+      assert.equal(env.storage.cloudSignedOut.reason, reason);
+      assert.equal(typeof env.storage.cloudSignedOut.at, "number");
+      assert.equal(env.storage.cloudSignedOut.maxSessions, 2, "listeners can add details");
+      assert.deepEqual(seen, [reason]);
+      assert.deepEqual(env.storage.customHosts, ["a.bilivideo.com"], "settings are kept");
+      env.close();
+    });
+  }
+  for (const code of ["bad_token", "no_token", "something_new"]) {
+    test(`${code}: stays signed in (counts as 'couldn't update this time')`, async () => {
+      const { env, C, srv } = boot({ storage: { ...ACCOUNT, ...SETTINGS } });
+      srv.authReply = (p) => p === "/me/settings" ? [401, { error: code }] : null;
+      await assert.rejects(C.backup(), (e) => e.code === code && e.status === 401 && !e.signedOut);
+      assert.ok(env.storage.cloudAccount);
+      assert.equal(env.storage.cloudSync.auto, true);
+      assert.equal("cloudSignedOut" in env.storage, false);
+      env.close();
+    });
+  }
+  test("a late answer for an old token doesn't sign out the new login", async () => {
+    const { env, C, srv } = boot({ storage: ACCOUNT });
+    srv.authReply = (p) => {
+      if (p !== "/me/settings") return null;
+      env.storage.cloudAccount = { api: API, token: "c".repeat(64), email: "new@example.com" };
+      return [401, { error: "session_revoked" }];
+    };
+    await assert.rejects(C.backup(), { code: "session_revoked" });
+    assert.equal(env.storage.cloudAccount.email, "new@example.com");
+    assert.equal("cloudSignedOut" in env.storage, false);
+    env.close();
+  });
+  test("5xx and network errors never sign out", async () => {
+    const { env, C, srv } = boot({ storage: ACCOUNT });
+    srv.authReply = (p) => p === "/me/settings" ? [503, { error: "unavailable" }] : null;
+    await assert.rejects(C.backup(), { code: "unavailable" });
+    srv.down = true;
+    await assert.rejects(C.backup(), { code: "network" });
+    assert.ok(env.storage.cloudAccount);
+    env.close();
+  });
+});
+
+// email 驗證（auth.html 呼叫）：/auth/flows/*
+describe("email verification steps", () => {
+  const FLOW = "f".repeat(64);
+  test("send / verify / confirm post to the flow endpoints; signed_in stores the account", async () => {
+    const { env, C, srv } = boot();
+    srv.flowReply = (step, body) => step === "email" ? [200, { status: "code_sent", flow: FLOW, flowExpiresAt: 1, email: body.email, codeExpiresAt: 2, resendAvailableAt: 3 }]
+      : step === "verify" ? [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } }] : [200, { status: "email_required", flow: FLOW, flowExpiresAt: 1, provider: "line", suggestedEmail: null }];
+    const sent = await C.flowEmail(FLOW, "me@example.com", API);
+    assert.equal(sent.status, "code_sent");
+    assert.deepEqual(srv.calls.at(-1).body, { flow: FLOW, email: "me@example.com", locale: "en" });
+    assert.equal(srv.calls.at(-1).headers["X-BB-Dev-Code-Secret"], undefined, "store builds never send the test code secret");
+    const no = await C.flowConfirm(FLOW, false, API);
+    assert.equal(no.status, "email_required");
+    assert.deepEqual(srv.calls.at(-1).body, { flow: FLOW, accept: false });
+    const done = await C.flowVerify(FLOW, "123456", API);
+    assert.deepEqual(plain(done), { status: "signed_in", email: "me@example.com" });
+    assert.deepEqual(srv.calls.at(-1).body, { flow: FLOW, code: "123456" });
+    assert.deepEqual(env.storage.cloudAccount, { api: API, token: TOKEN, email: "me@example.com" });
+    env.close();
+  });
+  test("errors come back with the server's code and details", async () => {
+    const { env, C, srv } = boot();
+    srv.flowReply = () => [400, { error: "code_wrong", attemptsLeft: 3 }];
+    await assert.rejects(C.flowVerify(FLOW, "000000", API), (e) => e.code === "code_wrong" && e.body.attemptsLeft === 3);
+    env.close();
+  });
+  test("the development build sends the test code secret only when one is set", async () => {
+    const env = createEnv({ devBuild: true, storage: { devCodeSecret: "s".repeat(40) } });
+    const srv = fakeServer();
+    env.fetchHandler = srv.handle;
+    env.load("cloud.js");
+    const C = env.internals("cloud");
+    srv.flowReply = () => [200, { status: "code_sent", flow: FLOW, flowExpiresAt: 1, email: "a@b.c", codeExpiresAt: 2, resendAvailableAt: 3, devCode: "123456" }];
+    const r = await C.flowEmail(FLOW, "a@b.c");
+    assert.equal(r.devCode, "123456");
+    assert.equal(srv.calls.at(-1).headers["X-BB-Dev-Code-Secret"], "s".repeat(40));
+    env.chrome.storage.local.remove("devCodeSecret");
+    await C.flowEmail(FLOW, "a@b.c");
+    assert.equal(srv.calls.at(-1).headers["X-BB-Dev-Code-Secret"], undefined);
     env.close();
   });
 });
@@ -294,16 +495,16 @@ describe("cloud dialog", () => {
     ["i18n.js", "common.js", "cloud.js", "cloud-ui.js"].forEach((f) => env.load(f));
     return { env, UI: env.internals("cloud-ui"), srv };
   }
-  test("signed out: only the Google button; clicking it opens the login tab", async () => {
+  test("signed out: no sign-in button of its own, just 'Sign in first' that opens the login card window", async () => {
     const { env, UI } = bootUi({});
     UI.open();
     await env.settle(30);
     const card = env.document.querySelector(".bbcCard");
-    assert.match(card.textContent, /Sign in with Google/);
-    assert.equal(card.querySelectorAll(".bbcBtn").length, 1);
+    assert.doesNotMatch(card.textContent, /Sign in with Google/);
+    assert.deepEqual([...card.querySelectorAll(".bbcBtn")].map((b) => b.textContent), ["Sign in first"]);
     card.querySelector(".bbcBtn").click();
     await env.settle(30);
-    assert.match(env.createdTabs[0].url, /^https:\/\/api\.biboost\.app\/auth\/oauth\/google\/start\?/);
+    assert.equal(env.createdTabs[0].url, "chrome-extension://bcs-test/welcome.html?login=1");
     env.close();
   });
   test("signed in: email, both buttons, last backup, auto sync, sign out; backup plays the success animation then closes", async () => {
@@ -327,29 +528,55 @@ describe("cloud dialog", () => {
     assert.equal(env.document.querySelector(".bbcMask"), null, "closed by itself");
     env.close();
   });
-  test("welcome page (fresh install), signed out: Google sign-in above 'Maybe later'", async () => {
-    const { env, UI } = bootUi({});
+  test("login card (welcome page), signed out: 'Sign in or sign up', Google first, then what /auth/providers allows, gray Cancel last", async () => {
+    const { env, UI, srv } = bootUi({});
+    srv.providers = [200, { google: true, apple: true, line: true }];
     let later = 0;
-    UI.mount(env.document.body, { fresh: true, back: "welcome.html", onLater: () => later++, laterText: "Maybe later" });
-    await env.settle(30);
-    const btns = [...env.document.querySelectorAll(".bbcBtn")].map((b) => b.textContent);
-    assert.deepEqual(btns, ["Sign in with Google", "Maybe later"]);
-    assert.equal(env.document.querySelector(".bbcBtns").classList.contains("row"), false, "stacked, not side by side");
-    assert.match(env.document.body.textContent, /Used BiBoost before\?/);
-    env.document.querySelectorAll(".bbcBtn")[1].click();
+    UI.mount(env.document.body, { fresh: true, back: "welcome.html", onLater: () => later++, laterText: "Cancel" });
+    const texts = () => [...env.document.querySelectorAll(".bbcBtn")].map((b) => b.textContent);
+    assert.deepEqual(texts(), [], "drawn after the account check");
+    await env.settle(40);
+    assert.deepEqual(texts(), ["Sign in with Google", "Sign in with Apple", "Sign in with LINE", "Cancel"]);
+    assert.equal(env.document.querySelector(".bbcTitle").textContent, "Sign in or sign up");
+    assert.match(env.document.body.textContent, /use the same account across browsers/);
+    assert.doesNotMatch(env.document.body.textContent, /cloud/i, "no cloud backup wording on the login card");
+    assert.ok(env.document.querySelector(".bbcBtn.bbcLater").classList.contains("gray"));
+    env.document.querySelector(".bbcBtn.bbcLater").click();
     assert.equal(later, 1);
     env.close();
   });
-  test("welcome page (fresh install), signed in: asks to restore, one main-color button, no cancel or sign out; done → onDone", async () => {
+  test("login card: providers unreadable → Google only; clicking Apple starts Apple sign-in and remembers the way back", async () => {
+    const { env, UI, srv } = bootUi({});
+    UI.mount(env.document.body, { fresh: true, back: "welcome.html?login=1", onLater: () => {} });
+    await env.settle(40);
+    assert.deepEqual([...env.document.querySelectorAll(".bbcBtn.provider")].map((b) => b.textContent), ["Sign in with Google"]);
+    env.close();
+    const b = bootUi({});
+    b.srv.providers = [200, { google: false, apple: true, line: false }];
+    b.UI.mount(b.env.document.body, { fresh: true, back: "welcome.html?login=1", onLater: () => {} });
+    await b.env.settle(40);
+    const apple = b.env.document.querySelector(".bbcBtn.provider.apple");
+    assert.deepEqual([...b.env.document.querySelectorAll(".bbcBtn.provider")].map((x) => x.textContent), ["Sign in with Apple"]);
+    apple.click();
+    await b.env.settle(20);
+    assert.equal(b.env.storage.cloudAuthPending.provider, "apple");
+    assert.equal(b.env.storage.cloudAuthPending.back, "welcome.html?login=1");
+    assert.equal(apple.disabled, true, "page is navigating away");
+    b.env.close();
+    void srv;
+  });
+  test("login card, signed in with a backup: 'You're signed in', one main-color 'Restore backup (last backup …)', no cancel or sign out; done → onDone", async () => {
     const { env, UI } = bootUi({ ...ACCOUNT, stVideoMb: 4 }, { extension: { data: { stVideoMb: 9 }, rev: 1, updatedAt: Date.UTC(2026, 10, 1), updatedBy: "extension" } });
     let done = 0;
     UI.mount(env.document.body, { fresh: true, onDone: () => done++ });
     await env.settle(40);
+    assert.equal(env.document.querySelector(".bbcTitle").textContent, "You're signed in");
+    assert.match(env.document.querySelector(".bbcEmail").textContent, /Signed in as me@example\.com/);
     const btns = [...env.document.querySelectorAll(".bbcBtn")];
-    assert.deepEqual(btns.map((b) => b.textContent), ["Restore from cloud"], "no backup button, no cancel on a fresh install");
+    assert.equal(btns.length, 1, "no backup button, no cancel");
+    assert.match(btns[0].textContent, /^Restore backup \(last backup .+\)$/);
     assert.ok(btns[0].classList.contains("primary"));
-    assert.equal(env.document.querySelector(".bbcAsk").textContent, "Restore your settings from the cloud?");
-    assert.equal(env.document.querySelector(".bbcAsk").hidden, false);
+    assert.equal(env.document.querySelector(".bbcAsk"), null, "no question");
     assert.equal(env.document.querySelector(".bbcLogout"), null, "sign out only lives in the popup dialog");
     assert.equal(env.document.querySelector(".bbcAuto"), null, "no auto sync switch (it would upload the fresh defaults)");
     btns[0].click();
@@ -360,13 +587,12 @@ describe("cloud dialog", () => {
     assert.equal(done, 1);
     env.close();
   });
-  test("welcome page (fresh install): nothing in the cloud → no question and no button, just 'No backup in the cloud yet'", async () => {
+  test("login card, signed in, nothing in the cloud: no restore button and no 'no backup' text", async () => {
     const { env, UI } = bootUi({ ...ACCOUNT });
     UI.mount(env.document.body, { fresh: true });
     await env.settle(40);
-    assert.equal(env.document.querySelector(".bbcAsk").hidden, true);
-    assert.equal(env.document.querySelector(".bbcBtns").hidden, true);
-    assert.match(env.document.querySelector(".bbcMeta").textContent, /No backup in the cloud yet/);
+    assert.equal(env.document.querySelectorAll(".bbcBtn").length, 0);
+    assert.equal(env.document.querySelector(".bbcMeta"), null);
     env.close();
   });
   test("restore with no backup shows the error and keeps the dialog open", async () => {
@@ -381,27 +607,30 @@ describe("cloud dialog", () => {
   });
 });
 
-// 歡迎頁的登入／雲端備份面板：account_login（登入）× cloud_sync（雲端同步）。雲端同步依賴登入
+// 歡迎頁的登入卡片：account_login（登入）× cloud_sync（雲端同步）。雲端同步依賴登入
 describe("welcome page: sign-in and cloud sync switches", () => {
   const FEATURES_API = API + "/v1/features";
   const BACKUP = { extension: { data: { stVideoMb: 9 }, rev: 1, updatedAt: Date.UTC(2026, 10, 1), updatedBy: "extension" } };
   let key;
   before(async () => { key = await testKey(); });
   // features：API 回的開關（null＝連不上、用預設值）；cached：storage 裡上次驗過章的開關；
-  // locked：cloud_sync 開著時 check 回「不能用」（模擬 check 的結果），mark 把結果寫在按鈕的 data-locked
-  async function bootWelcome({ features = null, cached = null, storage = {}, docs = {}, locked = false } = {}) {
+  // locked：cloud_sync 開著時 check 回「不能用」（模擬 check 的結果），mark 把結果寫在按鈕的 data-locked；
+  // url：welcome.html 或 welcome.html?login=1。background 回「開始使用」ok（記在 runtimeMessages）
+  async function bootWelcome({ features = null, cached = null, storage = {}, docs = {}, locked = false, url = "welcome.html" } = {}) {
     const jws = features && await signJws({ iat: 2, features }, key.priv, "t1");
     const st = { ...storage };
     if (cached) st.featureFlags = { api: API, jws: await signJws({ iat: 1, features: cached }, key.priv, "t1") };
-    const env = createEnv({ htmlFile: "welcome.html", storage: st });
+    const env = createEnv({ htmlFile: "welcome.html", url: "chrome-extension://bcs-test/" + url, storage: st });
     const srv = fakeServer(docs);
-    env.fetchHandler = (url, init) => {
-      if (url === FEATURES_API) {
+    env.fetchHandler = (u, init) => {
+      if (u === FEATURES_API) {
         if (!jws) throw new TypeError("Failed to fetch");
         return { ok: true, status: 200, json: () => Promise.resolve({ ok: true, jws }) };
       }
-      return srv.handle(url, init);
+      return srv.handle(u, init);
     };
+    env.chrome.windows = { getCurrent: (cb) => cb({ id: 7, type: "normal" }) };
+    env.chrome.runtime.onMessage.addListener((msg, sender, send) => { if (msg.type === "CDN_SWITCHER_WELCOME_DONE") { send({ ok: true }); return true; } });
     ["i18n.js", "common.js", "features.js", "cloud.js", "cloud-ui.js", "welcome-hero.js"].forEach((f) => env.load(f));
     const F = env.window.BBFeatures;
     F.PUBLIC_KEYS.t1 = key.pub;
@@ -419,71 +648,103 @@ describe("welcome page: sign-in and cloud sync switches", () => {
   const $ = (env, sel) => env.document.querySelector(sel);
   const btnTexts = (env) => [...env.document.querySelectorAll("#cloudPanel .bbcBtn")].filter((b) => !b.closest("[hidden]")).map((b) => b.textContent);
   const settingsCalls = (srv) => srv.calls.filter((c) => c.path === "/me/settings").length;
+  const started = (env) => env.runtimeMessages.filter((m) => m.type === "CDN_SWITCHER_WELCOME_DONE").length;
 
   for (const [name, features] of [["both off (the default)", null], ["only cloud sync on", { cloud_sync: { enabled: true } }]]) {
     test(`${name}: no panel, just the welcome text and 'Get started'`, async () => {
       const { env } = await bootWelcome({ features, storage: ACCOUNT });
       assert.equal($(env, "#cloudPanel").hidden, true);
       assert.equal($(env, ".bbcCard"), null);
+      assert.equal($(env, "#startBtn").hidden, false);
       assert.equal($(env, "#startBtn").textContent, "Get started");
       env.close();
     });
   }
 
-  test("only sign-in on, signed out: Google sign-in and 'Maybe later'; never locked", async () => {
+  test("sign-in on, signed out: the welcome text stays, 'Get started' is replaced by the login card with Cancel; never locked", async () => {
     const { env, checked } = await bootWelcome({ features: { account_login: { enabled: true } } });
+    assert.equal($(env, "#welcomeHero").hidden, false);
     assert.equal($(env, "#cloudPanel").hidden, false);
-    assert.deepEqual(btnTexts(env), ["Sign in with Google", "Maybe later"]);
-    assert.equal($(env, ".bbcBtn.google").dataset.locked, "", "not locked");
+    assert.deepEqual(btnTexts(env), ["Sign in with Google", "Cancel"]);
+    assert.equal($(env, ".bbcBtn.google").dataset.locked, undefined, "the sign-in button is never marked");
     assert.equal(checked.includes("account_login"), false, "the sign-in switch never goes through check");
-    assert.equal($(env, "#startBtn").textContent, "Get started");
+    assert.equal($(env, "#startBtn").hidden, true);
+    $(env, ".bbcBtn.bbcLater").click();
+    assert.equal(started(env), 1, "Cancel closes the window and opens the popup, signed out");
     env.close();
   });
 
-  test("only sign-in on, signed in: just the account, no restore question, 'Get started'; never asks the cloud", async () => {
+  test("sign-in on, signed in: 'You're signed in' and 'Get started'; never asks the cloud", async () => {
     const { env, srv } = await bootWelcome({ features: { account_login: { enabled: true } }, storage: ACCOUNT, docs: BACKUP });
+    assert.equal($(env, "#welcomeHero").hidden, true);
+    assert.equal($(env, "#cloudPanel .bbcTitle").textContent, "You're signed in");
     assert.match($(env, "#cloudPanel").textContent, /Signed in as me@example\.com/);
-    assert.equal($(env, ".bbcAsk"), null);
     assert.deepEqual(btnTexts(env), []);
+    assert.equal($(env, "#startBtn").hidden, false);
     assert.equal($(env, "#startBtn").textContent, "Get started");
     assert.equal($(env, "#startBtn").classList.contains("skip"), false);
     assert.equal(settingsCalls(srv), 0);
     env.close();
   });
 
-  test("both on, signed in with a backup: asks to restore, bottom button is 'Skip and get started' (same as before)", async () => {
+  test("both on, signed in with a backup: 'Restore backup (…)' in the main color, 'Get started' turns gray", async () => {
     const { env } = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, storage: ACCOUNT, docs: BACKUP });
-    assert.equal($(env, ".bbcAsk").hidden, false);
-    assert.deepEqual(btnTexts(env), ["Restore from cloud"]);
-    assert.equal($(env, "#startBtn").textContent, "Skip and get started");
+    const b = btnTexts(env);
+    assert.equal(b.length, 1);
+    assert.match(b[0], /^Restore backup \(last backup .+\)$/);
+    assert.equal($(env, "#startBtn").textContent, "Get started");
     assert.equal($(env, "#startBtn").classList.contains("skip"), true);
     env.close();
   });
 
-  test("both on but check says cloud sync is not allowed: panel stays, buttons are locked (same as before)", async () => {
-    const { env } = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, locked: true });
-    assert.deepEqual(btnTexts(env), ["Sign in with Google", "Maybe later"]);
-    assert.equal($(env, ".bbcBtn.google").dataset.locked, "locked");
+  test("both on, signed in without a backup: just 'Get started' in the main color", async () => {
+    const { env, srv } = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, storage: ACCOUNT });
+    assert.deepEqual(btnTexts(env), []);
+    assert.equal($(env, "#startBtn").classList.contains("skip"), false);
+    assert.equal(settingsCalls(srv), 1);
     env.close();
   });
 
-  test("only sign-in on while check would lock cloud sync: the sign-in button is not locked", async () => {
-    const { env } = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: false } }, locked: true });
-    assert.equal($(env, ".bbcBtn.google").dataset.locked, "");
+  test("both on but check says cloud sync is not allowed: the sign-in buttons are not locked, the restore button is", async () => {
+    const out = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, locked: true });
+    assert.deepEqual(btnTexts(out.env), ["Sign in with Google", "Cancel"]);
+    assert.equal($(out.env, ".bbcBtn.google").dataset.locked, undefined);
+    out.env.close();
+    const { env } = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, locked: true, storage: ACCOUNT, docs: BACKUP });
+    assert.equal($(env, "#cloudPanel .bbcBtn.primary").dataset.locked, "locked");
+    env.close();
+  });
+
+  test("login window (welcome.html?login=1): only the login card, no welcome text; sign-in comes back to the same window", async () => {
+    const { env } = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, url: "welcome.html?login=1" });
+    assert.equal($(env, "#welcomeHero").hidden, true);
+    assert.equal($(env, "#startBtn").hidden, true);
+    assert.deepEqual(btnTexts(env), ["Sign in with Google", "Cancel"]);
+    $(env, ".bbcBtn.google").click();
+    await env.settle(20);
+    assert.equal(env.storage.cloudAuthPending.back, "welcome.html?login=1");
+    env.close();
+  });
+
+  test("login window, signed in: closes and opens the popup right away, without asking to restore", async () => {
+    const { env, srv } = await bootWelcome({ features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, url: "welcome.html?login=1", storage: ACCOUNT, docs: BACKUP });
+    assert.equal(started(env), 1);
+    assert.equal(settingsCalls(srv), 0, "no restore question");
     env.close();
   });
 
   test("switches change after loading: the panel follows (sign-in only → both on → sign-in off)", async () => {
     const { env } = await bootWelcome({ cached: { account_login: { enabled: true } }, features: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, storage: ACCOUNT, docs: BACKUP });
     await env.settle(200); // 快取的開關先畫一次，API 的新開關驗完章再畫一次
-    assert.equal($(env, ".bbcAsk").hidden, false, "remounted with cloud sync after the fresh answer");
+    assert.match(btnTexts(env)[0] || "", /^Restore backup/, "remounted with cloud sync after the fresh answer");
     assert.equal(env.document.querySelectorAll("#cloudPanel .bbcCard").length, 1);
-    assert.equal($(env, "#startBtn").textContent, "Skip and get started");
+    assert.equal($(env, "#startBtn").classList.contains("skip"), true);
     env.close();
     const { env: off } = await bootWelcome({ cached: { account_login: { enabled: true }, cloud_sync: { enabled: true } }, features: { cloud_sync: { enabled: true } }, storage: ACCOUNT, docs: BACKUP });
     await off.settle(200);
     assert.equal($(off, "#cloudPanel").hidden, true);
     assert.equal($(off, ".bbcCard"), null);
+    assert.equal($(off, "#startBtn").hidden, false);
     assert.equal($(off, "#startBtn").textContent, "Get started");
     assert.equal($(off, "#startBtn").classList.contains("skip"), false);
     off.close();

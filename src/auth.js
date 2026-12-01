@@ -1,6 +1,11 @@
 // 登入回跳頁（auth.html）：網址上的 code／state（或 error）→ BBCloud.finishLogin 換 token。
-// 從歡迎頁登入的（cloudAuthPending.back）：整個登入都在歡迎頁那個小視窗裡，換完 token 直接換回歡迎頁（不會多一頁）。
-// 從 popup 登入的（小視窗）：請 background 關掉這個視窗、重新打開 popup 並開雲端備份視窗（只留 popup 一個）；
+// 有 back（cloudAuthPending.back：歡迎頁、popup 開的登入小視窗 welcome.html?login=1、帳號視窗）：整個登入都在那個小視窗裡，完成後換回那一頁。
+// 要驗證 email（email_required、link_confirmation_required）：在這一頁換畫面，進度存在 cloudAuthFlow（重新整理也接得上，完成、取消、逾時就刪）：
+//   尚未註冊 → 註冊會員 → 輸入 email（寄出前可以改）→ 輸入驗證碼（重寄、換一個 email＝回登入卡片）；
+//   email 已經是會員 → 加入並登入／用另一個 email 註冊新帳號（回到輸入 email）。一次只送一個請求。
+// 重新登入、加入登入方式完成：換回 back（加入的結果記在 cloudAfter，帳號視窗接著顯示）。
+// 登入成功後先交給選用模組的掛點（BBAccountHooks.afterSignIn），再換回 back。
+// 沒有 back 的舊入口（popup 的小視窗）：請 background 關掉這個視窗、重新打開 popup 並開雲端備份視窗；
 //   打不開 popup（Firefox 等）才在這個視窗顯示雲端備份面板，備份、還原完成或按「關閉」就把這個視窗關掉。
 // 網址上的 code 用完就從網址列拿掉（重新整理也不會再送一次）
 "use strict";
@@ -16,34 +21,230 @@ function closeSelf() {
   try { chrome.tabs.getCurrent(function (tab) { if (tab) chrome.tabs.remove(tab.id); else window.close(); }); }
   catch (e) { window.close(); }
 }
+var PROVIDER_NAMES = { google: "Google", apple: "Apple", line: "LINE" };
+// 換回去的頁面只收擴充根目錄的頁面（登入小視窗多一個 ?login=1）
+var BACK_RE = /^(?:[a-z]+\.html|welcome\.html\?login=1)$/;
+function backUrlOf(back) { return BACK_RE.test(back || "") ? chrome.runtime.getURL(back) : ""; }
+function goBack(back) { var u = backUrlOf(back); if (u) location.replace(u); else closeSelf(); }
+function store(obj) { return new Promise(function (r) { chrome.storage.local.set(obj, function () { r(); }); }); }
+function drop(keys) { return new Promise(function (r) { chrome.storage.local.remove(keys, function () { r(); }); }); }
+function fill(s, map) { for (var k in map) s = s.split("{" + k + "}").join(map[k]); return s; }
+function providerName(p) { return PROVIDER_NAMES[p] || PROVIDER_NAMES.google; }
+
+var head = $("authHead"), lead = $("authLead"), panel = $("authPanel");
+function screen(h, l) { head.textContent = h; lead.textContent = l || ""; panel.textContent = ""; }
+function el(tag, cls, text) {
+  var e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function button(cls, text, onClick) {
+  var b = el("button", cls, text);
+  b.type = "button";
+  b.addEventListener("click", onClick);
+  return b;
+}
+
+// ---- 登入成功、失敗 ----
+function signedIn(back, email) {
+  clearTimeout(expiryTimer);
+  drop("cloudAuthFlow").then(function () {
+    var hooks = window.BBAccountHooks;
+    return hooks && typeof hooks.afterSignIn === "function" ? hooks.afterSignIn({ back: back, email: email }) : null;
+  }).catch(function () {}).then(function () {
+    var u = backUrlOf(back);
+    if (u) { location.replace(u); return; }
+    screen(t("authDone"), ""); // 面板裡已經有「已登入：email」
+    chrome.runtime.sendMessage({ type: "CDN_SWITCHER_LOGIN_DONE" }, function (r) {
+      void chrome.runtime.lastError;
+      if (r && r.popup) return; // background 關掉這個視窗、改開 popup 了
+      BBCloudUI.mount(panel, { onDone: closeSelf, onCancel: closeSelf, cancelText: t("cloudClose") });
+    });
+  });
+}
+function failText(e) {
+  var code = (e && e.code) || "error";
+  if (code === "merge_not_supported") return fill(t("authMergeNotSupported"), { provider: providerName(e.provider) });
+  if (code === "reauth_identity_mismatch") return t("authReauthMismatch");
+  if (code === "network") return t("cloudErrNetwork");
+  return t("authFailHint").replace("{code}", code);
+}
+function fail(e, back) {
+  screen(t("authFail"), failText(e));
+  panel.appendChild(button("authBack", t(backUrlOf(back) ? "authBack" : "cloudClose"), function () { goBack(back); }));
+}
+
+// ---- email 驗證 ----
+// 留在同一步可以再試的錯誤；其他（email_locked、flow_state、too_many_sends、too_many_attempts、bad_flow）這次驗證作廢、要重新登入
+var STAY = ["bad_email", "code_wrong", "code_expired", "too_soon", "mail_rate_limited", "mail_not_configured", "mail_failed", "network", "bad_request"];
+var GONE = ["email_locked", "flow_state", "too_many_sends", "too_many_attempts", "bad_flow"];
+function stepErrText(e) {
+  var code = (e && e.code) || "error", body = (e && e.body) || {};
+  if (code === "bad_email" || code === "bad_request") return t("authErrBadEmail");
+  if (code === "code_wrong") return typeof body.attemptsLeft === "number" ? fill(t("authErrCodeWrong"), { n: body.attemptsLeft }) : t("authErrCodeWrongShort");
+  if (code === "code_expired") return t("authErrCodeExpired");
+  if (code === "too_soon") return fill(t("authErrTooSoon"), { s: Math.max(1, Math.ceil(Number(body.retryAfter) || 60)) });
+  if (code === "mail_rate_limited") return t("authErrMailLimited");
+  if (code === "mail_not_configured" || code === "mail_failed") return t("authErrMailFailed");
+  if (code === "network") return t("cloudErrNetwork");
+  return t("cloudErrGeneric").replace("{code}", code);
+}
+function saveFlow(f) { return store({ cloudAuthFlow: f }); }
+var expiryTimer;
+// 伺服器的下一步（exchange、/auth/flows/* 的回應）併進本機的進度
+function applyStep(f, j) {
+  f.status = j.status;
+  if (j.flow) f.flow = j.flow;
+  if (j.flowExpiresAt) f.flowExpiresAt = j.flowExpiresAt;
+  if (j.provider) f.provider = j.provider;
+  if (typeof j.email === "string") f.email = j.email;
+  if ("suggestedEmail" in j) f.suggestedEmail = j.suggestedEmail || "";
+  if (j.codeExpiresAt) f.codeExpiresAt = j.codeExpiresAt;
+  if (j.resendAvailableAt) f.resendAvailableAt = j.resendAvailableAt;
+  return f;
+}
+function cancelFlow(f) { clearTimeout(expiryTimer); drop("cloudAuthFlow").then(function () { goBack(f.back); }); }
+function flowGone(f, e) {
+  drop("cloudAuthFlow");
+  screen(t("authFail"), t("authErrFlowGone") + (e && e.code ? "（" + e.code + "）" : ""));
+  panel.appendChild(button("authBack", t(backUrlOf(f.back) ? "authRestart" : "cloudClose"), function () { goBack(f.back); }));
+}
+function showFlow(f, devCode) {
+  clearTimeout(expiryTimer);
+  if (!f || !f.flow || !(f.flowExpiresAt > Date.now())) return flowGone(f || {});
+  expiryTimer = setTimeout(function () { flowGone(f); }, f.flowExpiresAt - Date.now());
+  if (f.status === "email_required") return f.step === "email" ? renderEmail(f) : renderAskRegister(f);
+  if (f.status === "code_sent") return renderCode(f, devCode);
+  if (f.status === "link_confirmation_required") return renderLink(f);
+  flowGone(f);
+}
+// 送出一步：一次只送一個；成功交給 next，留在原步驟的錯誤顯示在 errBox，作廢的錯誤換成「請重新登入」
+function sendStep(f, card, errBox, run, next) {
+  if (card.dataset.busy) return;
+  card.dataset.busy = "1";
+  card.querySelectorAll("button,input").forEach(function (x) { x.disabled = true; });
+  errBox.textContent = "";
+  run().then(function (j) {
+    if (j && j.status === "signed_in") { signedIn(f.back, j.email); return; }
+    if (!j || !j.status) throw Object.assign(new Error("bad_response"), { code: "bad_response" });
+    applyStep(f, j);
+    return saveFlow(f).then(function () { next(j); });
+  }).catch(function (e) {
+    delete card.dataset.busy;
+    card.querySelectorAll("button,input").forEach(function (x) { x.disabled = !!x.dataset.wait; });
+    var code = e && e.code;
+    if (GONE.indexOf(code) >= 0 || !(f.flowExpiresAt > Date.now())) return flowGone(f, e);
+    errBox.textContent = stepErrText(e);
+    if (STAY.indexOf(code) < 0) console.warn("[BiBoost] auth flow:", code);
+  });
+}
+function card() { var c = el("div", "authCard"); panel.appendChild(c); return c; }
+// 1. 尚未註冊：註冊會員（主）／用別的方式登入（回登入卡片；流程不用通知伺服器，30 分鐘自己失效）
+function renderAskRegister(f) {
+  screen(t("authNotRegistered"), t("authRegisterAsk"));
+  var c = card();
+  c.appendChild(el("p", "", t("authRegisterHint")));
+  c.appendChild(button("authBtn primary", t("authRegister"), function () { f.step = "email"; saveFlow(f).then(function () { renderEmail(f); }); }));
+  c.appendChild(button("authBtn", t("authOtherWay"), function () { cancelFlow(f); }));
+}
+// 2. 輸入 email：預填登入服務給的（可能是空的、Apple 的隱藏信箱），寄出前可以改
+function renderEmail(f) {
+  screen(t("authEmailHead"), t("authEmailLead"));
+  var c = card();
+  var input = el("input", "authInput");
+  input.type = "email";
+  input.autocomplete = "email";
+  input.setAttribute("aria-labelledby", "authHead");
+  input.setAttribute("aria-describedby", "authLead");
+  input.value = f.email || f.suggestedEmail || "";
+  c.appendChild(input);
+  var err = c.appendChild(el("p", "authErr"));
+  function send() {
+    var email = input.value.trim();
+    if (!email) { err.textContent = t("authErrBadEmail"); return; }
+    sendStep(f, c, err, function () { return BBCloud.flowEmail(f.flow, email, f.api); }, function (j) { showFlow(f, j.devCode); });
+  }
+  c.appendChild(button("authBtn primary", t("authSendCode"), send));
+  c.appendChild(button("authBtn", t("authOtherWay"), function () { cancelFlow(f); }));
+  input.addEventListener("keydown", function (e) { if (e.key === "Enter") send(); });
+  input.focus();
+}
+// 3. 輸入驗證碼：重寄＝同一個 email 再寄一次（可以重寄的時間之前倒數）；換一個 email＝回登入卡片重新登入（寄出後不能換）
+var resendTimer = 0;
+function renderCode(f, devCode) {
+  screen(t("authCodeHead"), fill(t("authCodeLead"), { email: f.email || "" }));
+  var c = card();
+  var input = el("input", "authInput code");
+  input.inputMode = "numeric";
+  input.autocomplete = "one-time-code";
+  input.setAttribute("aria-labelledby", "authHead");
+  input.setAttribute("aria-describedby", "authLead");
+  input.maxLength = 6;
+  if (devCode) input.value = devCode;
+  c.appendChild(input);
+  var err = c.appendChild(el("p", "authErr"));
+  function verify() {
+    var code = input.value.replace(/\D/g, "");
+    if (code.length !== 6) { err.textContent = t("authErrCodeFormat"); return; }
+    sendStep(f, c, err, function () { return BBCloud.flowVerify(f.flow, code, f.api); }, function () { showFlow(f); });
+  }
+  c.appendChild(button("authBtn primary", t("authVerify"), verify));
+  input.addEventListener("keydown", function (e) { if (e.key === "Enter") verify(); });
+  var links = c.appendChild(el("div", "authLinks"));
+  var resend = links.appendChild(button("authLink", t("authResend"), function () {
+    sendStep(f, c, err, function () { return BBCloud.flowEmail(f.flow, f.email, f.api); }, function (j) { showFlow(f, j.devCode); });
+  }));
+  links.appendChild(button("authLink", t("authChangeEmail"), function () { cancelFlow(f); }));
+  clearInterval(resendTimer);
+  function tick() {
+    if (!resend.isConnected) { clearInterval(resendTimer); return; }
+    var left = Math.ceil(((f.resendAvailableAt || 0) - Date.now()) / 1000);
+    if (left > 0) { resend.textContent = fill(t("authResendIn"), { s: left }); resend.dataset.wait = "1"; resend.disabled = true; }
+    else if (resend.dataset.wait) { delete resend.dataset.wait; resend.textContent = t("authResend"); if (!c.dataset.busy) resend.disabled = false; }
+  }
+  tick();
+  resendTimer = setInterval(tick, 1000);
+  input.focus();
+}
+// 4. email 已經是會員：加入並登入（主）／用另一個 email 註冊新帳號（回到輸入 email）。這是登入時用驗證過的 email 證明是同一個人，不是帳號合併
+function renderLink(f) {
+  screen(t("authLinkHead"), fill(t("authLinkLead"), { email: f.email || "", provider: providerName(f.provider) }));
+  var c = card();
+  var err = el("p", "authErr");
+  c.appendChild(button("authBtn primary", t("authLinkAccept"), function () {
+    sendStep(f, c, err, function () { return BBCloud.flowConfirm(f.flow, true, f.api); }, function () { showFlow(f); });
+  }));
+  c.appendChild(button("authBtn", t("authLinkDecline"), function () {
+    sendStep(f, c, err, function () {
+      return BBCloud.flowConfirm(f.flow, false, f.api).then(function (j) {
+        if (j.status === "email_required") { f.step = "email"; f.email = ""; }
+        return j;
+      });
+    }, function () { showFlow(f); });
+  }));
+  c.appendChild(err);
+}
+
+// ---- 進入點 ----
 (function () {
   var q = new URLSearchParams(location.search);
   var params = { code: q.get("code") || "", state: q.get("state") || "", error: q.get("error") || "" };
   try { history.replaceState(null, "", location.pathname); } catch (e) {}
-  var head = $("authHead"), lead = $("authLead");
-  head.textContent = t("cloudWorking");
+  screen(t("cloudWorking"), "");
   // back 要先拿：失敗時 finishLogin 不會回傳它
-  chrome.storage.local.get("cloudAuthPending", function (s) {
+  chrome.storage.local.get(["cloudAuthPending", "cloudAuthFlow"], function (s) {
     var back = (s && s.cloudAuthPending && s.cloudAuthPending.back) || "";
-    var backUrl = /^[a-z]+\.html$/.test(back) ? chrome.runtime.getURL(back) : "";
-    BBCloud.finishLogin(params).then(function () {
-      if (backUrl) { location.replace(backUrl); return; }
-      head.textContent = t("authDone");
-      lead.textContent = ""; // 面板裡已經有「已登入：email」
-      chrome.runtime.sendMessage({ type: "CDN_SWITCHER_LOGIN_DONE" }, function (r) {
-        void chrome.runtime.lastError;
-        if (r && r.popup) return; // background 關掉這個視窗、改開 popup 了
-        BBCloudUI.mount($("authPanel"), { onDone: closeSelf, onCancel: closeSelf, cancelText: t("cloudClose") });
-      });
-    }, function (e) {
-      head.textContent = t("authFail");
-      lead.textContent = t("authFailHint").replace("{code}", (e && e.code) || "error");
-      var b = document.createElement("button");
-      b.type = "button";
-      b.className = "authBack";
-      b.textContent = t(backUrl ? "authBack" : "cloudClose");
-      b.addEventListener("click", function () { if (backUrl) location.replace(backUrl); else closeSelf(); });
-      $("authPanel").appendChild(b);
-    });
+    // 網址沒有 code（重新整理）而 email 驗證做到一半：接著做
+    if (!params.code && !params.error && s && s.cloudAuthFlow) { showFlow(s.cloudAuthFlow); return; }
+    BBCloud.finishLogin(params).then(function (r) {
+      if (r.status === "signed_in") return signedIn(r.back, r.email);
+      if (r.status === "email_required" || r.status === "link_confirmation_required") {
+        var f = applyStep({ api: r.api, back: r.back, provider: r.provider }, r.flow);
+        return saveFlow(f).then(function () { showFlow(f); });
+      }
+      if (r.status === "linked") return store({ cloudAfter: { kind: "linked", provider: r.provider } }).then(function () { goBack(r.back); });
+      goBack(r.back); // reauthenticated：帳號視窗依 cloudAfter 接著做
+    }).catch(function (e) { fail(e, (e && e.back) || back); });
   });
 })();

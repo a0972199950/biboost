@@ -583,7 +583,7 @@ syncRateRow();
 // 雲端備份（cloud.js／cloud-ui.js）：只在進階設定，是 debug 疊層上面的一張選項卡片（右邊「管理」打開視窗，
 // 說明底下一列：左邊登入的 email 或「未登入」，右邊「自動同步」：登入且開著＝綠色圓圈勾，其他＝灰色）。
 // 能不能用看 BBFeatures.check(cloud_sync)：關閉（off）時收起來；其他不能用的情況由 BBFeatures.mark 標示在按鈕上。
-// 雲端同步依賴登入：功能開關 account_login 關著時一律收起來（只開登入時，登入只在歡迎頁，popup 不放入口）
+// 雲端同步依賴登入：功能開關 account_login 關著時一律收起來。沒登入時視窗裡是「請先登入」（開登入小視窗，同底部的「登入／註冊」）
 // 從 popup 的雲端備份視窗登入：登入視窗那頭換完 token 後，background 關掉登入視窗、重新打開 popup，並留下 cloudOpenOnPopup（時間）；
 // popup 看到就直接打開進階設定與雲端備份視窗（使用者要求：登入完只留 popup 這一個，不要登入視窗裡再一個）
 var OPEN_ON_POPUP_MS = 60 * 1000;
@@ -613,9 +613,63 @@ function showCloudState() {
 }
 showCloudState();
 try { chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && (ch.cloudAccount || ch.cloudSync)) showCloudState(); }); } catch (e) {}
+// 登入流程（功能開關 account_login）：底部固定一列（左邊登入狀態、右邊版號）、被伺服器登出的提示。關著時一切照舊
+// 未登入：「登入／註冊」開跟歡迎頁同一張登入卡片的小視窗（BBCloud.openLogin）；登入後：👤 email 「@」前 5 個字…（滑過顯示完整 email）
+// ＋小字狀態（選用模組的掛點 BBAccountHooks.decorateFooter 填）
+var accountLogin = false;
+var BROWSER_NAMES = { chrome: "Chrome", edge: "Edge", firefox: "Firefox", safari: "Safari" };
+document.getElementById("acctLoginBtn").textContent = t("loginOpen");
+document.getElementById("acctLoginBtn").addEventListener("click", function () { BBCloud.openLogin(); });
+function showAccount() {
+  var row = document.getElementById("versionRow"), box = document.getElementById("acctBox");
+  row.classList.toggle("acctOn", accountLogin);
+  box.style.display = accountLogin ? "" : "none";
+  if (!accountLogin || typeof BBCloud === "undefined") return;
+  BBCloud.account().then(function (acc) {
+    var user = document.getElementById("acctUser");
+    document.getElementById("acctLoginBtn").style.display = acc ? "none" : "";
+    user.style.display = acc ? "" : "none";
+    if (!acc) return;
+    var email = acc.email || "";
+    document.getElementById("acctEmail").textContent = "👤 " + email.split("@")[0].slice(0, 5) + "…";
+    user.title = email;
+    var hooks = window.BBAccountHooks;
+    if (hooks && typeof hooks.decorateFooter === "function") try { hooks.decorateFooter(document.getElementById("acctState")); } catch (e) {}
+  });
+}
+// 被伺服器登出（cloud.js 記的 cloudSignedOut）：最上面提示一次就刪
+document.getElementById("signedOutRelogin").textContent = t("signedOutRelogin");
+document.getElementById("signedOutOk").textContent = t("signedOutOk");
+document.getElementById("signedOutRelogin").addEventListener("click", function () { document.getElementById("signedOutBanner").style.display = "none"; BBCloud.openLogin(); });
+document.getElementById("signedOutOk").addEventListener("click", function () { document.getElementById("signedOutBanner").style.display = "none"; });
+function showSignedOut() {
+  if (!accountLogin) return;
+  chrome.storage.local.get("cloudSignedOut", function (s) {
+    var so = s && s.cloudSignedOut;
+    if (!so || !so.reason) return;
+    chrome.storage.local.remove("cloudSignedOut");
+    var text;
+    if (so.reason === "deleted") text = t("signedOutDeleted");
+    else if (so.reason === "displaced") text = typeof so.maxSessions === "number" ? t("signedOutDisplaced").replace("{browser}", BROWSER_NAMES[detectBrowser()] || "").replace("{n}", so.maxSessions) : t("signedOutDisplacedShort");
+    else text = t("signedOutExpired");
+    document.getElementById("signedOutText").textContent = text;
+    document.getElementById("signedOutRelogin").style.display = so.reason === "deleted" ? "none" : "";
+    document.getElementById("signedOutBanner").style.display = "";
+  });
+}
+try {
+  chrome.storage.onChanged.addListener(function (ch, area) {
+    if (area !== "local") return;
+    if (ch.cloudAccount) showAccount();
+    if (ch.cloudSignedOut && ch.cloudSignedOut.newValue) showSignedOut();
+  });
+} catch (e) {}
 BBFeatures.watch(function (flags) {
   if (donateByFlag) setDonateVisible(BBFeatures.enabled(flags, "donate"));
   var login = BBFeatures.enabled(flags, "account_login");
+  accountLogin = login;
+  showAccount();
+  showSignedOut();
   BBFeatures.check(flags, "cloud_sync").then(function (r) { setCloudVisible(login ? r : { ok: false, reason: "off" }); });
 });
 // 視窗裡按「從雲端恢復設定」把雲端的設定寫進 storage 後，popup 畫面還是打開時讀的舊值：重新載入（等打勾動畫播完、視窗關掉）

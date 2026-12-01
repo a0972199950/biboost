@@ -1057,5 +1057,137 @@
   },
   "surveyClosedNotice": {
     "message": "呢份問卷唔會再出現打擾你。如果你改變主意，可以喺公告度搵返問卷"
+  },
+  "loginTitle": {
+    "message": "登入或註冊"
+  },
+  "loginHint": {
+    "message": "登入之後可以喺唔同瀏覽器用同一個帳號。"
+  },
+  "loginApple": {
+    "message": "用 Apple 登入"
+  },
+  "loginLine": {
+    "message": "用 LINE 登入"
+  },
+  "loginDoneTitle": {
+    "message": "登入成功"
+  },
+  "loginRestore": {
+    "message": "還原備份（上次備份 {time}）"
+  },
+  "loginFirst": {
+    "message": "請先登入"
+  },
+  "loginOpen": {
+    "message": "登入／註冊"
+  },
+  "signedOutDeleted": {
+    "message": "呢個帳號已經被刪除，呢度已經登出咗。"
+  },
+  "signedOutDisplaced": {
+    "message": "呢個帳號已經喺其他地方登入（{browser} 最多可以同時喺 {n} 個地方登入），呢度已經登出咗。"
+  },
+  "signedOutDisplacedShort": {
+    "message": "呢個帳號已經喺其他地方登入，呢度已經登出咗。"
+  },
+  "signedOutExpired": {
+    "message": "登入已經失效，請重新登入。"
+  },
+  "signedOutRelogin": {
+    "message": "重新登入"
+  },
+  "signedOutOk": {
+    "message": "知道喇"
+  },
+  "authMergeNotSupported": {
+    "message": "呢個 {provider} 登入已經俾另一個帳號用緊。如果嗰個係你唔小心開咗嘅帳號，請用 {provider} 登入嗰個帳號，喺帳號視窗刪除佢，再返嚟加入。"
+  },
+  "authReauthMismatch": {
+    "message": "請用呢個帳號已經綁定嘅登入方式確認"
+  },
+  "authNotRegistered": {
+    "message": "呢個帳號未註冊"
+  },
+  "authRegisterAsk": {
+    "message": "要唔要註冊新會員？"
+  },
+  "authRegisterHint": {
+    "message": "如果你之前用其他方式註冊過，揀「用其他方式登入」。你亦可以輸入同一個 email，我哋會問你要唔要將呢個登入方式加到原本嘅帳號。"
+  },
+  "authRegister": {
+    "message": "註冊會員"
+  },
+  "authOtherWay": {
+    "message": "用其他方式登入"
+  },
+  "authEmailHead": {
+    "message": "輸入 email"
+  },
+  "authEmailLead": {
+    "message": "驗證碼會寄去呢個郵箱，寄出之後就改唔到電郵地址。"
+  },
+  "authSendCode": {
+    "message": "發送驗證碼"
+  },
+  "authCodeHead": {
+    "message": "輸入驗證碼"
+  },
+  "authCodeLead": {
+    "message": "6 位數驗證碼已經寄咗去 {email}。"
+  },
+  "authVerify": {
+    "message": "驗證"
+  },
+  "authResend": {
+    "message": "重寄驗證碼"
+  },
+  "authResendIn": {
+    "message": "{s} 秒後可以重寄"
+  },
+  "authChangeEmail": {
+    "message": "換另一個 email"
+  },
+  "authLinkHead": {
+    "message": "呢個 email 已經係會員"
+  },
+  "authLinkLead": {
+    "message": "{email} 已經有 BiBoost 帳號。要唔要將呢個 {provider} 登入加入嗰個帳號？"
+  },
+  "authLinkAccept": {
+    "message": "加入並登入"
+  },
+  "authLinkDecline": {
+    "message": "用另一個 email 註冊新帳號"
+  },
+  "authRestart": {
+    "message": "重新登入"
+  },
+  "authErrBadEmail": {
+    "message": "Email 格式唔啱，請重新輸入。"
+  },
+  "authErrCodeWrong": {
+    "message": "驗證碼唔啱，仲可以試多 {n} 次。"
+  },
+  "authErrCodeWrongShort": {
+    "message": "驗證碼唔啱。"
+  },
+  "authErrCodeFormat": {
+    "message": "請輸入 6 位數驗證碼。"
+  },
+  "authErrCodeExpired": {
+    "message": "驗證碼已經過期，請重寄一次。"
+  },
+  "authErrTooSoon": {
+    "message": "請等 {s} 秒再試。"
+  },
+  "authErrMailLimited": {
+    "message": "寄信次數太多，請遲啲再試。"
+  },
+  "authErrMailFailed": {
+    "message": "暫時寄唔到驗證碼，請遲啲再試。"
+  },
+  "authErrFlowGone": {
+    "message": "今次驗證已經失效，請重新登入。"
   }
 }

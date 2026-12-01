@@ -1057,5 +1057,137 @@
   },
   "surveyClosedNotice": {
     "message": "此问卷不会再出现打扰。如果您改变主意，可以在公告中找回问卷"
+  },
+  "loginTitle": {
+    "message": "登录或注册"
+  },
+  "loginHint": {
+    "message": "登录后可以在不同浏览器使用同一个账号。"
+  },
+  "loginApple": {
+    "message": "使用 Apple 登录"
+  },
+  "loginLine": {
+    "message": "使用 LINE 登录"
+  },
+  "loginDoneTitle": {
+    "message": "登录成功"
+  },
+  "loginRestore": {
+    "message": "恢复备份（上次备份 {time}）"
+  },
+  "loginFirst": {
+    "message": "请先登录"
+  },
+  "loginOpen": {
+    "message": "登录／注册"
+  },
+  "signedOutDeleted": {
+    "message": "这个账号已被删除，这里已经退出登录。"
+  },
+  "signedOutDisplaced": {
+    "message": "这个账号已在别处登录（{browser} 最多同时登录 {n} 处），这里已经退出登录。"
+  },
+  "signedOutDisplacedShort": {
+    "message": "这个账号已在别处登录，这里已经退出登录。"
+  },
+  "signedOutExpired": {
+    "message": "登录已失效，请重新登录。"
+  },
+  "signedOutRelogin": {
+    "message": "重新登录"
+  },
+  "signedOutOk": {
+    "message": "知道了"
+  },
+  "authMergeNotSupported": {
+    "message": "这个 {provider} 登录已被另一个账号使用。如果那是你不小心创建的账号，请用 {provider} 登录那个账号，在账号窗口删除它，再回来添加。"
+  },
+  "authReauthMismatch": {
+    "message": "请用这个账号已绑定的登录方式确认"
+  },
+  "authNotRegistered": {
+    "message": "此账号尚未注册"
+  },
+  "authRegisterAsk": {
+    "message": "要注册新会员吗？"
+  },
+  "authRegisterHint": {
+    "message": "如果你之前用其他方式注册过，选「用别的方式登录」。你也可以输入同一个 email，我们会问你要不要把这个登录方式添加到原来的账号。"
+  },
+  "authRegister": {
+    "message": "注册会员"
+  },
+  "authOtherWay": {
+    "message": "用别的方式登录"
+  },
+  "authEmailHead": {
+    "message": "输入 email"
+  },
+  "authEmailLead": {
+    "message": "验证码会发送到这个邮箱，发送之后就不能更改邮箱地址。"
+  },
+  "authSendCode": {
+    "message": "发送验证码"
+  },
+  "authCodeHead": {
+    "message": "输入验证码"
+  },
+  "authCodeLead": {
+    "message": "6 位验证码已发送到 {email}。"
+  },
+  "authVerify": {
+    "message": "验证"
+  },
+  "authResend": {
+    "message": "重新发送验证码"
+  },
+  "authResendIn": {
+    "message": "{s} 秒后可以重新发送"
+  },
+  "authChangeEmail": {
+    "message": "换一个 email"
+  },
+  "authLinkHead": {
+    "message": "这个 email 已经是会员"
+  },
+  "authLinkLead": {
+    "message": "{email} 已经有 BiBoost 账号。要把这个 {provider} 登录添加到那个账号吗？"
+  },
+  "authLinkAccept": {
+    "message": "添加并登录"
+  },
+  "authLinkDecline": {
+    "message": "用另一个 email 注册新账号"
+  },
+  "authRestart": {
+    "message": "重新登录"
+  },
+  "authErrBadEmail": {
+    "message": "Email 格式不对，请重新输入。"
+  },
+  "authErrCodeWrong": {
+    "message": "验证码不对，还可以再试 {n} 次。"
+  },
+  "authErrCodeWrongShort": {
+    "message": "验证码不对。"
+  },
+  "authErrCodeFormat": {
+    "message": "请输入 6 位验证码。"
+  },
+  "authErrCodeExpired": {
+    "message": "验证码已过期，请重新发送。"
+  },
+  "authErrTooSoon": {
+    "message": "请等 {s} 秒再试。"
+  },
+  "authErrMailLimited": {
+    "message": "发送次数太多，请稍后再试。"
+  },
+  "authErrMailFailed": {
+    "message": "暂时无法发送验证码，请稍后再试。"
+  },
+  "authErrFlowGone": {
+    "message": "这次验证已经失效，请重新登录。"
   }
 }

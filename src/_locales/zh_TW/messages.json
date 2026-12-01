@@ -1057,5 +1057,137 @@
   },
   "surveyClosedNotice": {
     "message": "此問卷不會再出現打擾。若您反悔，可以從公告中找回問卷"
+  },
+  "loginTitle": {
+    "message": "登入或註冊"
+  },
+  "loginHint": {
+    "message": "登入後可以在不同瀏覽器使用同一個帳號。"
+  },
+  "loginApple": {
+    "message": "使用 Apple 登入"
+  },
+  "loginLine": {
+    "message": "使用 LINE 登入"
+  },
+  "loginDoneTitle": {
+    "message": "登入成功"
+  },
+  "loginRestore": {
+    "message": "恢復備份（上次備份 {time}）"
+  },
+  "loginFirst": {
+    "message": "請先登入"
+  },
+  "loginOpen": {
+    "message": "登入／註冊"
+  },
+  "signedOutDeleted": {
+    "message": "這個帳號已被刪除，這裡已經登出。"
+  },
+  "signedOutDisplaced": {
+    "message": "這個帳號已在別處登入（{browser} 最多同時登入 {n} 處），這裡已經登出。"
+  },
+  "signedOutDisplacedShort": {
+    "message": "這個帳號已在別處登入，這裡已經登出。"
+  },
+  "signedOutExpired": {
+    "message": "登入已失效，請重新登入。"
+  },
+  "signedOutRelogin": {
+    "message": "重新登入"
+  },
+  "signedOutOk": {
+    "message": "知道了"
+  },
+  "authMergeNotSupported": {
+    "message": "這個 {provider} 登入已被另一個帳號使用。如果那是你不小心建的帳號，請用 {provider} 登入那個帳號，在帳號視窗刪除它，再回來加入。"
+  },
+  "authReauthMismatch": {
+    "message": "請用這個帳號已綁定的登入方式確認"
+  },
+  "authNotRegistered": {
+    "message": "此帳號尚未註冊"
+  },
+  "authRegisterAsk": {
+    "message": "要註冊新會員嗎？"
+  },
+  "authRegisterHint": {
+    "message": "如果你之前用其他方式註冊過，選「用別的方式登入」。你也可以輸入同一個 email，我們會問你要不要把這個登入方式加進原本的帳號。"
+  },
+  "authRegister": {
+    "message": "註冊會員"
+  },
+  "authOtherWay": {
+    "message": "用別的方式登入"
+  },
+  "authEmailHead": {
+    "message": "輸入 email"
+  },
+  "authEmailLead": {
+    "message": "驗證碼會寄到這個信箱，寄出之後就不能更改 email 地址。"
+  },
+  "authSendCode": {
+    "message": "發送驗證碼"
+  },
+  "authCodeHead": {
+    "message": "輸入驗證碼"
+  },
+  "authCodeLead": {
+    "message": "6 位數驗證碼已寄到 {email}。"
+  },
+  "authVerify": {
+    "message": "驗證"
+  },
+  "authResend": {
+    "message": "重寄驗證碼"
+  },
+  "authResendIn": {
+    "message": "{s} 秒後可以重寄"
+  },
+  "authChangeEmail": {
+    "message": "換一個 email"
+  },
+  "authLinkHead": {
+    "message": "這個 email 已經是會員"
+  },
+  "authLinkLead": {
+    "message": "{email} 已經有 BiBoost 帳號。要把這個 {provider} 登入加進那個帳號嗎？"
+  },
+  "authLinkAccept": {
+    "message": "加入並登入"
+  },
+  "authLinkDecline": {
+    "message": "用另一個 email 註冊新帳號"
+  },
+  "authRestart": {
+    "message": "重新登入"
+  },
+  "authErrBadEmail": {
+    "message": "Email 格式不對，請重新輸入。"
+  },
+  "authErrCodeWrong": {
+    "message": "驗證碼不對，還可以再試 {n} 次。"
+  },
+  "authErrCodeWrongShort": {
+    "message": "驗證碼不對。"
+  },
+  "authErrCodeFormat": {
+    "message": "請輸入 6 位數驗證碼。"
+  },
+  "authErrCodeExpired": {
+    "message": "驗證碼已過期，請重寄一次。"
+  },
+  "authErrTooSoon": {
+    "message": "請等 {s} 秒再試。"
+  },
+  "authErrMailLimited": {
+    "message": "寄信次數太多，請稍後再試。"
+  },
+  "authErrMailFailed": {
+    "message": "暫時寄不出驗證碼，請稍後再試。"
+  },
+  "authErrFlowGone": {
+    "message": "這次驗證已經失效，請重新登入。"
   }
 }

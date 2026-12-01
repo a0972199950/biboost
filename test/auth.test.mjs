@@ -1,0 +1,188 @@
+// src/auth.js（登入回跳頁）：換 token 之後的 email 驗證各步驟、先問再綁、重新登入與加入登入方式的回跳。
+// 後台用假的回應；jsdom 不會真的換頁（location.replace），所以看 storage 與畫面
+import { test, describe, after } from "node:test";
+import assert from "node:assert/strict";
+import { createEnv, plain, closeAll } from "./helpers/load.mjs";
+
+after(closeAll);
+const API = "https://api.biboost.app";
+const STATE = "s".repeat(32), FLOW = "f".repeat(64), TOKEN = "a".repeat(64);
+const SOON = () => Date.now() + 30 * 60 * 1000;
+
+// exchange(body, auth) / flows[step](body) → [status, obj]
+function bootAuth({ query = `?code=c1&state=${STATE}`, storage = {}, pending = {}, exchange, flows = {} } = {}) {
+  const st = { ...storage };
+  if (pending) st.cloudAuthPending = { api: API, state: STATE, verifier: "v".repeat(64), t: Date.now(), back: "welcome.html", provider: "apple", ...pending };
+  const env = createEnv({ htmlFile: "auth.html", url: "chrome-extension://bcs-test/auth.html" + query, storage: st });
+  env.calls = [];
+  env.fetchHandler = (url, init = {}) => {
+    const u = new URL(url);
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    env.calls.push({ path: u.pathname, body });
+    const reply = (status, obj) => ({ ok: status < 300, status, json: () => Promise.resolve(obj) });
+    if (u.pathname === "/auth/oauth/exchange") return reply(...exchange(body, init.headers && init.headers.Authorization));
+    const m = u.pathname.match(/^\/auth\/flows\/(\w+)$/);
+    if (m && flows[m[1]]) return reply(...flows[m[1]](body));
+    return reply(404, { error: "not_found" });
+  };
+  ["i18n.js", "common.js", "cloud.js", "cloud-ui.js", "auth.js"].forEach((f) => env.load(f));
+  return env;
+}
+const $ = (env, sel) => env.document.querySelector(sel);
+const head = (env) => $(env, "#authHead").textContent;
+const lead = (env) => $(env, "#authLead").textContent;
+const buttons = (env) => [...env.document.querySelectorAll("#authPanel button")].map((b) => b.textContent);
+const click = (env, text) => [...env.document.querySelectorAll("#authPanel button")].find((b) => b.textContent === text).click();
+const emailRequired = (extra = {}) => [200, { status: "email_required", flow: FLOW, flowExpiresAt: SOON(), provider: "apple", suggestedEmail: "abc@privaterelay.appleid.com", ...extra }];
+
+describe("sign-in that needs an email", () => {
+  test("not registered → sign up → email (prefilled, editable) → code → signed in", async () => {
+    const env = bootAuth({
+      exchange: () => emailRequired(),
+      flows: {
+        email: (b) => [200, { status: "code_sent", flow: FLOW, flowExpiresAt: SOON(), email: b.email, codeExpiresAt: Date.now() + 600e3, resendAvailableAt: Date.now() + 60e3 }],
+        verify: () => [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } }]
+      }
+    });
+    await env.settle(40);
+    assert.equal(head(env), "This account isn't registered yet");
+    assert.equal(lead(env), "Create a new account?");
+    assert.deepEqual(buttons(env), ["Sign up", "Sign in another way"]);
+    assert.equal(env.storage.cloudAuthFlow.flow, FLOW);
+    assert.equal(env.storage.cloudAuthFlow.back, "welcome.html");
+    assert.equal(env.storage.cloudAuthFlow.provider, "apple");
+    assert.equal("cloudAccount" in env.storage, false);
+    click(env, "Sign up");
+    await env.settle(20);
+    const input = $(env, "#authPanel input");
+    assert.equal(input.value, "abc@privaterelay.appleid.com");
+    assert.equal(lead(env), "We'll send a code to this address. You can't change the address once the code is sent.");
+    input.value = "me@example.com";
+    click(env, "Send code");
+    await env.settle(40);
+    assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, email: "me@example.com", locale: "en" });
+    assert.equal(head(env), "Enter the code");
+    assert.equal(lead(env), "We sent a 6-digit code to me@example.com.");
+    const resend = [...env.document.querySelectorAll("#authPanel .authLink")][0];
+    assert.match(resend.textContent, /^Resend in \d+s$/);
+    assert.equal(resend.disabled, true);
+    $(env, "#authPanel input").value = "123456";
+    click(env, "Verify");
+    await env.settle(40);
+    assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, code: "123456" });
+    assert.deepEqual(env.storage.cloudAccount, { api: API, token: TOKEN, email: "me@example.com" });
+    assert.equal("cloudAuthFlow" in env.storage, false, "done → forgotten");
+    env.close();
+  });
+
+  test("errors that let you try again stay on the step; a used-up flow asks to sign in again", async () => {
+    let n = 0;
+    const env = bootAuth({
+      query: "", pending: null, exchange: () => [500, {}],
+      storage: { cloudAuthFlow: { api: API, back: "welcome.html", provider: "apple", flow: FLOW, flowExpiresAt: SOON(), status: "code_sent", email: "me@example.com", resendAvailableAt: 0 } },
+      flows: { verify: () => (++n === 1 ? [400, { error: "code_wrong", attemptsLeft: 4 }] : [429, { error: "too_many_attempts" }]) }
+    });
+    await env.settle(40);
+    assert.equal(head(env), "Enter the code");
+    $(env, "#authPanel input").value = "12";
+    click(env, "Verify");
+    assert.equal($(env, ".authErr").textContent, "Enter the 6-digit code.", "checked before sending");
+    assert.equal(n, 0);
+    $(env, "#authPanel input").value = "111111";
+    click(env, "Verify");
+    await env.settle(30);
+    assert.equal($(env, ".authErr").textContent, "Wrong code. Tries left: 4.");
+    assert.equal(head(env), "Enter the code");
+    $(env, "#authPanel input").value = "222222";
+    click(env, "Verify");
+    await env.settle(30);
+    assert.equal(head(env), "Sign-in failed");
+    assert.match(lead(env), /This verification has expired\. Please sign in again\./);
+    assert.deepEqual(buttons(env), ["Sign in again"]);
+    assert.equal("cloudAuthFlow" in env.storage, false);
+    env.close();
+  });
+
+  test("'Sign in another way' forgets the flow without telling the server", async () => {
+    const env = bootAuth({ exchange: () => emailRequired() });
+    await env.settle(40);
+    click(env, "Sign in another way");
+    await env.settle(20);
+    assert.equal("cloudAuthFlow" in env.storage, false);
+    assert.equal(env.calls.filter((c) => c.path.startsWith("/auth/flows/")).length, 0);
+    env.close();
+  });
+
+  test("reloading the page picks the flow up where it was; an expired one asks to sign in again", async () => {
+    const flow = { api: API, back: "welcome.html", provider: "line", flow: FLOW, flowExpiresAt: SOON(), status: "code_sent", email: "me@example.com", resendAvailableAt: 0 };
+    const env = bootAuth({ query: "", pending: null, storage: { cloudAuthFlow: flow }, exchange: () => [500, {}] });
+    await env.settle(30);
+    assert.equal(head(env), "Enter the code");
+    assert.equal(env.calls.length, 0);
+    env.close();
+    const old = bootAuth({ query: "", pending: null, storage: { cloudAuthFlow: { ...flow, flowExpiresAt: Date.now() - 1 } }, exchange: () => [500, {}] });
+    await old.settle(30);
+    assert.equal(head(old), "Sign-in failed");
+    assert.equal("cloudAuthFlow" in old.storage, false);
+    old.close();
+  });
+});
+
+describe("email already belongs to an account", () => {
+  const LINK = () => [200, { status: "link_confirmation_required", flow: FLOW, flowExpiresAt: SOON(), provider: "line", email: "me@example.com" }];
+  test("'Add and sign in' confirms and signs in", async () => {
+    const env = bootAuth({ pending: { provider: "line" }, exchange: LINK, flows: { confirm: (b) => (b.accept ? [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } }] : [500, {}]) } });
+    await env.settle(40);
+    assert.equal(head(env), "This email already has an account");
+    assert.equal(lead(env), "me@example.com already has a BiBoost account. Add this LINE sign-in to that account?");
+    assert.deepEqual(buttons(env), ["Add and sign in", "Sign up with a different email"]);
+    click(env, "Add and sign in");
+    await env.settle(40);
+    assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, accept: true });
+    assert.equal(env.storage.cloudAccount.token, TOKEN);
+    env.close();
+  });
+  test("'Sign up with a different email' goes back to the email step (empty when nothing was suggested)", async () => {
+    const env = bootAuth({ pending: { provider: "line" }, exchange: LINK, flows: { confirm: () => emailRequired({ provider: "line", suggestedEmail: null }) } });
+    await env.settle(40);
+    click(env, "Sign up with a different email");
+    await env.settle(40);
+    assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, accept: false });
+    assert.equal(head(env), "Enter your email");
+    assert.equal($(env, "#authPanel input").value, "");
+    assert.equal(env.storage.cloudAuthFlow.step, "email", "a reload stays on the email step");
+    env.close();
+  });
+});
+
+describe("account window sign-ins and failures", () => {
+  test("adding a sign-in method that belongs to another account explains how to fix it; nothing is merged", async () => {
+    const env = bootAuth({ pending: { provider: "line", purpose: "link", back: "account.html" }, storage: { cloudAccount: { api: API, token: TOKEN, email: "me@example.com" } }, exchange: () => [409, { error: "merge_not_supported" }] });
+    await env.settle(40);
+    assert.equal(head(env), "Sign-in failed");
+    assert.match(lead(env), /^This LINE sign-in is already used by another account\./);
+    assert.deepEqual(buttons(env), ["Back"]);
+    assert.equal(env.calls.filter((c) => c.path.startsWith("/auth/flows/")).length, 0);
+    env.close();
+  });
+  test("added: the account window is told which method was added", async () => {
+    const env = bootAuth({ pending: { provider: "line", purpose: "link", back: "account.html" }, storage: { cloudAccount: { api: API, token: TOKEN, email: "me@example.com" } }, exchange: () => [200, { status: "linked", merged: false, account: { email: "me@example.com" } }] });
+    await env.settle(40);
+    assert.deepEqual(plain(env.storage.cloudAfter), { kind: "linked", provider: "line" });
+    env.close();
+  });
+  test("re-login with a method this account doesn't have", async () => {
+    const env = bootAuth({ pending: { provider: "apple", purpose: "reauth", back: "account.html" }, storage: { cloudAccount: { api: API, token: TOKEN, email: "me@example.com" } }, exchange: () => [403, { error: "reauth_identity_mismatch" }] });
+    await env.settle(40);
+    assert.equal(lead(env), "Please confirm with a sign-in method already linked to this account");
+    env.close();
+  });
+  test("an error from the sign-in service shows the code with a way back", async () => {
+    const env = bootAuth({ query: `?error=access_denied&state=${STATE}`, exchange: () => [500, {}] });
+    await env.settle(30);
+    assert.equal(head(env), "Sign-in failed");
+    assert.match(lead(env), /access_denied/);
+    assert.deepEqual(buttons(env), ["Back"]);
+    env.close();
+  });
+});

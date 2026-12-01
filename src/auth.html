@@ -1,7 +1,8 @@
 <!DOCTYPE html>
-<!-- Google 登入的回跳頁：api.biboost.app 的登入中間頁導到這裡（?code&state，見 cloud.js 的 finishLogin），
+<!-- 登入的回跳頁：api.biboost.app 的登入中間頁導到這裡（?code&state，見 cloud.js 的 finishLogin），
      manifest 的 web_accessible_resources 只開給後台網域（正式環境；開發版另外加測試環境，上架時拿掉）。
-     從歡迎頁登入的換完 token 直接換回歡迎頁；從 popup 登入的（小視窗）顯示雲端備份面板。版面跟歡迎頁一樣（白色頁首＋粉紅線） -->
+     換完 token 換回發起登入的擴充頁面（cloudAuthPending.back）；要驗證 email 時在這一頁換畫面（auth.js）。
+     沒有 back 的舊入口（popup 的小視窗）顯示雲端備份面板。版面跟歡迎頁一樣（白色頁首＋粉紅線） -->
 <html>
 
 <head>
@@ -37,6 +38,21 @@
     .bbcCard { max-width: none; box-shadow: none; border: 1px solid var(--border); }
     .authBack { margin-top: 6px; padding: 8px 22px; border: 1px solid var(--border); border-radius: 8px; background: var(--control-bg); color: inherit; font: inherit; font-weight: 600; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
     .authBack:hover { border-color: var(--accent); background: var(--hover-bg); color: var(--accent); }
+    /* email 驗證的各步驟：一張卡片，主按鈕主色、次按鈕白底灰框 */
+    .authCard { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--raised); text-align: left; }
+    .authCard p { margin: 0; font-size: 13px; color: var(--muted); }
+    .authInput { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--control-bg); color: inherit; font: inherit; font-size: 15px; }
+    .authInput:focus { outline: none; border-color: var(--accent); }
+    .authInput.code { letter-spacing: .35em; text-align: center; font-size: 20px; }
+    .authBtn { width: 100%; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--control-bg); color: inherit; font: inherit; font-weight: 600; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
+    .authBtn:hover:not(:disabled) { border-color: var(--accent); background: var(--hover-bg); color: var(--accent); }
+    .authBtn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+    .authBtn.primary:hover:not(:disabled) { background: var(--accent); color: var(--accent-text); filter: brightness(.95); }
+    .authBtn:disabled { opacity: .55; cursor: default; }
+    .authLinks { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+    .authLink { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
+    .authLink:disabled { color: var(--muted); cursor: default; }
+    .authErr { color: var(--danger) !important; }
   </style>
 </head>
 

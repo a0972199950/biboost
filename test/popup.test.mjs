@@ -707,7 +707,7 @@ describe("cloud backup buttons", () => {
     await env.settle(40);
     return env;
   }
-  // 雲端同步依賴登入：兩個都開才有卡片；只開登入時登入只在歡迎頁，popup 不放入口
+  // 雲端同步依賴登入：兩個都開才有卡片；只開登入時沒有卡片（登入入口在底部，見下一組）
   const BOTH = { account_login: { enabled: true }, cloud_sync: { enabled: true } };
   for (const [name, features] of [["both switches off (the default)", null], ["only cloud sync on", { cloud_sync: { enabled: true } }], ["only sign-in on", { account_login: { enabled: true } }]]) {
     test(`hidden while ${name}`, async () => {
@@ -759,6 +759,105 @@ describe("cloud backup buttons", () => {
     assert.equal(env.document.getElementById("cloudState").classList.contains("on"), true);
     assert.equal(env.document.getElementById("cloudStateText").textContent, "Auto sync");
     assert.equal(env.document.getElementById("cloudWho").textContent, "a@b.c");
+    env.close();
+  });
+  test("both switches on, signed out: the dialog has no sign-in button of its own, 'Sign in first' opens the login window", async () => {
+    const env = await bootFlags(BOTH);
+    env.document.getElementById("cloudAdvBtn").click();
+    await env.settle(40);
+    const btns = [...env.document.querySelectorAll(".bbcMask .bbcBtn")];
+    assert.deepEqual(btns.map((b) => b.textContent), ["Sign in first"]);
+    btns[0].click();
+    await env.settle(20);
+    assert.equal(env.createdTabs[0].url, "chrome-extension://bcs-test/welcome.html?login=1");
+    env.close();
+  });
+});
+
+// 登入流程（account_login）：底部固定一列（左邊登入狀態、右邊版號）、被伺服器登出的提示
+describe("account footer and signed-out notice", () => {
+  const FEATURES_API = "https://api.biboost.app/v1/features";
+  const ACC = { cloudAccount: { api: "https://api.biboost.app", token: "t", email: "johnny.h@example.com" } };
+  let key;
+  before(async () => { key = await testKey(); });
+  async function bootFlags(features, extra) {
+    const jws = features && await signJws({ iat: 1, features }, key.priv, "t1");
+    const env = createEnv({ htmlFile: "popup.html", storage: { zoneCheckedAt: Date.now(), countryAutoDone: true, ...(extra || {}) } });
+    env.fetchHandler = (url) => {
+      if (url === FEATURES_API && jws) return { ok: true, status: 200, json: () => Promise.resolve({ ok: true, jws }) };
+      throw new TypeError("Failed to fetch");
+    };
+    ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "cloud.js", "cloud-ui.js"].forEach((f) => env.load(f));
+    env.window.BBFeatures.PUBLIC_KEYS.t1 = key.pub;
+    env.load("popup.js");
+    await env.settle(40);
+    return env;
+  }
+  const $ = (env, id) => env.document.getElementById(id);
+  const LOGIN = { account_login: { enabled: true } };
+
+  test("sign-in off: the version row stays as it is and a stored sign-out reason is left alone", async () => {
+    const env = await bootFlags(null, { ...ACC, cloudSignedOut: { reason: "deleted", at: 1 } });
+    assert.equal($(env, "versionRow").classList.contains("acctOn"), false);
+    assert.equal($(env, "acctBox").style.display, "none");
+    assert.equal($(env, "signedOutBanner").style.display, "none");
+    assert.ok(env.storage.cloudSignedOut);
+    env.close();
+  });
+  test("sign-in on, signed out: 'Sign in / Sign up' on the left opens the login window", async () => {
+    const env = await bootFlags(LOGIN);
+    assert.equal($(env, "versionRow").classList.contains("acctOn"), true);
+    assert.equal($(env, "acctBox").style.display, "");
+    assert.equal($(env, "acctLoginBtn").textContent, "Sign in / Sign up");
+    assert.equal($(env, "acctUser").style.display, "none");
+    $(env, "acctLoginBtn").click();
+    await env.settle(10);
+    assert.equal(env.createdTabs[0].url, "chrome-extension://bcs-test/welcome.html?login=1");
+    env.close();
+  });
+  test("sign-in on, signed in: the first 5 letters before @, full email on hover; follows sign-in / sign-out", async () => {
+    const env = await bootFlags(LOGIN, ACC);
+    assert.equal($(env, "acctEmail").textContent, "👤 johnn…");
+    assert.equal($(env, "acctUser").title, "johnny.h@example.com");
+    assert.equal($(env, "acctLoginBtn").style.display, "none");
+    env.chrome.storage.local.remove("cloudAccount");
+    await env.settle(20);
+    assert.equal($(env, "acctLoginBtn").style.display, "");
+    assert.equal($(env, "acctUser").style.display, "none");
+    env.close();
+  });
+  for (const [reason, text, relogin] of [
+    ["deleted", "This account has been deleted, so you've been signed out here.", false],
+    ["displaced", "This account was signed in somewhere else, so you've been signed out here.", true],
+    ["expired", "Your sign-in has expired. Please sign in again.", true],
+    ["revoked", "Your sign-in has expired. Please sign in again.", true]
+  ]) {
+    test(`signed out by the server (${reason}): shown once at the top, then forgotten`, async () => {
+      const env = await bootFlags(LOGIN, { cloudSignedOut: { reason, at: 1 } });
+      assert.equal($(env, "signedOutBanner").style.display, "");
+      assert.equal($(env, "signedOutText").textContent, text);
+      assert.equal($(env, "signedOutRelogin").style.display, relogin ? "" : "none");
+      assert.equal("cloudSignedOut" in env.storage, false, "shown once");
+      $(env, "signedOutOk").click();
+      assert.equal($(env, "signedOutBanner").style.display, "none");
+      env.close();
+    });
+  }
+  test("displaced with a known limit names the browser and the limit; 'Sign in again' opens the login window", async () => {
+    const env = await bootFlags(LOGIN, { cloudSignedOut: { reason: "displaced", at: 1, maxSessions: 2 } });
+    assert.match($(env, "signedOutText").textContent, /\w+ allows up to 2 active sessions/);
+    $(env, "signedOutRelogin").click();
+    await env.settle(10);
+    assert.equal(env.createdTabs[0].url, "chrome-extension://bcs-test/welcome.html?login=1");
+    assert.equal($(env, "signedOutBanner").style.display, "none");
+    env.close();
+  });
+  test("signed out while the popup is open: the notice appears right away", async () => {
+    const env = await bootFlags(LOGIN, ACC);
+    assert.equal($(env, "signedOutBanner").style.display, "none");
+    env.chrome.storage.local.set({ cloudSignedOut: { reason: "expired", at: 2 } });
+    await env.settle(20);
+    assert.equal($(env, "signedOutBanner").style.display, "");
     env.close();
   });
 });

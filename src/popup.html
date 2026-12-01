@@ -677,6 +677,46 @@
       font-size: 11px;
     }
 
+    /* 登入流程（account_login）開著：底部固定一列，左邊登入狀態、右邊版號 */
+    .versionRow.acctOn {
+      position: sticky;
+      bottom: 0;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin: 10px -14px -14px;
+      padding: 7px 14px;
+      border-top: 1px solid var(--line);
+      background: var(--bg);
+    }
+
+    .acctBox {
+      min-width: 0;
+      font-size: 12px;
+    }
+
+    .versionRow .acctBox button.linkBtn {
+      color: var(--link);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .acctUser {
+      white-space: nowrap;
+    }
+
+    .acctUser small {
+      margin-left: 6px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+
+    .acctUser small:empty {
+      display: none;
+    }
+
     .clRelease {
       padding: 10px 0;
       border-bottom: 1px solid var(--line);
@@ -721,7 +761,8 @@
     }
 
     /* 警告型 alert（參考 Ant Design / MUI 的 Alert）：左側色條＋圖示、粗體標題＋說明，動作做成文字連結而不是按鈕 */
-    #staleBanner {
+    #staleBanner,
+    #signedOutBanner {
       display: flex;
       align-items: flex-start;
       gap: 8px;
@@ -734,7 +775,8 @@
       line-height: 1.5;
     }
 
-    #staleBanner .alertIcon {
+    #staleBanner .alertIcon,
+    #signedOutBanner .alertIcon {
       flex: 0 0 auto;
       width: 16px;
       height: 16px;
@@ -742,7 +784,8 @@
       fill: var(--warn-bar);
     }
 
-    #staleBanner .alertBody {
+    #staleBanner .alertBody,
+    #signedOutBanner .alertBody {
       flex: 1 1 auto;
       min-width: 0;
     }
@@ -755,7 +798,8 @@
       color: var(--muted);
     }
 
-    #staleBanner .alertAction {
+    #staleBanner .alertAction,
+    #signedOutBanner .alertAction {
       flex: 0 0 auto;
       align-self: center;
       padding: 0;
@@ -768,7 +812,8 @@
       white-space: nowrap;
     }
 
-    #staleBanner .alertAction:hover {
+    #staleBanner .alertAction:hover,
+    #signedOutBanner .alertAction:hover {
       text-decoration: underline;
     }
 
@@ -2777,6 +2822,16 @@
       <button id="staleReloadBtn" class="alertAction" type="button"></button>
     </div>
 
+    <!-- 被伺服器登出（cloudSignedOut，account_login 開著才顯示）：顯示一次就刪 -->
+    <div id="signedOutBanner" role="alert" style="display:none">
+      <svg class="alertIcon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z" />
+      </svg>
+      <div class="alertBody" id="signedOutText"></div>
+      <button id="signedOutRelogin" class="alertAction" type="button"></button>
+      <button id="signedOutOk" class="alertAction" type="button"></button>
+    </div>
+
     <div id="lotteryWrap" style="display:none">
       <div id="lotteryStack" role="region"></div>
       <button id="lotteryNext" class="lotteryNext" type="button" style="display:none">
@@ -2893,7 +2948,14 @@
     </div>
     <div id="reportHistory" class="reportHistory" style="display:none"></div>
 
-    <div class="versionRow"><button id="versionLink" type="button" class="linkBtn"></button></div>
+    <!-- account_login 開著時（.acctOn）固定在底部：左邊登入狀態（未登入「登入／註冊」、登入後 email 的前幾個字＋小字狀態），右邊版號 -->
+    <div class="versionRow" id="versionRow">
+      <span class="acctBox" id="acctBox" style="display:none">
+        <button id="acctLoginBtn" type="button" class="linkBtn"></button>
+        <span class="acctUser" id="acctUser"><span id="acctEmail"></span><small id="acctState"></small></span>
+      </span>
+      <button id="versionLink" type="button" class="linkBtn"></button>
+    </div>
   </div>
 
   <div id="changelogView">
