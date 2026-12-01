@@ -62,7 +62,7 @@ var BBCloud = (function () {
       return acc && acc.token && acc.api === a[0] ? acc : null;
     });
   }
-  function request(method, path, body, token, extraHeaders) {
+  function request(method, path, body, token, extraHeaders, signingOut) {
     return apiBase().then(function (api) {
       var headers = {};
       if (token) headers.Authorization = "Bearer " + token;
@@ -76,15 +76,13 @@ var BBCloud = (function () {
             var code = (j && j.error) || "http_" + r.status;
             var err = CloudError(code, r.status);
             err.body = j;
-            if (r.status !== 401 || !token || !Object.prototype.hasOwnProperty.call(SIGNED_OUT, code)) throw err;
+            if (signingOut || r.status !== 401 || !token || !Object.prototype.hasOwnProperty.call(SIGNED_OUT, code)) throw err;
             // 只在這個 token 還是目前的登入時才清（登出再登入之後，舊 token 的請求晚回來不能把新的登入清掉）
-            return get("cloudAccount").then(function (s) {
-              if (!s.cloudAccount || s.cloudAccount.token !== token) throw err;
-              return clearLogin(SIGNED_OUT[code]).then(function () {
-                var e = CloudError("unauthorized", 401);
-                e.signedOut = SIGNED_OUT[code];
-                throw e;
-              });
+            return clearLogin(SIGNED_OUT[code], token).then(function (cleared) {
+              if (!cleared) throw err;
+              var e = CloudError("unauthorized", 401);
+              e.signedOut = SIGNED_OUT[code];
+              throw e;
             });
           });
         });
@@ -95,27 +93,38 @@ var BBCloud = (function () {
   var signedOutFns = [];
   function onSignedOut(fn) { if (typeof fn === "function") signedOutFns.push(fn); }
   // 清掉本機的登入：登出（reason "logout"，不記原因）或伺服器撤銷（記 cloudSignedOut）
-  function clearLogin(reason) {
+  function clearLogin(reason, expectedToken) {
     var extra = {};
-    return Promise.all(signedOutFns.map(function (fn) {
-      return Promise.resolve().then(function () { return fn(reason); }).then(function (x) {
-        if (x && typeof x === "object") for (var k in x) extra[k] = x[k];
-      }, function () {});
-    })).then(function () {
+    function canClear() {
+      return get("cloudAccount").then(function (s) {
+        return expectedToken === undefined || !!s.cloudAccount && s.cloudAccount.token === expectedToken;
+      });
+    }
+    return canClear().then(function (ok) {
+      if (!ok) return false;
+      return Promise.all(signedOutFns.map(function (fn) {
+        return Promise.resolve().then(function () { return fn(reason); }).then(function (x) {
+          if (x && typeof x === "object") for (var k in x) extra[k] = x[k];
+        }, function () {});
+      })).then(canClear);
+    }).then(function (ok) {
+      if (!ok) return false;
+      if (pushTimer) clearTimeout(pushTimer);
+      pushTimer = null;
       return Promise.all([remove(LOGIN_KEYS), get("cloudSync").then(function (s) {
         var c = s.cloudSync || {};
         return set({ cloudSync: { auto: false, rev: {}, snap: {}, dirty: [], lastUp: c.lastUp || 0, lastDown: c.lastDown || 0 } });
-      })]);
-    }).then(function () {
-      if (reason === "logout") return;
-      var so = { reason: reason, at: Date.now() };
-      for (var k in extra) if (!(k in so)) so[k] = extra[k];
-      return set({ cloudSignedOut: so });
+      })]).then(function () {
+        if (reason === "logout") return remove("cloudSignedOut").then(function () { return true; });
+        var so = { reason: reason, at: Date.now() };
+        for (var k in extra) if (!(k in so)) so[k] = extra[k];
+        return set({ cloudSignedOut: so }).then(function () { return true; });
+      });
     });
   }
-  function authed(method, path, body) {
+  function authed(method, path, body, expectedToken) {
     return account().then(function (acc) {
-      if (!acc) throw CloudError("not_logged_in");
+      if (!acc || (expectedToken !== undefined && acc.token !== expectedToken)) throw CloudError("not_logged_in");
       return request(method, path, body, acc.token);
     });
   }
@@ -136,10 +145,18 @@ var BBCloud = (function () {
     var provider = PROVIDERS.indexOf(opts.provider) >= 0 ? opts.provider : "google";
     var purpose = opts.purpose === "reauth" || opts.purpose === "link" ? opts.purpose : "";
     var state = randomString(24), verifier = randomString(48);
-    return Promise.all([apiBase(), challengeOf(verifier)]).then(function (a) {
+    var proof = opts.expectedToken ? account().then(function (acc) {
+      if (!acc || acc.token !== opts.expectedToken) throw CloudError("not_logged_in");
+      return challengeOf(acc.token);
+    }) : null;
+    return Promise.all([apiBase(), challengeOf(verifier), proof]).then(function (a) {
       var api = a[0], pending = { api: api, state: state, verifier: verifier, t: Date.now(), provider: provider };
       if (opts.back) pending.back = opts.back;
       if (purpose) pending.purpose = purpose;
+      if (a[2]) {
+        pending.accountProof = a[2];
+        if (opts.after) pending.after = opts.after;
+      }
       return Promise.all([set({ cloudAuthPending: pending }), remove("cloudAuthFlow")]).then(function () {
         var q = "state=" + encodeURIComponent(state) + "&return=" + encodeURIComponent(chrome.runtime.getURL("auth.html")) +
           "&code_challenge=" + encodeURIComponent(a[1]) + "&code_challenge_method=S256";
@@ -232,11 +249,19 @@ var BBCloud = (function () {
         .then(function () { return needToken ? account() : null; })
         .then(function (acc) {
           if (needToken && !acc) throw CloudError("not_logged_in");
-          return request("POST", "/auth/oauth/exchange", body, acc ? acc.token : undefined);
+          return Promise.resolve(p.accountProof ? challengeOf(acc.token) : null).then(function (proof) {
+            if (proof !== (p.accountProof || null)) throw CloudError("not_logged_in");
+            return request("POST", "/auth/oauth/exchange", body, acc ? acc.token : undefined);
+          });
         })
         .then(function (j) {
           var st = (j && j.status) || (j && j.token ? "signed_in" : "");
           var out = Object.assign({}, base, { status: st });
+          if ((p.purpose === "link" && st !== "linked" && st !== "merge_confirmation_required") ||
+              (p.purpose === "reauth" && st !== "reauthenticated")) throw CloudError("bad_response");
+          if (p.accountProof) {
+            out.continuation = { state: p.state, accountProof: p.accountProof, after: p.after };
+          }
           if (st === "signed_in") return saveSignedIn(p.api, j).then(function (email) { out.email = email; return out; });
           if (st === "email_required" || st === "link_confirmation_required") { out.flow = j; out.api = p.api; return out; }
           if (st === "reauthenticated") { out.expiresAt = j.expiresAt || 0; return out; }
@@ -267,12 +292,12 @@ var BBCloud = (function () {
   function flowEmail(flow, email, api) { var b = { flow: flow, email: email }, loc = locale(); if (loc) b.locale = loc; return flowStep("email", b, api); }
   function flowVerify(flow, code, api) { return flowStep("verify", { flow: flow, code: code }, api); }
   function flowConfirm(flow, accept, api) { return flowStep("confirm", { flow: flow, accept: !!accept }, api); }
-  function logout() {
+  function logout(expectedToken) {
     return account().then(function (acc) {
-      var done = function () { return clearLogin("logout"); };
-      var posted = acc ? request("POST", "/auth/logout", {}, acc.token).catch(function () {}) : Promise.resolve();
-      // 自己登出不保留被登出的提示
-      return posted.then(done).then(function () { return remove("cloudSignedOut"); });
+      if (expectedToken !== undefined && (!acc || acc.token !== expectedToken)) throw CloudError("not_logged_in");
+      var done = function () { return clearLogin("logout", acc ? acc.token : undefined); };
+      var posted = acc ? request("POST", "/auth/logout", {}, acc.token, undefined, true).catch(function () {}) : Promise.resolve();
+      return posted.then(done);
     });
   }
 
@@ -293,18 +318,18 @@ var BBCloud = (function () {
       return out;
     });
   }
-  function docs() { return authed("GET", "/me/settings"); }
+  function docs(expectedToken) { return authed("GET", "/me/settings", undefined, expectedToken); }
   function docOf(all, ns) { var d = all && all[ns]; return d && typeof d === "object" ? { data: d.data || {}, rev: d.rev || 0, updatedAt: d.updatedAt || 0, updatedBy: d.updatedBy || "" } : { data: {}, rev: 0, updatedAt: 0, updatedBy: "" }; }
   // 把 fields 寫進雲端的 ns、drop 裡的欄位從雲端刪掉（本機沒存值＝預設值，不刪的話之前備份的舊值會一直留著、還原時又被拿回來）。
   // 以雲端目前那份為底（保留不認得的欄位），409 就拿最新的再蓋一次（最多 3 次）
-  function putMerged(ns, base, fields, drop) {
+  function putMerged(ns, base, fields, drop, expectedToken) {
     var tries = 0;
     function attempt(cur) {
       var data = {};
       for (var k in cur.data) data[k] = cur.data[k];
       (drop || []).forEach(function (d) { delete data[d]; });
       for (var k2 in fields) data[k2] = fields[k2];
-      return authed("PUT", "/me/settings/" + ns, { data: data, baseRev: cur.rev, client: CLIENT }).catch(function (e) {
+      return authed("PUT", "/me/settings/" + ns, { data: data, baseRev: cur.rev, client: CLIENT }, expectedToken).catch(function (e) {
         if (e.code === "conflict" && e.body && ++tries < 3) return attempt(docOf({ x: e.body.current }, "x"));
         throw e;
       });
@@ -435,10 +460,13 @@ var BBCloud = (function () {
       var changed = keys.filter(function (k) { return J(changes[k].newValue) !== c.snap[k]; });
       if (!changed.length) return false;
       changed.forEach(function (k) { if (c.dirty.indexOf(k) < 0) c.dirty.push(k); });
-      return saveSync(c).then(function () {
-        if (pushTimer) clearTimeout(pushTimer);
-        pushTimer = setTimeout(function () { pushTimer = null; push(); }, PUSH_DELAY_MS);
-        return true;
+      return account().then(function (current) {
+        if (!current || current.token !== a[1].token) return false;
+        return saveSync(c).then(function () {
+          if (pushTimer) clearTimeout(pushTimer);
+          pushTimer = setTimeout(function () { pushTimer = null; push(); }, PUSH_DELAY_MS);
+          return true;
+        });
       });
     });
   }
@@ -448,22 +476,29 @@ var BBCloud = (function () {
       return Promise.all([syncState(), account()]).then(function (a) {
         var c = a[0];
         if (!c.auto || !a[1] || !c.dirty.length) return;
+        var token = a[1].token;
+        // 登出可能發生在請求進行中：完成後不能寫回舊登入的同步進度。
+        function updateIfCurrent(update) {
+          return Promise.all([syncState(), account()]).then(function (state) {
+            if (state[0].auto && state[1] && state[1].token === token) return update(state[0]);
+          });
+        }
         var dirty = c.dirty.slice();
-        return Promise.all([docs(), get(dirty)]).then(function (b) {
+        return Promise.all([docs(token), get(dirty)]).then(function (b) {
           // 被刪掉的欄位（例如「恢復原始設置」）也要從雲端刪掉
           var all = b[0], items = b[1], byNs = { shared: {}, extension: {} }, gone = { shared: [], extension: [] };
           dirty.forEach(function (k) { if (items[k] !== undefined) byNs[NS_OF[k]][k] = items[k]; else gone[NS_OF[k]].push(k); });
           var jobs = ["shared", "extension"].filter(function (ns) { return Object.keys(byNs[ns]).length || gone[ns].length; });
           return jobs.reduce(function (p, ns) {
             return p.then(function () {
-              return putMerged(ns, docOf(all, ns), byNs[ns], gone[ns]).then(function (d) {
+              return putMerged(ns, docOf(all, ns), byNs[ns], gone[ns], token).then(function (d) {
                 c.rev[ns] = d.rev;
                 for (var k in byNs[ns]) c.snap[k] = J(byNs[ns][k]);
                 gone[ns].forEach(function (g) { c.snap[g] = J(undefined); });
               });
             });
           }, Promise.resolve()).then(function () {
-            return syncState().then(function (now) {
+            return updateIfCurrent(function (now) {
               // 上傳期間又改了的欄位留著，下一輪再送
               now.dirty = now.dirty.filter(function (k) { return dirty.indexOf(k) < 0 || J(items[k]) !== c.snap[k]; });
               now.rev = c.rev; for (var k in c.snap) now.snap[k] = c.snap[k];
@@ -471,7 +506,7 @@ var BBCloud = (function () {
               return saveSync(now).then(function () { if (now.dirty.length) setTimeout(push, PUSH_DELAY_MS); });
             });
           });
-        }).catch(function (e) { return syncState().then(function (now) { now.lastErr = e.code || "error"; return saveSync(now); }); });
+        }).catch(function (e) { return updateIfCurrent(function (now) { now.lastErr = e.code || "error"; return saveSync(now); }); });
       });
     });
   }
@@ -483,6 +518,7 @@ var BBCloud = (function () {
 
   var api = {
     apiBase: apiBase, account: account, status: status, loginUrl: loginUrl, startLogin: startLogin, finishLogin: finishLogin, logout: logout,
+    authed: authed, clearLogin: clearLogin,
     openLogin: openLogin, providers: providers, flowEmail: flowEmail, flowVerify: flowVerify, flowConfirm: flowConfirm, onSignedOut: onSignedOut,
     clientInfo: clientInfo, LOGIN_PAGE: LOGIN_PAGE, PROVIDERS: PROVIDERS,
     remoteInfo: remoteInfo, backup: backup, restore: restore, setAuto: setAuto, push: push, onLocalChange: onLocalChange, attachBackground: attachBackground,

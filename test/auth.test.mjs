@@ -2,15 +2,17 @@
 // 後台用假的回應；jsdom 不會真的換頁（location.replace），所以看 storage 與畫面
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createEnv, plain, closeAll } from "./helpers/load.mjs";
 
 after(closeAll);
 const API = "https://api.biboost.app";
 const STATE = "s".repeat(32), FLOW = "f".repeat(64), TOKEN = "a".repeat(64);
 const SOON = () => Date.now() + 30 * 60 * 1000;
+const proof = createHash("sha256").update(TOKEN).digest("base64url");
 
 // exchange(body, auth) / flows[step](body) → [status, obj]
-function bootAuth({ query = `?code=c1&state=${STATE}`, storage = {}, pending = {}, exchange, flows = {} } = {}) {
+function bootAuth({ query = `?code=c1&state=${STATE}`, storage = {}, pending = {}, exchange, flows = {}, optional } = {}) {
   const st = { ...storage };
   if (pending) st.cloudAuthPending = { api: API, state: STATE, verifier: "v".repeat(64), t: Date.now(), back: "welcome.html", provider: "apple", ...pending };
   const env = createEnv({ htmlFile: "auth.html", url: "chrome-extension://bcs-test/auth.html" + query, storage: st });
@@ -25,7 +27,9 @@ function bootAuth({ query = `?code=c1&state=${STATE}`, storage = {}, pending = {
     if (m && flows[m[1]]) return reply(...flows[m[1]](body));
     return reply(404, { error: "not_found" });
   };
-  ["i18n.js", "common.js", "cloud.js", "cloud-ui.js", "auth.js"].forEach((f) => env.load(f));
+  ["i18n.js", "common.js", "features.js", "cloud.js", "cloud-ui.js"].forEach((f) => env.load(f));
+  if (optional) env.window.BBFeatures.optional = () => optional(env.window);
+  env.load("auth.js");
   return env;
 }
 const $ = (env, sel) => env.document.querySelector(sel);
@@ -166,9 +170,43 @@ describe("account window sign-ins and failures", () => {
     env.close();
   });
   test("added: the account window is told which method was added", async () => {
-    const env = bootAuth({ pending: { provider: "line", purpose: "link", back: "account.html" }, storage: { cloudAccount: { api: API, token: TOKEN, email: "me@example.com" } }, exchange: () => [200, { status: "linked", merged: false, account: { email: "me@example.com" } }] });
+    const env = bootAuth({ pending: { provider: "line", purpose: "link", back: "account.html", accountProof: proof }, storage: { cloudAccount: { api: API, token: TOKEN, email: "me@example.com" } }, exchange: () => [200, { status: "linked", merged: false, account: { email: "me@example.com" } }] });
     await env.settle(40);
-    assert.deepEqual(plain(env.storage.cloudAfter), { kind: "linked", provider: "line" });
+    const { expiresAt, ...after } = plain(env.storage.cloudAfter);
+    assert.ok(expiresAt > Date.now());
+    assert.deepEqual(after, { kind: "linked", provider: "line", state: STATE, accountProof: proof });
+    env.close();
+  });
+  test("only successful reauthentication hands off an unlink bound to the original session", async () => {
+    const pending = { provider: "apple", purpose: "reauth", back: "account.html", accountProof: proof, after: { kind: "unlink", provider: "apple" } };
+    const storage = { cloudAccount: { api: API, token: TOKEN, email: "me@example.com" } };
+    const expiresAt = SOON();
+    const env = bootAuth({ pending, storage, exchange: () => [200, { status: "reauthenticated", expiresAt }] });
+    await env.settle(40);
+    assert.deepEqual(plain(env.storage.cloudAfter), { ...pending.after, state: STATE, accountProof: proof, expiresAt });
+    env.close();
+    const wrong = bootAuth({ pending, storage: { cloudAccount: { ...storage.cloudAccount, token: "new" } } });
+    await wrong.settle(40);
+    assert.equal(wrong.calls.length, 0);
+    assert.equal(wrong.storage.cloudAfter, undefined);
+    wrong.close();
+  });
+  test("normal sign-in waits for the optional loader before taking the post-login hook", async () => {
+    let release, hookCall;
+    const env = bootAuth({
+      pending: { back: "welcome.html?login=1" },
+      exchange: () => [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } }],
+      optional: (win) => new Promise((resolve) => { release = () => {
+        win.BBAccountHooks = { afterSignIn: (ctx) => { hookCall = plain(ctx); } };
+        resolve();
+      }; })
+    });
+    await env.settle(40);
+    assert.equal(hookCall, undefined);
+    assert.equal(env.storage.cloudAccount.token, TOKEN);
+    release();
+    await env.settle(20);
+    assert.deepEqual(hookCall, { back: "welcome.html?login=1", email: "me@example.com" });
     env.close();
   });
   test("re-login with a method this account doesn't have", async () => {

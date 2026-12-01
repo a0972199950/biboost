@@ -50,6 +50,8 @@ function button(cls, text, onClick) {
 function signedIn(back, email) {
   clearTimeout(expiryTimer);
   drop("cloudAuthFlow").then(function () {
+    return typeof BBFeatures !== "undefined" && BBFeatures.optional ? BBFeatures.optional().catch(function () {}) : null;
+  }).then(function () {
     var hooks = window.BBAccountHooks;
     return hooks && typeof hooks.afterSignIn === "function" ? hooks.afterSignIn({ back: back, email: email }) : null;
   }).catch(function () {}).then(function () {
@@ -67,8 +69,23 @@ function failText(e) {
   var code = (e && e.code) || "error";
   if (code === "merge_not_supported") return fill(t("authMergeNotSupported"), { provider: providerName(e.provider) });
   if (code === "reauth_identity_mismatch") return t("authReauthMismatch");
+  if (code === "not_logged_in" || e && e.signedOut) return t("signedOutExpired");
   if (code === "network") return t("cloudErrNetwork");
   return t("authFailHint").replace("{code}", code);
+}
+
+// 只有完成 exchange 才交付續作；帶原本的 state 回帳號頁，其他視窗不會誤接。
+function accountReturn(r) {
+  var c = r.continuation;
+  if (!c || r.back !== "account.html") return goBack(r.back);
+  var after = r.status === "linked" ? { kind: "linked", provider: r.provider } : c.after;
+  if (!after) return goBack(r.back);
+  return store({ cloudAfter: Object.assign({}, after, {
+    state: c.state, accountProof: c.accountProof,
+    expiresAt: r.status === "reauthenticated" ? r.expiresAt : Date.now() + 60 * 1000
+  }) }).then(function () {
+    location.replace(backUrlOf(r.back) + "?continue=" + encodeURIComponent(c.state));
+  });
 }
 function fail(e, back) {
   screen(t("authFail"), failText(e));
@@ -237,14 +254,15 @@ function renderLink(f) {
     var back = (s && s.cloudAuthPending && s.cloudAuthPending.back) || "";
     // 網址沒有 code（重新整理）而 email 驗證做到一半：接著做
     if (!params.code && !params.error && s && s.cloudAuthFlow) { showFlow(s.cloudAuthFlow); return; }
-    BBCloud.finishLogin(params).then(function (r) {
+    var optional = back === "account.html" && typeof BBFeatures !== "undefined" && BBFeatures.optional
+      ? BBFeatures.optional().catch(function () {}) : null;
+    Promise.resolve(optional).then(function () { return BBCloud.finishLogin(params); }).then(function (r) {
       if (r.status === "signed_in") return signedIn(r.back, r.email);
       if (r.status === "email_required" || r.status === "link_confirmation_required") {
         var f = applyStep({ api: r.api, back: r.back, provider: r.provider }, r.flow);
         return saveFlow(f).then(function () { showFlow(f); });
       }
-      if (r.status === "linked") return store({ cloudAfter: { kind: "linked", provider: r.provider } }).then(function () { goBack(r.back); });
-      goBack(r.back); // reauthenticated：帳號視窗依 cloudAfter 接著做
+      return accountReturn(r);
     }).catch(function (e) { fail(e, (e && e.back) || back); });
   });
 })();
