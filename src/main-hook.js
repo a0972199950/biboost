@@ -54,6 +54,7 @@
   var NO_INTERVENE = false;
   try { NO_INTERVENE = window.sessionStorage.getItem(NOINT_KEY) === "1"; } catch (e) {}
   var ACTIVE = isActive(cfg) && !NO_INTERVENE; // 依「载入当下」设定决定是否安装 hook（只管一般影片；直播的开关随时动态判断，见 liveActive）
+  var NET_HOOKS = !!cfg.enabled; // 总开关关着：完全不包 fetch／XHR（连速度量测也不做）；同样依「载入当下」设定，切换后重新整理才生效
 
   // MAIN world 没有 chrome.i18n（页面 context 无扩充 API），toast / debug 叠层的文案由
   // bridge.js（ISOLATED world）代查後经 localStorage/postMessage 送过来，读法与 cfg 相同。
@@ -223,7 +224,7 @@
   var lastSegReqAt = 0; // 最近一次「送出分段请求」的时间：请求持续在送却抓不到资料 = 线路死了（全黑备援、legacyCheckStall 用）
 
   function addSample(bytes, ms, direct) {
-    if (!(bytes > 0) || !(ms > 0)) return;
+    if (!NET_HOOKS || !cfg.enabled || !(bytes > 0) || !(ms > 0)) return;
     var now = Date.now();
     if (direct) { lastDirectAt = now; debug.lastSegMs = ms; }
     else if (now - lastDirectAt < 30000) return;
@@ -243,7 +244,7 @@
   }
 
   function speedText() {
-    if (!debug.speedBps) return "-";
+    if (!cfg.enabled || !debug.speedBps) return "-";
     var s = debug.speedBps >= 1048576
       ? (debug.speedBps / 1048576).toFixed(1) + " MB/s"
       : Math.round(debug.speedBps / 1024) + " kB/s";
@@ -1899,8 +1900,9 @@
         }
       } catch (e) { debug.lastError = "playinfo hook: " + e; }
     }
+    if (!NET_HOOKS) return;
 
-    // fetch：速度量测（永远启用）+ 分段 host 差替 / playurl 改写（CDN 启用时）
+    // fetch：速度量测（总开关开着就启用）+ 分段 host 差替 / playurl 改写（CDN 启用时）
     var _fetch = window.fetch;
     if (typeof _fetch === "function") {
       window.fetch = function (input, init) {
@@ -2054,7 +2056,7 @@
     }
   }
 
-  installHooks(); // 速度量测永远启用；CDN 改写只在 ACTIVE 时生效
+  installHooks(); // 速度量测在总开关开着时启用；CDN 改写只在 ACTIVE 时生效
   debug.hookAt = Math.round(performance.now());
   try {
     // hook 裝好前頁面已經打過 playurl → 那份 playurl 沒被改寫（document_start 通常趕得上，趕不上就是競態 bug）
@@ -2694,6 +2696,8 @@
     // 中途关掉「速度不佳时自动优化节点」：中止进行中的救援测速、关掉终态提示
     if (!cfg.autoFallback) { abortRescue("off"); closeTerminal("off"); }
     renderOverlay();
+    // 總開關也控制測速 hook；即使只看直播或影片選了「原始」，仍須重新載入。
+    if (!!cfg.enabled !== NET_HOOKS) { fullReload(); return; }
     if (IS_LIVE_PAGE) {
       // 直播页只看直播设定：开关/线路变了 → 自动回退的覆写作废，播放器内重载让新线路生效（不整页重载）
       if (beforeLiveSig !== liveSig(cfg)) {

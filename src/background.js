@@ -421,6 +421,9 @@ function openHandoffUrl(url) {
 //    舊版：user_site=CN、default_sites 含 CN；新版：user_site=OVERSEAS、default_sites 只有 OVERSEAS。
 //    使用者選的值存在 storage 的 homeVersion（"old" | "new"），B 站之後把 cookie 改掉（登入、改版）時補回去。
 //    沒選過（沒有 homeVersion）就完全不碰這兩個 cookie。
+//    跟著總開關（storage 的 enabled）：關著時不補寫、選了也只記下來；關掉的當下清掉兩個 cookie，交回 B 站自己寫
+//    （2026-12 實測：已登入時首頁會打 passport 的 cookie/info，回應的 Set-Cookie 寫回帳號的 default_sites，頁面再寫 user_site；
+//    訪客只寫 user_site=OVERSEAS）；打開時照使用者的選擇補一次。
 var HV_URL = "https://www.bilibili.com/";
 var HV_DOMAIN = ".bilibili.com";
 var HV_SITES = { old: { user_site: "CN", default_sites: ["CN", "OVERSEAS"] }, "new": { user_site: "OVERSEAS", default_sites: ["OVERSEAS"] } };
@@ -468,26 +471,57 @@ function hvApply(version) {
     hvCookieSet("default_sites", encodeURIComponent(JSON.stringify(want.default_sites)))
   ]).then(function (r) { return r[0] && r[1]; });
 }
-// 使用者選過、而 cookie 對不上就補回去
-function hvEnforce() {
-  return storageGet("homeVersion").then(function (items) {
+function hvMasterOn(items) { return items.enabled !== false; }
+function hvCookieRemove(name) {
+  return new Promise(function (resolve) {
+    try {
+      chrome.cookies.remove({ url: HV_URL, name: name }, function () { void chrome.runtime.lastError; resolve(); });
+    } catch (e) { resolve(); }
+  });
+}
+// 總開關關掉：使用者選過才清（沒選過的 cookie 本來就是 B 站自己的）
+function hvRelease() {
+  return storageGet(["homeVersion", "enabled"]).then(function (items) {
+    var pref = items.homeVersion;
+    if (hvMasterOn(items) || (pref !== "old" && pref !== "new") || !hvSupported()) return;
+    return Promise.all([hvCookieRemove("user_site"), hvCookieRemove("default_sites")]);
+  });
+}
+// 使用者選過、總開關開著、而 cookie 對不上就補回去
+function hvEnforce(reapply) {
+  return storageGet(["homeVersion", "enabled"]).then(function (items) {
     var pref = items.homeVersion;
     if (pref !== "old" && pref !== "new") return;
-    return hvState().then(function (state) { if (state !== pref) return hvApply(pref); });
+    if (!hvMasterOn(items)) return;
+    if (reapply === true) return hvApply(pref);
+    return hvState().then(function (state) { if (state !== pref) return hvEnforce(true); });
   });
 }
 function hvInfo() {
-  return Promise.all([storageGet("homeVersion"), hvState()]).then(function (r) {
+  return Promise.all([storageGet(["homeVersion", "enabled"]), hvState()]).then(function (r) {
     var pref = r[0].homeVersion;
-    return { ok: true, supported: hvSupported(), pref: pref === "old" || pref === "new" ? pref : null, state: r[1] };
+    return { ok: true, supported: hvSupported(), pref: pref === "old" || pref === "new" ? pref : null, state: r[1], off: !hvMasterOn(r[0]) };
   });
 }
 function hvSet(version) {
   if (version !== "old" && version !== "new") return Promise.resolve({ ok: false, err: "bad version" });
   if (!hvSupported()) return Promise.resolve({ ok: false, err: "unsupported" });
-  return hvApply(version).then(function (ok) {
-    if (!ok) return { ok: false, err: "cookie" };
-    return new Promise(function (r) { chrome.storage.local.set({ homeVersion: version }, r); }).then(function () { return { ok: true, pref: version, state: version }; });
+  function remember() { return new Promise(function (r) { chrome.storage.local.set({ homeVersion: version }, r); }); }
+  return storageGet("enabled").then(function (items) {
+    // 總開關關著：只記下選擇，打開時才寫 cookie
+    if (!hvMasterOn(items)) return remember().then(hvState).then(function (state) { return { ok: true, pref: version, state: state, off: true }; });
+    return hvApply(version).then(function (ok) {
+      if (!ok) return { ok: false, err: "cookie" };
+      return remember().then(function () { return { ok: true, pref: version, state: version }; });
+    });
+  });
+}
+if (hvSupported() && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener(function (ch, area) {
+    if (area !== "local" || !ch.enabled) return;
+    var was = ch.enabled.oldValue !== false, now = ch.enabled.newValue !== false;
+    if (was === now) return;
+    if (now) hvEnforce(true); else hvRelease();
   });
 }
 if (hvSupported() && chrome.cookies.onChanged) {
@@ -550,6 +584,6 @@ if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "func
   globalThis.__BCS_TEST__.register("background", {
     openSurveyFromAnnouncement: openSurveyFromAnnouncement, importCustomHosts: importCustomHosts, selectCountry: selectCountry, whenListReady: whenListReady, refreshList: refreshList, syncAutoSpeedHosts: syncAutoSpeedHosts, LIST_RETRY_ALARM: LIST_RETRY_ALARM, appendJournal: appendJournal, appendSample: appendSample, putSnapshot: putSnapshot, pruneOld: pruneOld,
     JOURNAL_MAX: JOURNAL_MAX, SAMPLES_MAX: SAMPLES_MAX, MERGE_WINDOW_MS: MERGE_WINDOW_MS, DIAG_KEEP_MS: DIAG_KEEP_MS,
-    hvDerive: hvDerive, hvState: hvState, hvSet: hvSet, hvInfo: hvInfo, hvEnforce: hvEnforce, HV_ENFORCE_DELAY_MS: HV_ENFORCE_DELAY_MS
+    hvDerive: hvDerive, hvState: hvState, hvSet: hvSet, hvInfo: hvInfo, hvEnforce: hvEnforce, hvRelease: hvRelease, HV_ENFORCE_DELAY_MS: HV_ENFORCE_DELAY_MS
   });
 }

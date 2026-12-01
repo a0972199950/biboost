@@ -209,6 +209,9 @@
   "modeOffHintLive": {
     "message": "不介入直播的伺服器選擇，維持官方原始邏輯。"
   },
+  "masterOffHint": {
+    "message": "已關閉：不介入影片與直播。伺服器設定會保留，重新啟用後照原本的設定繼續使用。"
+  },
   "advancedBtnTitle": {
     "message": "進階設定"
   },
@@ -355,6 +358,9 @@
   },
   "hvNoteFail": {
     "message": "切換失敗，請稍後再試。"
+  },
+  "hvNoteMasterOff": {
+    "message": "關閉「啟用」時仍可儲存首頁版本，重新啟用後才會生效。"
   },
   "stVideoLimitTitle": {
     "message": "影片測速門檻"

@@ -1,5 +1,17 @@
 {
-  "unreleased": [],
+  "unreleased": [
+    {
+      "type": "feature",
+      "text": {
+        "zh_TW": "關閉「啟用」後，影片與直播的伺服器設定會先收起來（設定照樣保留，重新啟用就回來），新舊版頁面也不再調整，交回 B 站自己決定",
+        "zh_CN": "关闭「启用」后，视频与直播的服务器设置会先收起来（设置照样保留，重新启用就回来），新旧版页面也不再调整，交回 B 站自己决定",
+        "zh_HK": "熄咗「啟用」之後，影片同直播嘅伺服器設定會先收埋（設定照樣保留，再啟用就返嚟），新舊版頁面亦唔再調整，交返 B 站自己決定",
+        "en": "Turning off \"Enabled\" now tucks away the video and live server settings (they are kept and come back when you turn it on again) and stops adjusting the old/new homepage, leaving it to bilibili",
+        "ja": "「有効」をオフにすると、動画とライブのサーバー設定は保存したまま非表示になり、再びオンにすると戻ります。トップページの表示は bilibili に任せます",
+        "ko": "'사용'을 끄면 영상과 라이브 서버 설정은 그대로 저장되고 화면에서만 숨겨져요. 다시 켜면 이전 설정이 표시되며, 꺼져 있는 동안 홈 화면 버전은 bilibili가 정해요"
+      }
+    }
+  ],
   "releases": [
     {
       "version": "2.12.0",

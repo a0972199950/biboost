@@ -209,6 +209,9 @@
   "modeOffHintLive": {
     "message": "唔干預直播嘅伺服器選擇，維持官方原本嘅做法。"
   },
+  "masterOffHint": {
+    "message": "已經熄咗：唔干預影片同直播。伺服器設定會保留，再啟用之後照原本嘅設定繼續用。"
+  },
   "advancedBtnTitle": {
     "message": "進階設定"
   },
@@ -355,6 +358,9 @@
   },
   "hvNoteFail": {
     "message": "切換失敗，請稍後再試。"
+  },
+  "hvNoteMasterOff": {
+    "message": "熄咗「啟用」都可以儲存首頁版本，再啟用先會生效。"
   },
   "stVideoLimitTitle": {
     "message": "影片測速門檻"

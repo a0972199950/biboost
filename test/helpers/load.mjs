@@ -169,6 +169,7 @@ export function createEnv(opts = {}) {
   // cookieSets records every set() call; the cookie-change listeners fire on set() like in a real browser.
   const cookieJar = { ...(opts.cookies || {}) };
   const cookieSets = [];
+  const cookieRemoves = []; // every remove() call
   const cookieChangedListeners = [];
   const cookies = opts.cookies === undefined ? undefined : {
     get(d, cb) { cb(d.name in cookieJar ? { name: d.name, value: cookieJar[d.name], domain: ".bilibili.com" } : null); },
@@ -178,6 +179,13 @@ export function createEnv(opts = {}) {
       cookieJar[d.name] = d.value;
       cb({ name: d.name, value: d.value, domain: d.domain });
       for (const fn of cookieChangedListeners.slice()) fn({ cookie: { name: d.name, value: d.value, domain: d.domain }, removed: false, cause: "explicit" });
+    },
+    remove(d, cb) {
+      cookieRemoves.push(d);
+      const had = d.name in cookieJar;
+      delete cookieJar[d.name];
+      if (cb) cb(had ? { name: d.name, url: d.url } : null);
+      if (had) for (const fn of cookieChangedListeners.slice()) fn({ cookie: { name: d.name, domain: ".bilibili.com" }, removed: true, cause: "explicit" });
     },
     onChanged: { addListener: (fn) => cookieChangedListeners.push(fn) }
   };
@@ -260,6 +268,7 @@ export function createEnv(opts = {}) {
     syncStorage: sync && sync.data,
     cookieJar,
     cookieSets,
+    cookieRemoves,
     cookieChangedListeners,
     runtimeMessages,
     tabMessages,

@@ -1729,7 +1729,7 @@ describe("main-hook.js：遇到大陸限定（playurl 回 -10403）", () => {
     assert.equal(seen.filter((m) => m.dir === "region-blocked").length, 0);
     env.close();
   });
-  test("擴充沒啟用（enabled=false）也偵測", async () => {
+  test("總開關關閉：不攔截請求，仍可從頁面內建的播放資料偵測地區限制", async () => {
     const env = createEnv({ url: "https://www.bilibili.com/bangumi/play/ep1" });
     env.window.localStorage.setItem("__CDN_SWITCHER_CFG__", JSON.stringify({ cdnHost: "upos-sz-mirror08ct.bilivideo.com", enabled: false }));
     env.load("main-hook.js");
@@ -1737,6 +1737,9 @@ describe("main-hook.js：遇到大陸限定（playurl 回 -10403）", () => {
     env.window.addEventListener("message", (ev) => { if (ev.data && ev.data.dir === "region-blocked") seen.push(1); });
     env.fetchHandler = () => fakeResponse({ body: { code: -10403 } });
     await env.window.fetch("https://api.bilibili.com/pgc/player/web/v2/playurl?ep_id=1");
+    await env.settle(30);
+    assert.equal(seen.length, 0);
+    env.window.__PLAYURL_HYDRATE_DATA__ = { code: 0, result: { plugins: [{ name: "AreaLimitPanel" }] } };
     await env.settle(30);
     assert.equal(seen.length, 1);
     env.close();

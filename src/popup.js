@@ -92,7 +92,7 @@ document.documentElement.lang = uiLanguage();
   ["tabVideo", "tabVideo"], ["tabLive", "tabLive"], ["advHeaderTitle", "advancedTitle"], ["advBackBtn", "stBackBtn"], ["clBackBtn", "stBackBtn"], ["clHeaderTitle", "changelogTitle"],
   ["modeListLabel", "modeListLabel"], ["modeCustomLabel", "modeCustomLabel"], ["modeOffLabel", "modeOffLabel"], ["speedtestBtn", "speedtestBtnLabel"],
   ["liveModeListLabel", "liveModePrefLabel"], ["liveModeOffLabel", "modeOffLabel"], ["liveSpeedtestBtn", "liveSpeedtestBtnLabel"],
-  ["videoOffHint", "modeOffHintVideo"], ["liveOffHint", "modeOffHintLive"],
+  ["videoOffHint", "modeOffHintVideo"], ["liveOffHint", "modeOffHintLive"], ["masterOffHint", "masterOffHint"],
   ["rateBtn", "rateBtnLabel"], ["donateBtn", "donateBtnLabel"], ["feedbackBtn", "feedbackBtnLabel"],
   ["showDebugLabel", "showDebugLabel"], ["debugSectionLabel", "debugSectionLabel"], ["stBackBtn", "stBackBtn"],
   ["stHeaderTitle", "stHeaderTitle"], ["stRetestBtn", "stRetestBtn"], ["stStopBtn", "stStopBtn"], ["stHintLeave", "stHintLeave"],
@@ -1002,6 +1002,7 @@ Promise.all([
   detectedCountry = findCountry(cfg.detectedCountry) ? cfg.detectedCountry : "";
   if (addFakeCountry.active) { countrySel = detectedCountry = FAKE_COUNTRY.code; cfg.countryAutoDone = true; }
   els.enabled.checked = !!cfg.enabled;
+  syncMasterBody();
   els.autoFallback.checked = !!cfg.autoFallback;
   savedAutoSpeedHosts = (cfg.autoSpeedHosts || []).join("|");
   els.showDebug.checked = !!cfg.showDebug;
@@ -1069,7 +1070,7 @@ function maybeAutoSpeedtest() {
       if (autoStSeen[id]) return;
       autoStSeen[id] = 1;
       if (speedtestTabId === o.tabId) return; // 已經在這個分頁的測速頁：不要清掉結果重測
-      if (els.speedtestBtn.disabled || els.speedtestBtn.parentNode.style.display === "none") return;
+      if (!els.enabled.checked || els.speedtestBtn.disabled || els.speedtestBtn.parentNode.style.display === "none") return;
       journalUi("ui.speedtest", { phase: "auto-open", by: "terminal" });
       els.speedtestBtn.click();
     });
@@ -1109,7 +1110,17 @@ function showListFail() {
   btn.focus();
 }
 
-els.enabled.addEventListener("change", function () { save({ enabled: els.enabled.checked }); });
+// 總開關關著：收起分頁、國家、節點清單、直播線路、測速（設定照樣保留），只留公告、問題回報以下、底部與進階設定
+function syncMasterBody() {
+  var on = els.enabled.checked;
+  document.getElementById("masterBody").style.display = on ? "" : "none";
+  document.getElementById("masterOffHint").style.display = on ? "none" : "";
+}
+els.enabled.addEventListener("change", function () {
+  syncMasterBody();
+  showHomeVersionNote(els.enabled.checked ? null : "hvNoteMasterOff");
+  save({ enabled: els.enabled.checked });
+});
 els.autoFallback.addEventListener("change", function () { save({ autoFallback: els.autoFallback.checked }); }); // 「速度不佳時自動優化節點」
 // Debug（目前分頁）的文字只在開啟 debug 疊層時才顯示，跟該開關放在同一區
 function syncDebugSection() { document.getElementById("debugSection").style.display = els.showDebug.checked ? "" : "none"; }
@@ -1693,6 +1704,7 @@ try {
     if (!r || !r.ok || !r.supported) return;
     document.getElementById("hvItem").style.display = "";
     renderHomeVersion(r.pref || r.state || "new");
+    if (r.off) showHomeVersionNote("hvNoteMasterOff");
     if (els.advancedView.style.display === "block") hvDescCtl.sync(); // 進階設定已經開著，卡片這時才出現
   });
 } catch (e) {}
@@ -1702,6 +1714,7 @@ hvBox.addEventListener("change", function () {
   showHomeVersionNote(null);
   chrome.runtime.sendMessage({ type: "CDN_SWITCHER_HOME_VERSION_SET", version: version }, function (r) {
     void chrome.runtime.lastError;
+    if (r && r.ok && r.off) { showHomeVersionNote("hvNoteMasterOff"); return; } // 總開關關著：只記下選擇，打開時才套用
     if (r && r.ok) { goHomeIfOnBilibili(); return; }
     renderHomeVersion(version === "new" ? "old" : "new"); // 沒改成功：開關回到原本那邊
     showHomeVersionNote("hvNoteFail");
@@ -2603,9 +2616,9 @@ function cmpVer(a, b) {
 }
 // changelog.json 的語系鍵對應見 LOCALIZED_KEYS；舊版紀錄沒有 ja / ko，會退回 en
 function changelogText(entry) {
-  var key = LOCALIZED_KEYS[uiLangCode()];
+  var lang = uiLangCode();
   var txt = entry.text || {};
-  return txt[key] || txt.en || txt.zh_TW || "";
+  return (lang === "zhhk" && txt.zh_HK) || txt[LOCALIZED_KEYS[lang]] || txt.en || txt.zh_TW || "";
 }
 
 function showWhatsNew(version, entries, onClose) {

@@ -2804,7 +2804,10 @@
       <span><b id="enabledLabel"></b></span>
       <label class="switch"><input type="checkbox" id="enabled" /><span class="slider"></span></label>
     </div>
+    <div class="hint" id="masterOffHint" style="display:none"></div>
 
+    <!-- 總開關關著時整塊收起（設定保留），只留公告、問題回報以下、底部與進階設定 -->
+    <div id="masterBody">
     <div class="tabs" role="tablist">
       <button type="button" class="tab active" id="tabVideo" role="tab"></button>
       <button type="button" class="tab" id="tabLive" role="tab"></button>
@@ -2880,6 +2883,7 @@
       <div class="row" style="margin-top:16px">
         <button id="liveSpeedtestBtn" type="button"></button>
       </div>
+    </div>
     </div>
 
     <hr />
