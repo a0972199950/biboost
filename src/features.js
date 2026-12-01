@@ -109,6 +109,11 @@ var BBFeatures = (function () {
         .then(function (j) { return j && j.ok ? verifyJws(j.jws, PUBLIC_KEYS).then(validPayload).then(function (p) { return p && { p: p, jws: j.jws }; }) : null; })
         .then(function (v) {
           if (!v) return null;
+          // 伺服器每次回應都用當下時間簽 iat：比手上這份舊的就是被回放的舊回應（例如本機代理換掉回應），不存、照用手上的
+          return stored(api).then(function (cur) { return cur && v.p.iat < cur.iat ? null : v; });
+        })
+        .then(function (v) {
+          if (!v) return null;
           return new Promise(function (r) {
             var o = {}; o[STORE_KEY] = { api: api, jws: v.jws };
             chrome.storage.local.set(o, r);

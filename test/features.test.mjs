@@ -61,6 +61,23 @@ describe("src/features.js（擴充）", () => {
     env.close();
   });
 
+  test("a replayed older answer (smaller iat) is not stored; the same or a newer one is", async () => {
+    const signAt = (iat, features) => signJws({ iat, features }, key.priv, "t1");
+    const newer = await signAt(200, { gate: { enabled: true } });
+    const { env, fx } = boot({ answer: { ok: true, jws: await signAt(150, { gate: { enabled: false } }) }, storage: { featureFlags: { api: "https://api.biboost.app", jws: newer } } });
+    assert.equal(await fx.refresh(), null);
+    assert.equal(env.storage.featureFlags.jws, newer);
+    assert.equal(fx.enabled(await fx.load(), "gate"), true);
+    const same = await signAt(200, { gate: { enabled: false } });
+    env.fetchHandler = () => ({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, jws: same }) });
+    assert.equal(fx.enabled(await fx.refresh(), "gate"), false, "same second (the server's 60-second cache) is accepted");
+    const later = await signAt(260, { gate: { enabled: true } });
+    env.fetchHandler = () => ({ ok: true, status: 200, json: () => Promise.resolve({ ok: true, jws: later }) });
+    assert.equal(fx.enabled(await fx.refresh(), "gate"), true);
+    assert.equal(env.storage.featureFlags.jws, later);
+    env.close();
+  });
+
   test("watch: cached first, then the fresh answer only when it differs", async () => {
     const { env, fx } = boot({ answer: { ok: true, jws: await sign({ donate: { enabled: false } }) } });
     const seen = [];
