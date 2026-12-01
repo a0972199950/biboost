@@ -1411,6 +1411,7 @@
   // ---------------- 分段请求失败（HTTP 错误／网路错误，目前节点的）：记下来给入口二用 ----------------
   // 使用者跳转造成的取消不算（呼叫端已过滤 AbortError），过期网址的 403 不算（shouldFallbackOnStatus）
   function onSegFailure(reason) {
+    if (!cfg.enabled) return;
     var now = Date.now();
     lastSegFailAt = now;
     checkVideoKey();
@@ -1895,7 +1896,7 @@
           Object.defineProperty(window, "__playinfo__", {
             configurable: true,
             get: function () { return store; },
-            set: function (v) { try { rewriteRoot(v, "playinfo"); } catch (e) {} store = v; }
+            set: function (v) { if (cfg.enabled) try { rewriteRoot(v, "playinfo"); } catch (e) {} store = v; }
           });
         }
       } catch (e) { debug.lastError = "playinfo hook: " + e; }
@@ -1906,6 +1907,7 @@
     var _fetch = window.fetch;
     if (typeof _fetch === "function") {
       window.fetch = function (input, init) {
+        if (!cfg.enabled) return _fetch.apply(this, arguments);
         var url = "";
         try { url = typeof input === "string" ? input : (input && input.url) || ""; } catch (e) {}
         if (IS_LIVE_PAGE) {
@@ -1927,6 +1929,7 @@
           if (PLAYURL_RE.test(url)) {
             return _fetch.call(this, input, init).then(function (resp) {
               return resp.clone().text().then(function (txt) {
+                if (!cfg.enabled) return resp;
                 var out = tryRewriteText(txt, "playurl");
                 if (out == null) return resp;
                 return new Response(out, { status: resp.status, statusText: resp.statusText, headers: new Headers(resp.headers) });
@@ -1978,7 +1981,7 @@
       var respDesc = Object.getOwnPropertyDescriptor(proto, "response");
       proto.open = function (method, url) {
         try {
-          if (IS_LIVE_PAGE && typeof url === "string") {
+          if (cfg.enabled && IS_LIVE_PAGE && typeof url === "string") {
             // XHR 没有就地重试的办法，只做 host 改写（直播流实测都走 fetch，这里是保险）
             var xli = liveInfo(url);
             if (xli) {
@@ -1987,13 +1990,14 @@
               if (xt) { url = replaceHost(xli.u.href, xt); debug.segRewriteCount++; }
             }
           }
-          if (ACTIVE && typeof url === "string" && isSwappableSeg(url)) { url = swapSegHost(url); debug.segRewriteCount++; noteSwap(url); }
+          if (cfg.enabled && ACTIVE && typeof url === "string" && isSwappableSeg(url)) { url = swapSegHost(url); debug.segRewriteCount++; noteSwap(url); }
           this.__cdnSwitcherUrl = url;
           this.__cdnSwitcherIsSeg = typeof url === "string" && isSegUrl(url);
         } catch (e) {}
         return open.call(this, method, url, arguments.length > 2 ? arguments[2] : true, arguments[3], arguments[4]);
       };
       proto.send = function () {
+        if (!cfg.enabled) return send.apply(this, arguments);
         var self = this, url = self.__cdnSwitcherUrl || "";
         if (self.__cdnSwitcherIsSeg) {
           var t0 = Date.now();
@@ -2026,7 +2030,7 @@
         if (ACTIVE && PLAYURL_RE.test(url) && textDesc && respDesc) {
           var cachedText = null, cachedObj = null, computed = false;
           var compute = function () {
-            if (computed) return; computed = true;
+            if (!cfg.enabled || computed) return; computed = true;
             try {
               var rt = self.responseType;
               if (rt === "json") { var obj = respDesc.get.call(self); rewriteRoot(obj, "playurl"); cachedObj = obj; }
@@ -2590,6 +2594,7 @@
     var d = ev.data;
     if (!d || d.__cdnSwitcher !== 1) return;
     if (d.dir === "speedtest-run") {
+      if (!cfg.enabled) return;
       // popup 按了手动测速（目前视窗的作用中分页）：中断这个分页的一切自动优化，直到测速页关掉（speedtest-closed）
       if (!IS_LIVE_PAGE) {
         if (!FALLBACK.manualPause) jlog("fb.pause", { by: "manual-test" });
@@ -2603,7 +2608,7 @@
     if (d.dir === "speedtest-closed") { if (FALLBACK.manualPause) { FALLBACK.manualPause = false; noteLift(); jlog("fb.pause", { phase: "end" }); } return; }
     // popup 在这个分页有救援覆写时点了使用者自己的节点：取消覆写、换回设定的节点
     if (d.dir === "auto-clear") { clearAutoHost("popup"); return; }
-    if (d.dir === "livetest-run") { runLiveSpeedTest(d.payload && d.payload.limits); return; }
+    if (d.dir === "livetest-run") { if (cfg.enabled) runLiveSpeedTest(d.payload && d.payload.limits); return; }
     if (d.dir === "debug-poll") { probeLiveAvail(); return; }
     if (d.dir === "debug-flush") { updateSpeed(); postDebug(); postSample(); return; } // 回報頁開啟：立刻給一份最新快照與採樣
     if (d.dir === "messages" && d.payload) { for (var mk in DEFAULT_MSGS) if (d.payload[mk]) MSGS[mk] = d.payload[mk]; return; }
@@ -2697,7 +2702,11 @@
     if (!cfg.autoFallback) { abortRescue("off"); closeTerminal("off"); }
     renderOverlay();
     // 總開關也控制測速 hook；即使只看直播或影片選了「原始」，仍須重新載入。
-    if (!!cfg.enabled !== NET_HOOKS) { fullReload(); return; }
+    if (!!cfg.enabled !== NET_HOOKS) {
+      if (!cfg.enabled) { stopSpeedTest(); abortRescue("off"); closeTerminal("off"); }
+      fullReload();
+      return;
+    }
     if (IS_LIVE_PAGE) {
       // 直播页只看直播设定：开关/线路变了 → 自动回退的覆写作废，播放器内重载让新线路生效（不整页重载）
       if (beforeLiveSig !== liveSig(cfg)) {

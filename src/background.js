@@ -22,6 +22,29 @@
  */
 // Chrome／Safari 的 background 是 service worker，要自己載入；Firefox 在 manifest 的 background.scripts 裡已經先載入
 if (typeof BBCdnList === "undefined" && typeof importScripts === "function") importScripts("common.js", "cdn-list.js", "features.js", "cloud.js", "survey-core.js", "survey.js");
+var backgroundAccess;
+if (typeof importScripts === "function") {
+  try { importScripts("private/membership.js"); } catch (e) {}
+  if (globalThis.BBMembership) globalThis.BBMembership.attachBackground(hvEnforce);
+  backgroundAccess = Promise.resolve(globalThis.BBMembership);
+} else if (typeof document !== "undefined" && !globalThis.__BCS_TEST__) {
+  // Firefox 使用背景頁，沒有 importScripts。
+  backgroundAccess = BBFeatures.loadOptionalScript(chrome.runtime.getURL("private/membership.js"))
+    .then(function () {
+      var access = globalThis.BBMembership;
+      if (access) access.attachBackground(hvEnforce);
+      return access;
+    });
+} else {
+  backgroundAccess = Promise.resolve(globalThis.BBMembership);
+}
+
+function interventionAllowed() {
+  return backgroundAccess.then(function (access) {
+    if (!access) return true;
+    return BBFeatures.load().then(access.masterAccess).then(function (result) { return result.ok; });
+  });
+}
 
 // 7) 雲端備份（cloud.js）：自動同步在這裡跑（監看設定變動、上傳到雲端）
 BBCloud.attachBackground();
@@ -471,7 +494,7 @@ function hvApply(version) {
     hvCookieSet("default_sites", encodeURIComponent(JSON.stringify(want.default_sites)))
   ]).then(function (r) { return r[0] && r[1]; });
 }
-function hvMasterOn(items) { return items.enabled !== false; }
+function hvMasterOn(items) { return items.enabled === false ? Promise.resolve(false) : interventionAllowed(); }
 function hvCookieRemove(name) {
   return new Promise(function (resolve) {
     try {
@@ -483,8 +506,10 @@ function hvCookieRemove(name) {
 function hvRelease() {
   return storageGet(["homeVersion", "enabled"]).then(function (items) {
     var pref = items.homeVersion;
-    if (hvMasterOn(items) || (pref !== "old" && pref !== "new") || !hvSupported()) return;
-    return Promise.all([hvCookieRemove("user_site"), hvCookieRemove("default_sites")]);
+    if ((pref !== "old" && pref !== "new") || !hvSupported()) return;
+    return hvMasterOn(items).then(function (on) {
+      if (!on) return Promise.all([hvCookieRemove("user_site"), hvCookieRemove("default_sites")]);
+    });
   });
 }
 // 使用者選過、總開關開著、而 cookie 對不上就補回去
@@ -492,24 +517,26 @@ function hvEnforce(reapply) {
   return storageGet(["homeVersion", "enabled"]).then(function (items) {
     var pref = items.homeVersion;
     if (pref !== "old" && pref !== "new") return;
-    if (!hvMasterOn(items)) return;
-    if (reapply === true) return hvApply(pref);
-    return hvState().then(function (state) { if (state !== pref) return hvEnforce(true); });
+    return hvMasterOn(items).then(function (on) {
+      if (!on) return;
+      if (reapply === true) return hvApply(pref);
+      return hvState().then(function (state) { if (state !== pref) return hvEnforce(true); });
+    });
   });
 }
 function hvInfo() {
-  return Promise.all([storageGet(["homeVersion", "enabled"]), hvState()]).then(function (r) {
+  return Promise.all([storageGet(["homeVersion", "enabled"]), hvState()]).then(async function (r) {
     var pref = r[0].homeVersion;
-    return { ok: true, supported: hvSupported(), pref: pref === "old" || pref === "new" ? pref : null, state: r[1], off: !hvMasterOn(r[0]) };
+    return { ok: true, supported: hvSupported(), pref: pref === "old" || pref === "new" ? pref : null, state: r[1], off: !await hvMasterOn(r[0]) };
   });
 }
 function hvSet(version) {
   if (version !== "old" && version !== "new") return Promise.resolve({ ok: false, err: "bad version" });
   if (!hvSupported()) return Promise.resolve({ ok: false, err: "unsupported" });
   function remember() { return new Promise(function (r) { chrome.storage.local.set({ homeVersion: version }, r); }); }
-  return storageGet("enabled").then(function (items) {
+  return storageGet("enabled").then(hvMasterOn).then(function (on) {
     // 總開關關著：只記下選擇，打開時才寫 cookie
-    if (!hvMasterOn(items)) return remember().then(hvState).then(function (state) { return { ok: true, pref: version, state: state, off: true }; });
+    if (!on) return remember().then(hvState).then(function (state) { return { ok: true, pref: version, state: state, off: true }; });
     return hvApply(version).then(function (ok) {
       if (!ok) return { ok: false, err: "cookie" };
       return remember().then(function () { return { ok: true, pref: version, state: version }; });
@@ -518,10 +545,11 @@ function hvSet(version) {
 }
 if (hvSupported() && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener(function (ch, area) {
-    if (area !== "local" || !ch.enabled) return;
-    var was = ch.enabled.oldValue !== false, now = ch.enabled.newValue !== false;
-    if (was === now) return;
-    if (now) hvEnforce(true); else hvRelease();
+    if (area !== "local") return;
+    if (ch.enabled && (ch.enabled.oldValue !== false) !== (ch.enabled.newValue !== false)) {
+      if (ch.enabled.newValue === false) hvRelease();
+      else hvEnforce(true);
+    }
   });
 }
 if (hvSupported() && chrome.cookies.onChanged) {
@@ -537,6 +565,10 @@ if (hvSupported() && chrome.cookies.onChanged) {
 
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || !msg.type) return;
+  if (msg.type === "CDN_SWITCHER_INTERVENTION_ALLOWED") {
+    interventionAllowed().then(sendResponse, function () { sendResponse(false); });
+    return true;
+  }
   var tabId = sender && sender.tab ? sender.tab.id : (msg.tab != null ? msg.tab : null);
   // popup 進階設定的「切換新舊版頁面」：GET 順便把被 B 站改掉的 cookie 補回去
   if (msg.type === "CDN_SWITCHER_HOME_VERSION_GET") { hvEnforce().then(hvInfo).then(sendResponse, function () { sendResponse({ ok: false }); }); return true; }

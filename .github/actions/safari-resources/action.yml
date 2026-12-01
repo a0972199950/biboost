@@ -1,0 +1,50 @@
+name: Restore Safari extension resources
+description: Restore the optional runtime files used by Xcode
+inputs:
+  repository:
+    description: Repository configured in SAFARI_RESOURCES_REPOSITORY
+    required: true
+  ref:
+    description: Revision configured in SAFARI_RESOURCES_REF
+    required: true
+  token:
+    description: Contents-read token from SAFARI_RESOURCES_TOKEN
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Check configuration
+      shell: bash
+      env:
+        RESOURCES_REPOSITORY: ${{ inputs.repository }}
+        RESOURCES_TOKEN: ${{ inputs.token }}
+      run: |
+        if [ -z "$RESOURCES_REPOSITORY" ] || [ -z "$RESOURCES_TOKEN" ]; then
+          echo "::error::Set the SAFARI_RESOURCES_REPOSITORY variable and SAFARI_RESOURCES_TOKEN secret (Contents: read)."
+          exit 1
+        fi
+
+    - uses: actions/checkout@v4
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ inputs.ref }}
+        token: ${{ inputs.token }}
+        path: .safari-resources
+        persist-credentials: false
+        sparse-checkout: |
+          /src/private/
+          /src/checkout.html
+        sparse-checkout-cone-mode: false
+
+    - name: Restore runtime files
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir -p src/private
+        for file in private/membership.js private/lock.js private/lock.css private/guard.js private/account-extras.js private/checkout.js checkout.html; do
+          if [ ! -f ".safari-resources/src/$file" ]; then
+            echo "::error::The configured resources revision is missing src/$file."
+            exit 1
+          fi
+          cp ".safari-resources/src/$file" "src/$file"
+        done

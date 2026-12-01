@@ -62,13 +62,13 @@ var BBCloud = (function () {
       return acc && acc.token && acc.api === a[0] ? acc : null;
     });
   }
-  function request(method, path, body, token, extraHeaders) {
+  function request(method, path, body, token, extraHeaders, signal) {
     return apiBase().then(function (api) {
       var headers = {};
       if (token) headers.Authorization = "Bearer " + token;
       if (body !== undefined) headers["Content-Type"] = "application/json";
       for (var h in extraHeaders || {}) headers[h] = extraHeaders[h];
-      return fetch(api + path, { method: method, headers: headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "omit", cache: "no-store" })
+      return fetch(api + path, { method: method, headers: headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "omit", cache: "no-store", signal: signal })
         .catch(function () { throw CloudError("network"); })
         .then(function (r) {
           return r.json().catch(function () { return {}; }).then(function (j) {
@@ -482,6 +482,7 @@ var BBCloud = (function () {
   }
 
   var api = {
+    requestWithToken: request,
     apiBase: apiBase, account: account, status: status, loginUrl: loginUrl, startLogin: startLogin, finishLogin: finishLogin, logout: logout,
     openLogin: openLogin, providers: providers, flowEmail: flowEmail, flowVerify: flowVerify, flowConfirm: flowConfirm, onSignedOut: onSignedOut,
     clientInfo: clientInfo, LOGIN_PAGE: LOGIN_PAGE, PROVIDERS: PROVIDERS,

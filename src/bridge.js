@@ -102,8 +102,10 @@
     try { window.postMessage({ __cdnSwitcher: 1, dir: "config", payload: cfg }, "*"); } catch (e) {}
   }
 
+  var configSeq = 0;
   function loadAndPush() {
     try {
+      var seq = ++configSeq;
       var keys = {}; for (var k0 in DEFAULTS) keys[k0] = DEFAULTS[k0];
       keys.cdnListMeta = null;
       chrome.storage.local.get(keys, function (items) {
@@ -114,7 +116,16 @@
         // 沒有節點清單（第一次安裝還沒拿到、或更新後還沒拿到）＝擴充不啟用
         if (!meta || !meta.defaultHost || !cfg.cdnHost) cfg.enabled = false;
         if (!cfg.cdnHost) delete cfg.cdnHost; // main-hook 不收空的節點（會整份設定都不收），不送就沿用它的佔位值，反正 enabled 是 false
-        pushConfig(cfg);
+        function push(allowed) {
+          if (seq !== configSeq) return;
+          if (allowed === false) cfg.enabled = false;
+          pushConfig(cfg);
+        }
+        if (!cfg.enabled) push(false);
+        else chrome.runtime.sendMessage({ type: "CDN_SWITCHER_INTERVENTION_ALLOWED" }, function (allowed) {
+          void chrome.runtime.lastError;
+          push(allowed);
+        });
       });
     } catch (e) {}
   }

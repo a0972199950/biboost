@@ -1055,8 +1055,8 @@ Promise.all([
   countrySel = validCountry(cfg.cdnCountry) ? cfg.cdnCountry : COUNTRY_FALLBACK;
   detectedCountry = findCountry(cfg.detectedCountry) ? cfg.detectedCountry : "";
   if (addFakeCountry.active) { countrySel = detectedCountry = FAKE_COUNTRY.code; cfg.countryAutoDone = true; }
-  els.enabled.checked = !!cfg.enabled;
-  syncMasterBody();
+  masterEnabled = !!cfg.enabled;
+  renderMaster();
   els.autoFallback.checked = !!cfg.autoFallback;
   savedAutoSpeedHosts = (cfg.autoSpeedHosts || []).join("|");
   els.showDebug.checked = !!cfg.showDebug;
@@ -1165,15 +1165,54 @@ function showListFail() {
 }
 
 // 總開關關著：收起分頁、國家、節點清單、直播線路、測速（設定照樣保留），只留公告、問題回報以下、底部與進階設定
+var masterEnabled = !!DEFAULTS.enabled, masterResult, masterCheck = 0, accessHooks;
+function renderMaster() {
+  var canEnable = !masterResult || masterResult.ok;
+  els.enabled.checked = masterEnabled && canEnable;
+  BBFeatures.mark(document.getElementById("masterRow"), masterResult);
+  syncMasterBody();
+}
+function refreshMaster() {
+  var check = ++masterCheck;
+  Promise.all([BBFeatures.load(), BBFeatures.optional()]).then(function (result) {
+    return result[1] && result[1].masterAccess ? result[1].masterAccess(result[0]) : null;
+  }).then(function (result) {
+    if (check !== masterCheck) return;
+    masterResult = result;
+    renderMaster();
+  });
+}
+refreshMaster();
+chrome.storage.onChanged.addListener(function (changes, area) {
+  if (area !== "local") return;
+  if (changes.enabled) {
+    masterEnabled = changes.enabled.newValue !== false;
+    renderMaster();
+  }
+  if (accessHooks && accessHooks.isAccessChange(changes)) {
+    refreshMaster();
+    BBFeatures.load().then(function (flags) {
+      if (accountLogin) return accessHooks.check(flags, "cloud_sync").then(function (result) {
+        if (accountLogin) setCloudVisible(result);
+      });
+    });
+  }
+});
 function syncMasterBody() {
   var on = els.enabled.checked;
   document.getElementById("masterBody").style.display = on ? "" : "none";
-  document.getElementById("masterOffHint").style.display = on ? "none" : "";
+  document.getElementById("masterOffHint").style.display = on || masterResult && !masterResult.ok ? "none" : "";
 }
 els.enabled.addEventListener("change", function () {
+  if (masterResult && !masterResult.ok) { renderMaster(); return; }
+  masterEnabled = els.enabled.checked;
   syncMasterBody();
   showHomeVersionNote(els.enabled.checked ? null : "hvNoteMasterOff");
   save({ enabled: els.enabled.checked });
+});
+BBFeatures.optional().then(function (hooks) {
+  accessHooks = hooks;
+  if (hooks && hooks.refresh) hooks.refresh();
 });
 els.autoFallback.addEventListener("change", function () { save({ autoFallback: els.autoFallback.checked }); }); // 「速度不佳時自動優化節點」
 // Debug（目前分頁）的文字只在開啟 debug 疊層時才顯示，跟該開關放在同一區

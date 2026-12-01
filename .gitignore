@@ -59,8 +59,9 @@ promotions/
 /.git-private/
 /.private-restore-backup/
 
-# 私人模組：只進私人 repo，也不打包
+# 選用模組的原始碼
 /src/private/
+/src/checkout.html
 
 # 本機工具，只進私人 repo
 /scripts/sensitive-check.mjs
