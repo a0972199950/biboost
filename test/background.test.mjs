@@ -11,6 +11,27 @@ function boot(storage, extra) {
   return env;
 }
 
+test("the extension popup opens an account window, with a tab fallback", () => {
+  const env = createEnv({ url: "chrome-extension://bcs-test/background.js" });
+  let onMessage;
+  env.chrome.runtime.onMessage.addListener = (fn) => { onMessage = fn; };
+  env.load("cdn-list.js").load("features.js").load("cloud.js").load("background.js");
+  const message = { type: "CDN_SWITCHER_OPEN_ACCOUNT" };
+  const popup = { url: env.chrome.runtime.getURL("popup.html") };
+  const url = env.chrome.runtime.getURL("account.html");
+  onMessage(message, { url: "https://www.bilibili.com/" }, () => assert.fail("unexpected reply"));
+  assert.equal(env.createdTabs.length, 0);
+  onMessage(message, popup, (reply) => assert.equal(reply.ok, true));
+  assert.equal(env.createdTabs[0].url, url);
+  env.chrome.windows = { create: (opts, cb) => {
+    assert.deepEqual(plain(opts), { url, type: "popup", width: 380, height: 640, focused: true });
+    cb();
+  } };
+  onMessage(message, popup, (reply) => assert.equal(reply.ok, true));
+  assert.equal(env.createdTabs.length, 1);
+  env.close();
+});
+
 describe("onInstalled", () => {
   test("update: \"all countries\" users with the old empty test list get the OTHER list even when the node list did not change", async () => {
     const env = boot({ cdnMode: "list", cdnCountry: "ALL", autoSpeedHosts: [] });

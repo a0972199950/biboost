@@ -1085,6 +1085,93 @@
   "loginFirst": {
     "message": "請先登入"
   },
+  "accountTitle": {
+    "message": "BiBoost 帳號"
+  },
+  "accountMethods": {
+    "message": "登入方式"
+  },
+  "accountKeepOne": {
+    "message": "至少要保留一種登入方式。"
+  },
+  "accountSessionLimit": {
+    "message": "{browser} 最多同時登入 {n} 處，超過時最早登入的會被登出。"
+  },
+  "accountAdd": {
+    "message": "加入"
+  },
+  "accountLinked": {
+    "message": "已加入 {provider} 登入。"
+  },
+  "accountUnlink": {
+    "message": "解除"
+  },
+  "accountUnlinkConfirm": {
+    "message": "解除 {provider} 登入？按「解除」後會先用 {provider} 登入確認是你本人，回來就自動解除。"
+  },
+  "accountUnlinked": {
+    "message": "已解除 {provider} 登入。"
+  },
+  "accountMethodMissing": {
+    "message": "這個登入方式已解除。"
+  },
+  "accountNotSignedIn": {
+    "message": "你尚未登入。"
+  },
+  "accountLogoutAll": {
+    "message": "登出所有裝置"
+  },
+  "accountLogoutAllConfirm": {
+    "message": "要登出所有裝置（包含這一台）嗎？"
+  },
+  "accountDelete": {
+    "message": "刪除帳號"
+  },
+  "accountDeleteWarning": {
+    "message": "這會永久刪除你的 BiBoost 帳號。這台裝置上的擴充設定會保留。"
+  },
+  "accountDeletePermanent": {
+    "message": "永久刪除"
+  },
+  "accountIrreversible": {
+    "message": "我知道刪除帳號後無法復原。"
+  },
+  "accountAppleAck": {
+    "message": "我知道可能需要另外到 Apple 處理。"
+  },
+  "accountReauthPrompt": {
+    "message": "請先用任一個已加入的登入方式確認身分。"
+  },
+  "accountVerifyWith": {
+    "message": "用 {provider} 確認"
+  },
+  "accountReauthAgain": {
+    "message": "請重新確認身分。"
+  },
+  "accountConfirmRequired": {
+    "message": "請重新查看刪除資訊並勾選所有必填確認項目。"
+  },
+  "accountDeletionRunning": {
+    "message": "正在刪除帳號，請稍後再查看。"
+  },
+  "accountDeletionFailed": {
+    "message": "暫時無法刪除帳號，請稍後再試。"
+  },
+  "accountCancelDeletion": {
+    "message": "取消這次刪除"
+  },
+  "accountCannotCancel": {
+    "message": "這次刪除已無法取消。"
+  },
+  "accountCancellationDone": {
+    "message": "已取消這次刪除。"
+  },
+  "accountDeleted": {
+    "message": "帳號已刪除。"
+  },
+  "accountRetry": {
+    "message": "重試"
+  },
   "loginOpen": {
     "message": "登入／註冊"
   },

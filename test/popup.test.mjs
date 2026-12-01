@@ -780,7 +780,7 @@ describe("account footer and signed-out notice", () => {
   const ACC = { cloudAccount: { api: "https://api.biboost.app", token: "t", email: "johnny.h@example.com" } };
   let key;
   before(async () => { key = await testKey(); });
-  async function bootFlags(features, extra) {
+  async function bootFlags(features, extra, optional) {
     const jws = features && await signJws({ iat: 1, features }, key.priv, "t1");
     const env = createEnv({ htmlFile: "popup.html", storage: { zoneCheckedAt: Date.now(), countryAutoDone: true, ...(extra || {}) } });
     env.fetchHandler = (url) => {
@@ -789,6 +789,7 @@ describe("account footer and signed-out notice", () => {
     };
     ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "cloud.js", "cloud-ui.js"].forEach((f) => env.load(f));
     env.window.BBFeatures.PUBLIC_KEYS.t1 = key.pub;
+    if (optional) env.window.BBFeatures.optional = () => optional(env.window);
     env.load("popup.js");
     await env.settle(40);
     return env;
@@ -820,10 +821,26 @@ describe("account footer and signed-out notice", () => {
     assert.equal($(env, "acctEmail").textContent, "👤 johnn…");
     assert.equal($(env, "acctUser").title, "johnny.h@example.com");
     assert.equal($(env, "acctLoginBtn").style.display, "none");
+    $(env, "acctUser").click();
+    assert.ok(env.runtimeMessages.some((msg) => msg.type === "CDN_SWITCHER_OPEN_ACCOUNT"));
     env.chrome.storage.local.remove("cloudAccount");
     await env.settle(20);
     assert.equal($(env, "acctLoginBtn").style.display, "");
     assert.equal($(env, "acctUser").style.display, "none");
+    env.close();
+  });
+  test("the first signed-in render waits for the optional footer decoration", async () => {
+    let finish;
+    const env = await bootFlags(LOGIN, ACC, (win) => new Promise((resolve) => {
+      finish = () => {
+        win.BBAccountHooks = { decorateFooter: (node) => { node.textContent = "Optional status"; } };
+        resolve();
+      };
+    }));
+    assert.equal($(env, "acctState").textContent, "");
+    finish();
+    await env.settle(20);
+    assert.equal($(env, "acctState").textContent, "Optional status");
     env.close();
   });
   for (const [reason, text, relogin] of [

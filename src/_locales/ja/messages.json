@@ -1085,6 +1085,93 @@
   "loginFirst": {
     "message": "先にログインしてください"
   },
+  "accountTitle": {
+    "message": "BiBoost アカウント"
+  },
+  "accountMethods": {
+    "message": "ログイン方法"
+  },
+  "accountKeepOne": {
+    "message": "少なくとも1つのログイン方法を残してください。"
+  },
+  "accountSessionLimit": {
+    "message": "{browser} で同時にログインできるのは最大{n}か所です。上限を超えると、最も古いログインが解除されます。"
+  },
+  "accountAdd": {
+    "message": "連携する"
+  },
+  "accountLinked": {
+    "message": "{provider} との連携が完了しました。"
+  },
+  "accountUnlink": {
+    "message": "連携を解除"
+  },
+  "accountUnlinkConfirm": {
+    "message": "{provider} との連携を解除しますか？まず {provider} にログインして本人確認を行います。戻ると自動的に連携が解除されます。"
+  },
+  "accountUnlinked": {
+    "message": "{provider} との連携を解除しました。"
+  },
+  "accountMethodMissing": {
+    "message": "このログイン方法はすでに連携が解除されています。"
+  },
+  "accountNotSignedIn": {
+    "message": "ログインしていません。"
+  },
+  "accountLogoutAll": {
+    "message": "すべての端末からログアウト"
+  },
+  "accountLogoutAllConfirm": {
+    "message": "この端末を含むすべての端末からログアウトしますか？"
+  },
+  "accountDelete": {
+    "message": "アカウントを削除"
+  },
+  "accountDeleteWarning": {
+    "message": "BiBoost アカウントを完全に削除します。この端末の拡張機能の設定は残ります。"
+  },
+  "accountDeletePermanent": {
+    "message": "完全に削除する"
+  },
+  "accountIrreversible": {
+    "message": "削除したアカウントは元に戻せないことを理解しました。"
+  },
+  "accountAppleAck": {
+    "message": "Apple 側で別途手続きが必要になる場合があることを理解しました。"
+  },
+  "accountReauthPrompt": {
+    "message": "連携済みのログイン方法で本人確認を行ってください。"
+  },
+  "accountVerifyWith": {
+    "message": "{provider} で本人確認"
+  },
+  "accountReauthAgain": {
+    "message": "もう一度、本人確認を行ってください。"
+  },
+  "accountConfirmRequired": {
+    "message": "削除内容を確認し、必須項目すべてにチェックを入れてください。"
+  },
+  "accountDeletionRunning": {
+    "message": "アカウントを削除しています。しばらくしてからご確認ください。"
+  },
+  "accountDeletionFailed": {
+    "message": "現在アカウントを削除できません。時間をおいてお試しください。"
+  },
+  "accountCancelDeletion": {
+    "message": "削除リクエストを取り消す"
+  },
+  "accountCannotCancel": {
+    "message": "この削除リクエストは取り消せません。"
+  },
+  "accountCancellationDone": {
+    "message": "削除リクエストを取り消しました。"
+  },
+  "accountDeleted": {
+    "message": "アカウントを削除しました。"
+  },
+  "accountRetry": {
+    "message": "再試行"
+  },
   "loginOpen": {
     "message": "ログイン／新規登録"
   },

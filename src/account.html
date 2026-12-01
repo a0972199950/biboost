@@ -1,0 +1,76 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title></title>
+  <script src="theme.js"></script>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f4f5f7; --raised: #fff; --text: #18191c; --muted: #61666d;
+      --border: #e3e5e7; --accent: #c3315e; --danger: #b3261e;
+    }
+    :root[data-theme="dark"] {
+      color-scheme: dark;
+      --bg: #141416; --raised: #232326; --text: #eaeaea; --muted: #a3a3aa;
+      --border: #46464a; --accent: #73cce8; --danger: #ff8981;
+    }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
+    header { padding: 12px 16px; background: var(--raised); border-bottom: 3px solid #fb7299; }
+    header img { width: 28px; height: 28px; vertical-align: middle; margin-inline-end: 8px; }
+    main { max-width: 440px; margin: auto; padding: 16px; }
+    h1, h2, p { margin: 0 0 8px; }
+    h1 { font-size: 20px; }
+    h2 { font-size: 16px; }
+    #accountEmail { font-weight: 600; overflow-wrap: anywhere; }
+    #accountLimit, .hint { color: var(--muted); }
+    #accountNotice:empty, #accountError:empty, #dialogError:empty { display: none; }
+    .error { color: var(--danger); }
+    .card { padding: 12px; margin: 12px 0; background: var(--raised); border: 1px solid var(--border); border-radius: 10px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; }
+    .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    button { padding: 6px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--raised); color: inherit; font: inherit; cursor: pointer; }
+    button:hover:not(:disabled) { border-color: var(--accent); }
+    button:disabled { opacity: .55; cursor: default; }
+    button.danger { color: var(--danger); border-color: var(--danger); }
+    dialog { max-width: 400px; width: calc(100% - 32px); max-height: calc(100% - 32px); box-sizing: border-box; padding: 16px; background: var(--raised); color: var(--text); border: 1px solid var(--border); border-radius: 10px; }
+    dialog::backdrop { background: rgba(0, 0, 0, .5); }
+    dialog.danger { border-color: var(--danger); }
+    label { display: block; margin: 10px 0; }
+    label input { margin-inline-end: 6px; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header><img src="logo128.png" alt="" /><strong id="accountBrand"></strong></header>
+  <main>
+    <h1 id="accountTitle"></h1>
+    <p id="accountNotice" role="status"></p>
+    <p id="accountError" class="error" role="alert"></p>
+    <div id="accountEmpty" class="actions"></div>
+    <div id="accountDetails" hidden>
+      <p id="accountEmail"></p>
+      <p id="accountLimit" hidden></p>
+      <div id="accountExtras"></div>
+      <section class="card" aria-labelledby="identityTitle">
+        <h2 id="identityTitle"></h2>
+        <div id="identityList"></div>
+        <p id="identityHint" class="hint" hidden></p>
+      </section>
+      <div id="accountActions" class="actions"></div>
+    </div>
+  </main>
+  <dialog id="accountDialog" class="danger" aria-labelledby="dialogTitle">
+    <h2 id="dialogTitle"></h2>
+    <div id="dialogBody"></div>
+    <p id="dialogError" class="error" role="alert"></p>
+    <div id="dialogActions" class="actions"></div>
+  </dialog>
+  <script src="i18n.js"></script>
+  <script src="common.js"></script>
+  <script src="features.js"></script>
+  <script src="cloud.js"></script>
+  <script src="account.js"></script>
+</body>
+</html>

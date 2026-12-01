@@ -1085,6 +1085,93 @@
   "loginFirst": {
     "message": "请先登录"
   },
+  "accountTitle": {
+    "message": "BiBoost 账号"
+  },
+  "accountMethods": {
+    "message": "登录方式"
+  },
+  "accountKeepOne": {
+    "message": "至少要保留一种登录方式。"
+  },
+  "accountSessionLimit": {
+    "message": "{browser} 最多同时登录 {n} 处，超出时会退出最早的一次登录。"
+  },
+  "accountAdd": {
+    "message": "添加"
+  },
+  "accountLinked": {
+    "message": "已添加 {provider} 登录。"
+  },
+  "accountUnlink": {
+    "message": "解绑"
+  },
+  "accountUnlinkConfirm": {
+    "message": "解绑 {provider} 登录？点击「解绑」后会先使用 {provider} 登录确认是你本人，返回后会自动解绑。"
+  },
+  "accountUnlinked": {
+    "message": "已解绑 {provider} 登录。"
+  },
+  "accountMethodMissing": {
+    "message": "此登录方式已解绑。"
+  },
+  "accountNotSignedIn": {
+    "message": "你尚未登录。"
+  },
+  "accountLogoutAll": {
+    "message": "退出所有设备"
+  },
+  "accountLogoutAllConfirm": {
+    "message": "要退出所有设备（包括这台设备）上的登录吗？"
+  },
+  "accountDelete": {
+    "message": "删除账号"
+  },
+  "accountDeleteWarning": {
+    "message": "这会永久删除你的 BiBoost 账号。这台设备上的扩展设置会保留。"
+  },
+  "accountDeletePermanent": {
+    "message": "永久删除"
+  },
+  "accountIrreversible": {
+    "message": "我知道删除账号后无法恢复。"
+  },
+  "accountAppleAck": {
+    "message": "我知道可能需要另行前往 Apple 处理。"
+  },
+  "accountReauthPrompt": {
+    "message": "请先用任一种已绑定的登录方式确认身份。"
+  },
+  "accountVerifyWith": {
+    "message": "使用 {provider} 确认"
+  },
+  "accountReauthAgain": {
+    "message": "请重新确认身份。"
+  },
+  "accountConfirmRequired": {
+    "message": "请重新查看删除信息并勾选所有必填确认项。"
+  },
+  "accountDeletionRunning": {
+    "message": "正在删除账号，请稍后再查看。"
+  },
+  "accountDeletionFailed": {
+    "message": "暂时无法删除账号，请稍后再试。"
+  },
+  "accountCancelDeletion": {
+    "message": "取消本次删除"
+  },
+  "accountCannotCancel": {
+    "message": "本次删除已无法取消。"
+  },
+  "accountCancellationDone": {
+    "message": "已取消本次删除。"
+  },
+  "accountDeleted": {
+    "message": "账号已删除。"
+  },
+  "accountRetry": {
+    "message": "重试"
+  },
   "loginOpen": {
     "message": "登录／注册"
   },

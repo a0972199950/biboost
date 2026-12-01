@@ -227,6 +227,17 @@ describe("login (PKCE)", () => {
 // 401：只有伺服器確定撤銷的四種代碼清掉登入（記 cloudSignedOut），其他當成這次連不上
 describe("401 handling", () => {
   const SETTINGS = { cloudSync: { auto: true, rev: { extension: 2 }, snap: { a: "1" }, dirty: [], lastUp: 7 } };
+  test("an expected token pins the request to the account the user acted on", async () => {
+    const { env, C, srv } = boot({ storage: ACCOUNT });
+    await C.authed("GET", "/me/settings", undefined, TOKEN);
+    env.chrome.storage.local.set({ cloudAccount: { ...ACCOUNT.cloudAccount, token: "new-token" } });
+    await assert.rejects(C.authed("POST", "/auth/logout", {}, TOKEN), { code: "not_logged_in" });
+    assert.equal(srv.calls.length, 1);
+    srv.authReply = () => [200, {}];
+    await C.authed("GET", "/me/settings");
+    assert.equal(srv.calls.at(-1).auth, "Bearer new-token");
+    env.close();
+  });
   for (const [code, reason] of [["account_deleted", "deleted"], ["session_displaced", "displaced"], ["session_expired", "expired"], ["session_revoked", "revoked"]]) {
     test(`${code}: signs out here, remembers why (${reason}), tells the listeners`, async () => {
       const { env, C, srv } = boot({ storage: { ...ACCOUNT, ...SETTINGS, cloudAuthFlow: { flow: "x" }, cloudAfter: { kind: "delete" }, customHosts: ["a.bilivideo.com"] } });
@@ -483,6 +494,26 @@ describe("auto sync", () => {
     await C.setAuto(false);
     assert.equal(env.storage.cloudSync.auto, false);
     assert.deepEqual(env.storage.cloudSync.dirty, []);
+    env.close();
+  });
+  test("an upload finishing after sign-out cannot restore the cleared sync state", async () => {
+    const { env, C } = boot({ storage: { ...ACCOUNT, stVideoMb: 6, cloudSync: { auto: true, rev: {}, snap: {}, dirty: ["stVideoMb"] } } });
+    const handle = env.fetchHandler;
+    let release, started;
+    const uploading = new Promise((resolve) => { started = resolve; });
+    env.fetchHandler = (url, init) => {
+      if (init.method !== "PUT") return handle(url, init);
+      return new Promise((resolve) => {
+        release = () => resolve(handle(url, init));
+        started();
+      });
+    };
+    const push = C.push();
+    await uploading;
+    await C.logout();
+    release();
+    await push;
+    assert.deepEqual(env.storage.cloudSync, { auto: false, rev: {}, snap: {}, dirty: [], lastUp: 0, lastDown: 0 });
     env.close();
   });
 });

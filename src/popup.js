@@ -620,21 +620,33 @@ var accountLogin = false;
 var BROWSER_NAMES = { chrome: "Chrome", edge: "Edge", firefox: "Firefox", safari: "Safari" };
 document.getElementById("acctLoginBtn").textContent = t("loginOpen");
 document.getElementById("acctLoginBtn").addEventListener("click", function () { BBCloud.openLogin(); });
+document.getElementById("acctUser").addEventListener("click", function () {
+  chrome.runtime.sendMessage({ type: "CDN_SWITCHER_OPEN_ACCOUNT" }, function () { void chrome.runtime.lastError; });
+});
+var accountRender = 0;
 function showAccount() {
+  var render = ++accountRender;
   var row = document.getElementById("versionRow"), box = document.getElementById("acctBox");
   row.classList.toggle("acctOn", accountLogin);
   box.style.display = accountLogin ? "" : "none";
   if (!accountLogin || typeof BBCloud === "undefined") return;
   BBCloud.account().then(function (acc) {
+    if (render !== accountRender) return;
     var user = document.getElementById("acctUser");
     document.getElementById("acctLoginBtn").style.display = acc ? "none" : "";
     user.style.display = acc ? "" : "none";
+    var state = document.getElementById("acctState");
+    state.textContent = "";
     if (!acc) return;
     var email = acc.email || "";
     document.getElementById("acctEmail").textContent = "👤 " + email.split("@")[0].slice(0, 5) + "…";
     user.title = email;
-    var hooks = window.BBAccountHooks;
-    if (hooks && typeof hooks.decorateFooter === "function") try { hooks.decorateFooter(document.getElementById("acctState")); } catch (e) {}
+    user.setAttribute("aria-label", t("accountTitle") + " · " + email);
+    Promise.resolve(BBFeatures.optional ? BBFeatures.optional() : null).catch(function () {}).then(function () {
+      if (render !== accountRender) return;
+      var hooks = window.BBAccountHooks;
+      if (hooks && typeof hooks.decorateFooter === "function") return hooks.decorateFooter(state);
+    }).catch(function () {});
   });
 }
 // 被伺服器登出（cloud.js 記的 cloudSignedOut）：最上面提示一次就刪
