@@ -388,7 +388,8 @@ function openAccountWindow() {
       function done() { clearTimeout(timer); resolve(); }
       chrome.tabs.query({}, function (tabs) {
         void chrome.runtime.lastError;
-        var ids = (tabs || []).filter(function (t) { return typeof t.url === "string" && t.url.indexOf(url) === 0; })
+        // 剛建立還在載入的分頁網址在 pendingUrl
+        var ids = (tabs || []).filter(function (t) { var u = t.url || t.pendingUrl; return typeof u === "string" && u.indexOf(url) === 0; })
           .map(function (t) { return t.id; });
         function open() { openExtWindow(url, 380, 640, done); }
         if (!ids.length) return open();

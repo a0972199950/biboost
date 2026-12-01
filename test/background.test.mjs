@@ -52,7 +52,8 @@ test("two account-window requests at once leave one window: the second waits and
   let next = 100;
   env.chrome.tabs.query = (q, cb) => setTimeout(() => cb(open.slice()), 5);
   env.chrome.tabs.remove = (ids, cb) => { ids.forEach((id) => open.splice(open.findIndex((t) => t.id === id), 1)); cb(); };
-  env.chrome.windows = { create: (opts, cb) => setTimeout(() => { open.push({ id: next++, url: opts.url }); cb(); }, 5) };
+  // 剛建立的分頁還在載入：url 是空的、網址在 pendingUrl
+  env.chrome.windows = { create: (opts, cb) => setTimeout(() => { open.push({ id: next++, url: "", pendingUrl: opts.url }); cb(); }, 5) };
   const popup = { url: env.chrome.runtime.getURL("popup.html") };
   onMessage({ type: "CDN_SWITCHER_OPEN_ACCOUNT" }, popup, () => {});
   onMessage({ type: "CDN_SWITCHER_OPEN_ACCOUNT" }, popup, () => {});
