@@ -1,4 +1,5 @@
-# 靜態檔案網站 static.biboost.app：目前只放節點清單（src/cdn-list.js 的主要來源；備援在 AWS S3＋CloudFront）。
+# 靜態檔案網站 static.biboost.app：目前只放節點清單，給舊版擴充（2.10～2.12）用（備援在 AWS S3＋CloudFront）。
+# 新版擴充改向 API 拿（GET /me/cdn-list），發布時另外寫進 API 的 KV（scripts/lib/cdn-list.mjs）。
 # 沒有程式，只有靜態檔：請求免費、不限次數，也不算進 Workers 每天 10 萬次的免費額度。
 # 內容（public/）由 scripts/cdn-list.mjs 發布時重建並部署（npm run cdn-list:publish），不要手動改、也不進 git。
 name = "biboost-static"

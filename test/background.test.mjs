@@ -337,14 +337,15 @@ after(closeAll);
 
 describe("node list from the server", () => {
   const ZONE_API = "https://api.bilibili.com/x/web-interface/zone";
-  const PRIMARY = "https://static.biboost.app/";
-  // listJws：伺服器上的清單（null＝兩個來源都連不上）
-  function bootList(storage, { listJws = null, v = 1, dial = 65, cdnList = false } = {}) {
+  const LIST_API = "https://api.biboost.app/me/cdn-list?product=ext";
+  const listReply = (v, jws) => ({ ok: true, status: 200, json: () => Promise.resolve({ v, jws }) });
+  // listJws：伺服器上的清單（null＝連不上）；listStatus：非 200 的回應 { status, body }
+  function bootList(storage, { listJws = null, v = 1, dial = 65, cdnList = false, listStatus = null } = {}) {
     const env = createEnv({ url: "chrome-extension://bcs-test/background.js", storage, cdnList });
     env.fetchHandler = (url) => {
       if (url === ZONE_API && dial) return { ok: true, status: 200, json: () => Promise.resolve({ code: 0, data: { addr: "1.2.3.4", isp: "ISP", country: "X", country_code: String(dial) } }) };
-      if (listJws && url === PRIMARY + "cdn-list/latest.json") return { ok: true, status: 200, json: () => Promise.resolve({ v, file: `cdn-list/v/${v}.jws` }) };
-      if (listJws && url === PRIMARY + `cdn-list/v/${v}.jws`) return { ok: true, status: 200, text: () => Promise.resolve(listJws) };
+      if (listStatus && url === LIST_API) return { ok: false, status: listStatus.status, json: () => Promise.resolve(listStatus.body) };
+      if (listJws && url === LIST_API) return listReply(v, listJws);
       throw new TypeError("Failed to fetch");
     };
     env.load("cdn-list.js").load("features.js").load("cloud.js").load("background.js");
@@ -361,8 +362,7 @@ describe("node list from the server", () => {
     // 網路恢復
     const jws = await signCdnList();
     env.fetchHandler = ((orig) => (url) => {
-      if (url === "https://static.biboost.app/cdn-list/latest.json") return { ok: true, status: 200, json: () => Promise.resolve({ v: 1, file: "cdn-list/v/1.jws" }) };
-      if (url === "https://static.biboost.app/cdn-list/v/1.jws") return { ok: true, status: 200, text: () => Promise.resolve(jws) };
+      if (url === LIST_API) return listReply(1, jws);
       return orig(url);
     })(env.fetchHandler);
     env.onAlarmListeners.forEach((fn) => fn({ name: "cdnListRetry" }));
@@ -424,6 +424,33 @@ describe("node list from the server", () => {
     env.onStartupListeners[0]();
     await env.settle(80);
     assert.equal(env.storage.cdnList.v, 1);
+    env.close();
+  });
+  test("signed in: the background asks with the account token", async () => {
+    const env = bootList({ cloudAccount: { api: "https://api.biboost.app", token: "tok-bg", email: "someone@example.com" } }, { listJws: await signCdnList() });
+    await env.internals("background").refreshList(true);
+    const call = env.fetchCalls.find((c) => c.url === LIST_API);
+    assert.equal(call.init.headers.Authorization, "Bearer tok-bg");
+    assert.equal(env.storage.cdnList.v, 1);
+    env.close();
+  });
+  test("403 node_access_required removes the local list; the retry alarm is armed like having no list", async () => {
+    const env = bootList(cdnListStorage({ checkedAt: 0 }), { listStatus: { status: 403, body: { error: "node_access_required" } } });
+    const r = await env.internals("background").refreshList(true);
+    assert.equal(r.ok, false);
+    assert.equal("cdnList" in env.storage, false);
+    assert.equal("cdnListMeta" in env.storage, false);
+    assert.ok(env.alarms.cdnListRetry);
+    env.close();
+  });
+  test("401 session_expired clears the sign-in but keeps the list", async () => {
+    const before = cdnListStorage({ checkedAt: 0 });
+    const env = bootList({ ...before, cloudAccount: { api: "https://api.biboost.app", token: "tok-bg", email: "someone@example.com" } }, { listStatus: { status: 401, body: { error: "session_expired" } } });
+    const r = await env.internals("background").refreshList(true);
+    assert.equal(r.ok, true);
+    assert.deepEqual(env.storage.cdnList, before.cdnList);
+    assert.equal("cloudAccount" in env.storage, false);
+    assert.equal(env.storage.cloudSignedOut.reason, "expired");
     env.close();
   });
 });

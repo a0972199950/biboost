@@ -1,5 +1,7 @@
 // 節點清單（伺服器下發，擴充端見 src/cdn-list.js）：發布、拉取、歷史、差異。CLI 是 scripts/cdn-list.mjs。
-//   · 來源：兩個互相獨立的靜態網站，放同一份簽好章的檔案
+//   · API（新版擴充的來源，GET /me/cdn-list）：biboost-web API 從 KV（RATE_KV）的 snap:cdn-list:prod／snap:cdn-list:staging 讀，
+//       內容 { v, jws }；發布時兩個 key 寫同一份（wrangler kv key put --remote）
+//   · 靜態網站（舊版擴充 2.10～2.12 的來源，發布時照樣更新）：兩個互相獨立的網站，放同一份簽好章的檔案
 //       主要：Cloudflare Worker（只有靜態檔，tools/static-site/，掛 static.biboost.app；請求免費、不算 Workers 額度）
 //       備援：AWS S3 biboost-static ＋ CloudFront（dv1itfovv5waq.cloudfront.net）
 //     檔案：cdn-list/latest.json → { v, file }（快取 60 秒）、cdn-list/v/<v>.jws（內容永遠不變，快取一年）
@@ -24,6 +26,12 @@ const S3_REGION = "ap-southeast-1";
 const KEEP_VERSIONS = 5; // 網站上保留最近幾版的 .jws（快取裡的舊 latest.json 指到的檔案還要拿得到）
 const CACHE_LATEST = "public, max-age=60";
 const CACHE_VERSION = "public, max-age=31536000, immutable";
+// 靜態網站（舊版擴充用；pull、diff、status、發布後的確認也讀這裡）
+export const STATIC_SOURCES = ["https://static.biboost.app/", "https://dv1itfovv5waq.cloudfront.net/"];
+// biboost-web API 的 RATE_KV（biboost-web/apps/api/wrangler.jsonc），正式與測試共用同一個 namespace
+export const KV_NAMESPACE_ID = "e6adf184d971421581d54c062d13a55a";
+export const KV_KEYS = ["snap:cdn-list:prod", "snap:cdn-list:staging"];
+const KV_FILE = path.join(".cdn-list", "kv-value.json"); // 相對 ROOT（gitignored）；值太長不能放命令列，用 --path 讀檔
 
 export class CdnListError extends Error {}
 export { diff, history, getVersion };
@@ -32,7 +40,7 @@ function loadEnv() {
   try { process.loadEnvFile(path.join(ROOT, ".env.local")); } catch { /* 沒有 .env.local 就看環境變數 */ }
 }
 
-// 擴充的 src/cdn-list.js（BBCdnList）：validate、check（驗章）、defaultHost、SOURCES
+// 擴充的 src/cdn-list.js（BBCdnList）：validate、check（驗章）、defaultHost
 let ext = null;
 export function extModule() {
   if (ext) return ext;
@@ -53,7 +61,7 @@ export function validate(data) {
 export async function fetchLive({ sources } = {}) {
   const m = extModule();
   const errs = [];
-  for (const base of sources || m.SOURCES) {
+  for (const base of sources || STATIC_SOURCES) {
     try {
       const latest = await (await okFetch(base + "cdn-list/latest.json")).json();
       const jws = (await (await okFetch(base + latest.file)).text()).trim();
@@ -175,13 +183,48 @@ export async function publish(data, { note = "", log = console.log } = {}) {
   s3Put(path.join(SITE_DIR, "cdn-list", "latest.json"), "cdn-list/latest.json", "application/json; charset=utf-8", CACHE_LATEST, env);
   log("備援（S3）：latest.json 已更新");
   await sql("update cdn_lists set published = true where version = $1", [version]);
+  writeKv(version, jws, { log });
   return { version };
+}
+
+// ---- API 的 KV ----
+// { v, jws } 寫進 KV_KEYS（同一份）。任何一個 key 寫失敗就 throw（發布算失敗）。exec：測試用
+export function kvPutArgs(key, file = KV_FILE) {
+  return ["wrangler", "kv", "key", "put", "--remote", `--namespace-id=${KV_NAMESPACE_ID}`, key, "--path", file];
+}
+export function writeKv(version, jws, { log = console.log, exec = run } = {}) {
+  if (!Number.isInteger(version) || typeof jws !== "string" || !jws) throw new CdnListError("寫 KV：版本或簽章是空的");
+  fs.mkdirSync(path.join(ROOT, path.dirname(KV_FILE)), { recursive: true });
+  fs.writeFileSync(path.join(ROOT, KV_FILE), JSON.stringify({ v: version, jws }));
+  for (const key of KV_KEYS) {
+    try { exec("npx", kvPutArgs(key), process.env); }
+    catch (e) {
+      throw new CdnListError(`API 的 KV（${key}）寫入失敗，新版擴充還拿不到第 ${version} 版（資料庫與靜態網站已經是這一版）。` +
+        `排除問題後跑 npm run cdn-list:sync-kv 補寫。\n${e.message}`);
+    }
+    log(`API（KV ${key}）：已寫入第 ${version} 版`);
+  }
+}
+// 把目前最新發布的那一版補寫進 KV（第一次上線前補資料、發布時 KV 寫失敗後補寫）
+export async function syncKv({ log = console.log, exec = run, latest = latestPublished } = {}) {
+  loadEnv();
+  const row = await latest();
+  if (!row) throw new CdnListError("資料庫裡還沒有已發布的版本");
+  const p = await extModule().check(row.jws, row.version);
+  if (!p) throw new CdnListError(`第 ${row.version} 版的簽章用擴充內建的公鑰驗不過，不寫進 KV`);
+  writeKv(row.version, row.jws, { log, exec });
+  return { version: row.version };
+}
+async function latestPublished() {
+  await ensureTable();
+  const rows = await sql("select version, jws from cdn_lists where published and jws is not null order by version desc limit 1");
+  return rows[0] || null;
 }
 
 // 發布後確認兩個來源都拿得到這一版（latest.json 快取 60 秒，最多等 maxWaitMs）
 export async function verifyLive(version, { maxWaitMs = 150000, log = console.log } = {}) {
   const out = {};
-  for (const base of extModule().SOURCES) {
+  for (const base of STATIC_SOURCES) {
     const t0 = Date.now();
     for (;;) {
       let got = null, err = "";

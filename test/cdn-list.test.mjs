@@ -1,29 +1,31 @@
-// src/cdn-list.js（節點清單由伺服器下發）：驗章、白名單、快取與「沒更新就不下載」、主要／備援來源
+// src/cdn-list.js（節點清單由伺服器下發）：驗章、白名單、快取與「沒更新就不下載」、API 的回應處理
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { createEnv, plain, closeAll, testKey, CDN_FIXTURE, signCdnList, cdnListStorage } from "./helpers/load.mjs";
 import { signJws } from "../scripts/lib/jws.mjs";
 
 after(closeAll);
 const clone = (x) => JSON.parse(JSON.stringify(x));
-const [PRIMARY, BACKUP] = ["https://static.biboost.app/", "https://dv1itfovv5waq.cloudfront.net/"];
+const API = "https://api.biboost.app"; // 測試照上架版跑（helpers：BB_ENV = prod）
+const LIST_URL = API + "/me/cdn-list?product=ext";
+const ACCOUNT = { api: API, token: "tok-1", email: "someone@example.com" };
 
-// sources：{ <base>: { v, jws } | "down" }，沒列的來源＝連不上
-function boot({ storage = {}, cdnList, sources = {} } = {}) {
+const reply = (status, body) => ({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) });
+// server：{ v, jws }＝200；{ status, body }＝其他回應；"down"／沒給＝連不上
+function boot({ storage = {}, cdnList, server, cloud = false } = {}) {
   const env = createEnv({ storage, cdnList });
   env.fetchHandler = (url) => {
-    for (const [base, src] of Object.entries(sources)) {
-      if (!url.startsWith(base) || src === "down") continue;
-      if (url === base + "cdn-list/latest.json") return { ok: true, status: 200, json: () => Promise.resolve({ v: src.v, file: `cdn-list/v/${src.v}.jws` }) };
-      if (url === base + `cdn-list/v/${src.v}.jws`) return { ok: true, status: 200, text: () => Promise.resolve(src.jws) };
-      return { ok: false, status: 404 };
-    }
+    if (url === LIST_URL && server && server !== "down") return server.status ? reply(server.status, server.body) : reply(200, server);
     throw new TypeError("Failed to fetch");
   };
   env.load("cdn-list.js");
+  if (cloud) env.load("cloud.js");
   return { env, L: env.internals("cdn-list") };
 }
-const listCalls = (env) => env.fetchCalls.filter((c) => /cdn-list\//.test(c.url)).map((c) => c.url);
+const listCalls = (env) => env.fetchCalls.filter((c) => /cdn-list/.test(c.url)).map((c) => c.url);
+const authOf = (call) => (call.init && call.init.headers && call.init.headers.Authorization) || "";
 
 describe("validate", () => {
   const { env, L } = boot();
@@ -103,21 +105,22 @@ describe("refresh", () => {
     assert.deepEqual(listCalls(env), []);
     env.close();
   });
-  test("past 6 hours, same version → only latest.json; cache untouched, checkedAt updated", async () => {
+  test("past 6 hours, same version → one API call; cache untouched, checkedAt updated", async () => {
     const before = cdnListStorage({ checkedAt: Date.now() - 7 * 3600e3 });
-    const { env, L } = boot({ storage: before, sources: { [PRIMARY]: { v: 1, jws: "unused" } } });
+    const { env, L } = boot({ storage: before, server: { v: 1, jws: "unused" } });
     const r = await L.refresh(false);
+    assert.equal(r.ok, true);
     assert.equal(r.changed, false);
-    assert.deepEqual(listCalls(env), [PRIMARY + "cdn-list/latest.json"]);
+    assert.deepEqual(listCalls(env), [LIST_URL]);
     assert.deepEqual(env.storage.cdnList, before.cdnList);
     assert.ok(env.storage.cdnListMeta.checkedAt > before.cdnListMeta.checkedAt);
     env.close();
   });
-  test("new version → downloads, verifies and replaces the cache; meta carries the new default", async () => {
+  test("new version → verifies and replaces the cache; meta carries the new default", async () => {
     const d = clone(CDN_FIXTURE);
     d.countries.find((c) => c.code === "OTHER").nodes.reverse();
     const jws = await signCdnList(d, 2);
-    const { env, L } = boot({ storage: cdnListStorage({ checkedAt: 0 }), sources: { [PRIMARY]: { v: 2, jws } } });
+    const { env, L } = boot({ storage: cdnListStorage({ checkedAt: 0 }), server: { v: 2, jws } });
     const r = await L.refresh(false);
     assert.equal(r.changed, true);
     assert.deepEqual(env.storage.cdnList, { v: 2, jws });
@@ -126,42 +129,109 @@ describe("refresh", () => {
     assert.equal((await L.load()).v, 2);
     env.close();
   });
-  test("primary down → backup", async () => {
+  test("signed in → Bearer token; signed out (or signed in on another API) → no Authorization", async () => {
     const jws = await signCdnList(CDN_FIXTURE, 3);
-    const { env, L } = boot({ cdnList: false, sources: { [PRIMARY]: "down", [BACKUP]: { v: 3, jws } } });
-    const r = await L.refresh(true);
-    assert.equal(r.ok, true);
-    assert.equal(env.storage.cdnList.v, 3);
-    env.close();
+    const cases = [
+      [{ cloudAccount: ACCOUNT }, "Bearer tok-1"],
+      [{}, ""],
+      [{ cloudAccount: { ...ACCOUNT, api: "https://api-staging.biboost.app" } }, ""],
+    ];
+    for (const cloud of [false, true]) {
+      for (const [storage, auth] of cases) {
+        const { env, L } = boot({ cdnList: false, storage, server: { v: 3, jws }, cloud });
+        assert.equal((await L.refresh(true)).ok, true);
+        const calls = env.fetchCalls.filter((c) => c.url === LIST_URL);
+        assert.equal(calls.length, 1);
+        assert.equal(authOf(calls[0]), auth, `cloud.js=${cloud} ${JSON.stringify(storage)}`);
+        assert.equal(calls[0].init.credentials, "omit");
+        env.close();
+      }
+    }
   });
-  test("primary serves a bad file → backup", async () => {
+  test("200 with a bad signature, wrong version or missing fields → nothing stored", async () => {
     const good = await signCdnList(CDN_FIXTURE, 4);
-    const { env, L } = boot({ cdnList: false, sources: { [PRIMARY]: { v: 4, jws: good.slice(0, -4) + "AAAA" }, [BACKUP]: { v: 4, jws: good } } });
-    assert.equal((await L.refresh(true)).ok, true);
-    assert.equal(env.storage.cdnList.jws, good);
-    env.close();
+    for (const server of [{ v: 4, jws: good.slice(0, -4) + "AAAA" }, { v: 5, jws: good }, { v: 4 }, { jws: good }, { status: 200, body: {} }]) {
+      const { env, L } = boot({ cdnList: false, server });
+      const r = await L.refresh(true);
+      assert.equal(r.ok, false, JSON.stringify(server));
+      assert.equal("cdnList" in env.storage, false);
+      env.close();
+    }
   });
   test("an older version from the server never replaces a newer local list", async () => {
-    const { env, L } = boot({ storage: cdnListStorage({ jws: await signCdnList(CDN_FIXTURE, 5), v: 5, checkedAt: 0 }), sources: { [PRIMARY]: { v: 4, jws: await signCdnList(CDN_FIXTURE, 4) } } });
+    const { env, L } = boot({ storage: cdnListStorage({ jws: await signCdnList(CDN_FIXTURE, 5), v: 5, checkedAt: 0 }), server: { v: 4, jws: await signCdnList(CDN_FIXTURE, 4) } });
     const r = await L.refresh(false);
     assert.equal(r.changed, false);
     assert.equal(env.storage.cdnList.v, 5);
     env.close();
   });
-  test("both down and nothing cached → not ok, nothing written", async () => {
-    const { env, L } = boot({ cdnList: false });
-    const r = await L.refresh(true);
-    assert.equal(r.ok, false);
-    assert.equal("cdnList" in env.storage, false);
-    assert.equal("cdnListMeta" in env.storage, false);
+  test("unreachable or 5xx and nothing cached → not ok, nothing written, no static site requested", async () => {
+    for (const server of ["down", { status: 500, body: { error: "internal" } }, { status: 503, body: {} }]) {
+      const { env, L } = boot({ cdnList: false, server });
+      const r = await L.refresh(true);
+      assert.equal(r.ok, false);
+      assert.equal("cdnList" in env.storage, false);
+      assert.equal("cdnListMeta" in env.storage, false);
+      assert.deepEqual(env.fetchCalls.map((c) => c.url), [LIST_URL]);
+      env.close();
+    }
+  });
+  test("unreachable or 5xx with a cached list → keeps it; retries in 30 minutes; no static site requested", async () => {
+    for (const server of ["down", { status: 502, body: {} }]) {
+      const before = cdnListStorage({ checkedAt: 0 });
+      const { env, L } = boot({ storage: before, server });
+      const r = await L.refresh(false);
+      assert.equal(r.ok, true);
+      assert.deepEqual(env.storage.cdnList, before.cdnList);
+      const wait = env.storage.cdnListMeta.checkedAt + L.CHECK_MS - Date.now();
+      assert.ok(wait > 29 * 60e3 && wait <= 30 * 60e3, String(wait));
+      assert.ok(env.fetchCalls.every((c) => !/static\.biboost\.app|cloudfront\.net/.test(c.url)));
+      env.close();
+    }
+  });
+  test("403 node_access_required → local copy removed", async () => {
+    for (const cloud of [false, true]) {
+      const { env, L } = boot({ storage: { ...cdnListStorage({ checkedAt: 0 }), cloudAccount: ACCOUNT }, server: { status: 403, body: { error: "node_access_required" } }, cloud });
+      const r = await L.refresh(false);
+      assert.equal(r.ok, false);
+      assert.equal("cdnList" in env.storage, false);
+      assert.equal("cdnListMeta" in env.storage, false);
+      assert.equal(await L.load(), null);
+      assert.ok(env.storage.cloudAccount, "sign-in untouched");
+      env.close();
+    }
+  });
+  test("other 403 → treated like a failed request; list kept", async () => {
+    const before = cdnListStorage({ checkedAt: 0 });
+    const { env, L } = boot({ storage: before, server: { status: 403, body: { error: "forbidden" } } });
+    assert.equal((await L.refresh(false)).ok, true);
+    assert.deepEqual(env.storage.cdnList, before.cdnList);
     env.close();
   });
-  test("both down with a cached list → still ok; retries in 30 minutes, not on every page", async () => {
-    const { env, L } = boot({ storage: cdnListStorage({ checkedAt: 0 }) });
-    const r = await L.refresh(false);
-    assert.equal(r.ok, true);
-    const wait = env.storage.cdnListMeta.checkedAt + L.CHECK_MS - Date.now();
-    assert.ok(wait > 29 * 60e3 && wait <= 30 * 60e3, String(wait));
+  test("401 with a signed-out code → cloud.js clears the sign-in; the list is kept", async () => {
+    for (const code of ["account_deleted", "session_displaced", "session_expired", "session_revoked"]) {
+      const before = cdnListStorage({ checkedAt: 0 });
+      const { env, L } = boot({ storage: { ...before, cloudAccount: ACCOUNT }, server: { status: 401, body: { error: code } }, cloud: true });
+      const r = await L.refresh(false);
+      assert.equal(r.ok, true);
+      assert.deepEqual(env.storage.cdnList, before.cdnList);
+      assert.equal("cloudAccount" in env.storage, false, code);
+      assert.ok(env.storage.cloudSignedOut, code);
+      env.close();
+    }
+  });
+  test("401 with another code keeps the sign-in", async () => {
+    const { env, L } = boot({ storage: { ...cdnListStorage({ checkedAt: 0 }), cloudAccount: ACCOUNT }, server: { status: 401, body: { error: "bad_token" } }, cloud: true });
+    assert.equal((await L.refresh(false)).ok, true);
+    assert.ok(env.storage.cloudAccount);
+    env.close();
+  });
+  test("pages without cloud.js: a 401 does not touch the sign-in; the list is kept", async () => {
+    const before = cdnListStorage({ checkedAt: 0 });
+    const { env, L } = boot({ storage: { ...before, cloudAccount: ACCOUNT }, server: { status: 401, body: { error: "session_expired" } } });
+    assert.equal((await L.refresh(false)).ok, true);
+    assert.deepEqual(env.storage.cdnList, before.cdnList);
+    assert.ok(env.storage.cloudAccount);
     env.close();
   });
 });
@@ -190,5 +260,41 @@ describe("publishing tool (scripts/lib/cdn-list.mjs)", async () => {
     assert.match(lines, /－ 移除國家 RU/);
     assert.match(lines, /！ 全域預設/);
     assert.deepEqual(lib.diff(CDN_FIXTURE, clone(CDN_FIXTURE)), []);
+  });
+  test("writeKv puts the same { v, jws } into the prod and staging keys of the API's KV", () => {
+    const calls = [];
+    const logs = [];
+    lib.writeKv(7, "a.b.c", { log: (m) => logs.push(m), exec: (cmd, args) => { calls.push([cmd, args]); return ""; } });
+    assert.deepEqual(calls.map(([cmd, a]) => [cmd, a.slice(0, 6).join(" "), a[6], a.slice(7).join(" ")]), [
+      ["npx", "wrangler kv key put --remote --namespace-id=e6adf184d971421581d54c062d13a55a", "snap:cdn-list:prod", "--path " + path.join(".cdn-list", "kv-value.json")],
+      ["npx", "wrangler kv key put --remote --namespace-id=e6adf184d971421581d54c062d13a55a", "snap:cdn-list:staging", "--path " + path.join(".cdn-list", "kv-value.json")],
+    ]);
+    const file = path.join(import.meta.dirname, "..", ".cdn-list", "kv-value.json");
+    assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { v: 7, jws: "a.b.c" });
+    assert.equal(logs.length, 2);
+  });
+  test("writeKv: a failed put fails the whole step with a clear message", () => {
+    let n = 0;
+    assert.throws(() => lib.writeKv(8, "a.b.c", { log() {}, exec: () => { n++; throw new Error("wrangler: 10000 Authentication error"); } }), (e) => {
+      return e instanceof lib.CdnListError && /snap:cdn-list:prod/.test(e.message) && /cdn-list:sync-kv/.test(e.message) && /Authentication error/.test(e.message);
+    });
+    assert.equal(n, 1, "stops at the first failure");
+    assert.throws(() => lib.writeKv(0.5, "a.b.c", { exec() {} }), lib.CdnListError);
+    assert.throws(() => lib.writeKv(9, "", { exec() {} }), lib.CdnListError);
+  });
+  test("syncKv writes the latest published version after checking its signature", async () => {
+    const key = await testKey();
+    lib.extModule().PUBLIC_KEYS.t9 = key.pub;
+    try {
+      const jws = await signJws({ typ: "cdn-list", v: 12, iat: 1, data: CDN_FIXTURE }, key.priv, "t9");
+      const keys = [];
+      const r = await lib.syncKv({ log() {}, exec: (cmd, a) => keys.push(a[6]), latest: async () => ({ version: 12, jws }) });
+      assert.equal(r.version, 12);
+      assert.deepEqual(keys, ["snap:cdn-list:prod", "snap:cdn-list:staging"]);
+      await assert.rejects(lib.syncKv({ log() {}, exec: () => assert.fail("must not write"), latest: async () => ({ version: 13, jws }) }), lib.CdnListError);
+      await assert.rejects(lib.syncKv({ log() {}, exec: () => assert.fail("must not write"), latest: async () => null }), lib.CdnListError);
+    } finally {
+      delete lib.extModule().PUBLIC_KEYS.t9;
+    }
   });
 });
