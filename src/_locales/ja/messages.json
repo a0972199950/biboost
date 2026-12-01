@@ -209,6 +209,9 @@
   "modeOffHintLive": {
     "message": "ライブ配信のサーバー選択には介入せず、公式の元の動作を維持します。"
   },
+  "masterOffHint": {
+    "message": "オフ：動画とライブ配信には介入しません。サーバー設定は保持され、再び有効にすると元の設定で使えます。"
+  },
   "advancedBtnTitle": {
     "message": "詳細設定"
   },
@@ -355,6 +358,9 @@
   },
   "hvNoteFail": {
     "message": "切り替えに失敗しました。しばらくしてからもう一度お試しください。"
+  },
+  "hvNoteMasterOff": {
+    "message": "「有効」がオフの間も、トップページの設定を保存できます。再び有効にすると反映されます。"
   },
   "stVideoLimitTitle": {
     "message": "動画テストの上限"

@@ -325,6 +325,31 @@ describe("fetch hook", () => {
     assert.equal(mh.isActive(mh.cfg()), false);
     env.close();
   });
+  // 總開關關著：fetch／XHR 原封不動（連速度量測都不包）；只關影片時照樣包，用來量速度
+  function bootCapture(cfg, url) {
+    const orig = {};
+    const env = boot(cfg, url, (e) => { orig.fetch = e.window.fetch; orig.open = e.window.XMLHttpRequest.prototype.open; orig.send = e.window.XMLHttpRequest.prototype.send; });
+    return { env, orig };
+  }
+  test("master switch off: fetch and XHR are not wrapped at all", () => {
+    for (const url of [VIDEO_URL, "https://live.bilibili.com/123"]) {
+      const { env, orig } = bootCapture({ enabled: false }, url);
+      assert.equal(env.window.fetch, orig.fetch, url);
+      assert.equal(env.window.XMLHttpRequest.prototype.open, orig.open, url);
+      assert.equal(env.window.XMLHttpRequest.prototype.send, orig.send, url);
+      const mh = env.internals("main-hook");
+      mh.addSample(1024 * 1024, 1000, false);
+      mh.updateSpeed();
+      assert.equal(mh.debug.speedBps, 0, url);
+      env.close();
+    }
+  });
+  test("master switch on but video off: still wrapped for speed sampling", () => {
+    const { env, orig } = bootCapture({ videoEnabled: false });
+    assert.notEqual(env.window.fetch, orig.fetch);
+    assert.notEqual(env.window.XMLHttpRequest.prototype.open, orig.open);
+    env.close();
+  });
 });
 
 describe("config messages from bridge", () => {

@@ -451,7 +451,7 @@ describe("home version switch (cookies)", () => {
 
   test("GET with nothing chosen and no cookies: supported, no preference, state unknown", async () => {
     const env = bootHv({}, { cookies: {} });
-    assert.deepEqual(plain(await ask(env, GET)), { ok: true, supported: true, pref: null, state: null });
+    assert.deepEqual(plain(await ask(env, GET)), { ok: true, supported: true, pref: null, state: null, off: false });
     assert.deepEqual(env.cookieSets, [], "never touches the cookies on its own");
     env.close();
   });
@@ -574,6 +574,76 @@ describe("home version switch (cookies)", () => {
     assert.equal(r.pref, "new");
     assert.equal(r.state, "new");
     assert.equal(env.cookieJar.default_sites, DS_NEW);
+    env.close();
+  });
+
+  // ---- 總開關（storage 的 enabled）關著：不補寫；關掉的當下清掉兩個 cookie；打開時補一次 ----
+  const setEnabled = (env, on) => new Promise((r) => env.chrome.storage.local.set({ enabled: on }, r));
+
+  test("master off: bilibili rewriting the cookies is left alone", async () => {
+    const env = bootHv({ homeVersion: "old", enabled: false }, { cookies: { user_site: "CN", default_sites: DS_OLD } });
+    const { HV_ENFORCE_DELAY_MS } = env.internals("background");
+    env.cookieJar.default_sites = DS_NEW;
+    env.cookieChangedListeners.forEach((fn) => fn({ cookie: { name: "default_sites", domain: ".bilibili.com", value: DS_NEW }, removed: false }));
+    await env.settle(HV_ENFORCE_DELAY_MS + 150);
+    assert.deepEqual(env.cookieSets, []);
+    env.close();
+  });
+
+  test("master off: opening the popup (GET) does not repair, and says it is off", async () => {
+    const env = bootHv({ homeVersion: "new", enabled: false }, { cookies: { user_site: "CN", default_sites: DS_OLD } });
+    const r = await ask(env, GET);
+    assert.deepEqual(plain(r), { ok: true, supported: true, pref: "new", state: "old", off: true });
+    assert.deepEqual(env.cookieSets, []);
+    env.close();
+  });
+
+  test("master off: SET only remembers the choice", async () => {
+    const env = bootHv({ enabled: false }, { cookies: { user_site: "OVERSEAS", default_sites: DS_NEW } });
+    const r = await ask(env, SET("old"));
+    assert.deepEqual(plain(r), { ok: true, pref: "old", state: "new", off: true });
+    assert.equal(env.storage.homeVersion, "old");
+    assert.deepEqual(env.cookieSets, []);
+    env.close();
+  });
+
+  test("turning the master switch off clears both cookies when a version was chosen", async () => {
+    const env = bootHv({ homeVersion: "old", enabled: true }, { cookies: { user_site: "CN", default_sites: DS_OLD, SESSDATA: "x" } });
+    await setEnabled(env, false);
+    await env.settle(50);
+    assert.deepEqual(env.cookieRemoves.map((c) => c.name).sort(), ["default_sites", "user_site"]);
+    for (const c of env.cookieRemoves) assert.equal(c.url, "https://www.bilibili.com/");
+    assert.equal(env.cookieJar.SESSDATA, "x");
+    assert.equal(env.storage.homeVersion, "old", "the choice is kept for when it is turned back on");
+    assert.deepEqual(env.cookieSets, []);
+    env.close();
+  });
+
+  test("turning the master switch off without a chosen version touches nothing", async () => {
+    const env = bootHv({ enabled: true }, { cookies: { user_site: "CN", default_sites: DS_OLD } });
+    await setEnabled(env, false);
+    await env.settle(50);
+    assert.deepEqual(env.cookieRemoves, []);
+    env.close();
+  });
+
+  test("turning the master switch back on applies the choice once", async () => {
+    const env = bootHv({ homeVersion: "new", enabled: false }, { cookies: { user_site: "OVERSEAS" } });
+    await setEnabled(env, true);
+    await env.settle(50);
+    assert.equal(env.cookieJar.user_site, "OVERSEAS");
+    assert.equal(env.cookieJar.default_sites, DS_NEW);
+    assert.equal(env.cookieSets.length, 2);
+    env.close();
+  });
+
+  test("other storage changes do not touch the cookies", async () => {
+    const env = bootHv({ homeVersion: "new", enabled: true }, { cookies: { user_site: "CN", default_sites: DS_OLD } });
+    await new Promise((r) => env.chrome.storage.local.set({ cdnHost: "x.bilivideo.com" }, r));
+    await setEnabled(env, true);
+    await env.settle(50);
+    assert.deepEqual(env.cookieSets, []);
+    assert.deepEqual(env.cookieRemoves, []);
     env.close();
   });
 });

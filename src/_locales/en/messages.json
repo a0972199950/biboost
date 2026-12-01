@@ -209,6 +209,9 @@
   "modeOffHintLive": {
     "message": "Does not touch server selection for live streams; bilibili's original behavior is kept."
   },
+  "masterOffHint": {
+    "message": "Off: videos and live streams are left alone. Your server settings are kept and come back when you turn it on again."
+  },
   "advancedBtnTitle": {
     "message": "Advanced settings"
   },
@@ -355,6 +358,9 @@
   },
   "hvNoteFail": {
     "message": "Couldn't switch. Please try again later."
+  },
+  "hvNoteMasterOff": {
+    "message": "While \"Enabled\" is off, you can save a homepage choice. It takes effect when you turn the extension back on."
   },
   "stVideoLimitTitle": {
     "message": "Video speed-test limits"
