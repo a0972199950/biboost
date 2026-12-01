@@ -18,7 +18,7 @@
 
 - 不會讀取、記錄或上傳你的帳號資訊或 Cookie 內容。唯一的例外是你自己使用進階設定的「切換新舊版頁面」時：擴充會在你的瀏覽器裡讀取並寫入 B 站的兩個站點偏好 Cookie（`user_site`、`default_sites`，只記錄你要看新版還是舊版首頁），這兩個值不會離開你的電腦，也不會讀取其他 Cookie
 - 不使用任何分析、追蹤或廣告 SDK（沒有 Google Analytics），不追蹤個別使用者
-- 除了你主動送出的問題回報與問卷、下方「匿名使用統計」所述不含任何內容的計數請求、以及「問卷」所述的使用情形之外，不會將任何資料傳送到作者或任何第三方的伺服器（擴充會從作者的伺服器**下載**公告、節點清單、功能設定與問卷題目，請求本身不附帶任何資料，見下方「公告」「節點清單與功能設定」「問卷」）
+- 除了你主動送出的問題回報與問卷、下方「匿名使用統計」所述不含任何內容的計數請求、以及「問卷」所述的使用情形之外，不會將任何資料傳送到作者或任何第三方的伺服器（擴充會從作者的伺服器**下載**公告、節點清單、功能設定與問卷題目，請求本身不附帶任何資料；唯一的例外是登入 BiBoost 帳號時，下載節點清單會附上登入憑證，見下方「公告」「節點清單與功能設定」「問卷」）
 - 你在彈出視窗（popup）裡的設定（例如選擇的 CDN 節點、開關狀態）只會透過瀏覽器內建的 `chrome.storage.local` 存在**你自己的裝置上**，不會同步到雲端、不會離開你的電腦
 - 為了讓問題回報能附上「問題發生前發生了什麼」，擴充會在**你自己的瀏覽器裡**保留最近 10 分鐘的運作紀錄（切換節點、自動切換、分段請求失敗、下載速度等），存在 `chrome.storage.session`，關閉瀏覽器即清空；沒有送出回報就不會離開你的電腦
 
@@ -84,8 +84,8 @@
 
 各國的建議節點清單，以及「哪些功能目前開放」的設定，都由作者的伺服器提供，不必發新版就能更新：
 
-- 節點清單從 `https://static.biboost.app/`（備援：Amazon CloudFront）下載，最多每 6 小時檢查一次；下載失敗時用 `alarms` 每分鐘重試，直到拿到為止。功能設定在打開彈出視窗或歡迎頁時從 `https://api.biboost.app/v1/features` 下載。
-- 兩者都是單純的下載（GET），**不帶 Cookie、不附任何資料**。
+- 節點清單從 `https://api.biboost.app/me/cdn-list` 下載，最多每 6 小時檢查一次；下載失敗時用 `alarms` 每分鐘重試，直到拿到為止（伺服器表示不提供時改成每 6 小時一次）。功能設定在打開彈出視窗、歡迎頁時，以及背景每小時從 `https://api.biboost.app/v1/features` 下載。
+- 兩者都是單純的下載（GET），**不帶 Cookie**。功能設定不附任何資料；節點清單在你登入 BiBoost 帳號時會附上登入憑證，讓伺服器確認是哪個帳號，沒登入時不附任何資料。
 - 下載的都是經過作者簽章的資料，擴充用內建的公鑰驗章，驗不過就不採用；節點清單也只接受 B 站影片使用的 CDN 網域。不會下載或執行任何程式碼。
 - 下載的內容存在本機 `chrome.storage.local`。
 
@@ -133,7 +133,7 @@ This extension intercepts and rewrites the video-CDN network requests your brows
 
 - We do not read, log, or upload your account information or cookie contents. The only exception is when you use the "Old / new homepage" switch in Advanced settings: the extension then reads and writes two site-preference cookies of bilibili (`user_site` and `default_sites`, which only record whether you want the old or the new homepage) inside your browser. These two values never leave your computer, and no other cookie is read
 - No analytics, tracking, or advertising SDKs are used (no Google Analytics), and individual users are never tracked
-- Apart from problem reports and survey answers you choose to send, the content-free count requests described under "Anonymous usage statistics", and the survey usage described under "Surveys", no data is ever sent to the extension author or any third party (the extension **downloads** announcements, the node list, feature settings and survey questions from the author's server, and the requests themselves carry no data — see "Announcements", "Node list and feature settings" and "Surveys" below)
+- Apart from problem reports and survey answers you choose to send, the content-free count requests described under "Anonymous usage statistics", and the survey usage described under "Surveys", no data is ever sent to the extension author or any third party (the extension **downloads** announcements, the node list, feature settings and survey questions from the author's server, and the requests themselves carry no data, except that the node list request carries your sign-in token when you are signed in to a BiBoost account — see "Announcements", "Node list and feature settings" and "Surveys" below)
 - Your settings in the popup (e.g., selected CDN node, toggle states) are stored only via the browser's built-in `chrome.storage.local`, on **your own device**. They are never synced to any cloud service and never leave your computer
 - So that a problem report can show what happened before the problem, the extension keeps the last 10 minutes of its own activity (node switches, auto-switches, failed segment requests, download speed, etc.) **inside your browser** in `chrome.storage.session`, which is cleared when the browser closes. It never leaves your computer unless you send a report
 
@@ -199,8 +199,8 @@ The announcement bar on the popup's main screen, and the announcement window it 
 
 The recommended node list for each country, and the setting for which features are currently available, are served by the author's server so they can be updated without a new release:
 
-- The node list is downloaded from `https://static.biboost.app/` (fallback: Amazon CloudFront), checked at most once every 6 hours; if the download fails, `alarms` retries every minute until it succeeds. Feature settings are downloaded from `https://api.biboost.app/v1/features` when you open the popup or the welcome page.
-- Both are plain downloads (GET) **with no cookies and no data attached**.
+- The node list is downloaded from `https://api.biboost.app/me/cdn-list`, checked at most once every 6 hours; if the download fails, `alarms` retries every minute until it succeeds (every 6 hours when the server declines to provide it). Feature settings are downloaded from `https://api.biboost.app/v1/features` when you open the popup or the welcome page, and hourly in the background.
+- Both are plain downloads (GET) **with no cookies**. Feature settings requests carry no data; node list requests carry your sign-in token when you are signed in to a BiBoost account, so the server can tell which account is asking, and carry no data when you are not.
 - Everything downloaded is signed by the author; the extension verifies it with a built-in public key and ignores anything that fails, and the node list only accepts the CDN domains bilibili videos use. No code is ever downloaded or run.
 - The downloaded content is stored locally in `chrome.storage.local`.
 
