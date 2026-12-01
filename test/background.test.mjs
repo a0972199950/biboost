@@ -11,7 +11,7 @@ function boot(storage, extra) {
   return env;
 }
 
-test("the extension popup opens an account window, with a tab fallback", () => {
+test("the extension popup opens an account window, with a tab fallback, closing every open account page first", async () => {
   const env = createEnv({ url: "chrome-extension://bcs-test/background.js" });
   let onMessage;
   env.chrome.runtime.onMessage.addListener = (fn) => { onMessage = fn; };
@@ -19,15 +19,25 @@ test("the extension popup opens an account window, with a tab fallback", () => {
   const message = { type: "CDN_SWITCHER_OPEN_ACCOUNT" };
   const popup = { url: env.chrome.runtime.getURL("popup.html") };
   const url = env.chrome.runtime.getURL("account.html");
+  let open = [];
+  const removed = [];
+  env.chrome.tabs.query = (q, cb) => cb(open);
+  env.chrome.tabs.remove = (ids, cb) => { removed.push(...ids); cb(); };
   onMessage(message, { url: "https://www.bilibili.com/" }, () => assert.fail("unexpected reply"));
+  await env.settle();
   assert.equal(env.createdTabs.length, 0);
   onMessage(message, popup, (reply) => assert.equal(reply.ok, true));
+  await env.settle();
   assert.equal(env.createdTabs[0].url, url);
+  assert.deepEqual(removed, []);
   env.chrome.windows = { create: (opts, cb) => {
     assert.deepEqual(plain(opts), { url, type: "popup", width: 380, height: 640, focused: true });
     cb();
   } };
+  open = [{ id: 7, url }, { id: 8, url: url + "#x" }, { id: 9, url: env.chrome.runtime.getURL("popup.html") }, { id: 10 }];
   onMessage(message, popup, (reply) => assert.equal(reply.ok, true));
+  await env.settle();
+  assert.deepEqual(removed, [7, 8], "only account pages are closed");
   assert.equal(env.createdTabs.length, 1);
   env.close();
 });

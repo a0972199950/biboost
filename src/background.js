@@ -376,6 +376,19 @@ function openSurveyWindow(surveyId) {
   // 高度：7 個選項＋兩行題目的頁面不用在卡片裡捲動；更長的題目照樣可以捲
   openExtWindow(chrome.runtime.getURL("survey-window.html") + "?id=" + surveyId, 500, 880);
 }
+// 帳號視窗只留一個：先關掉所有開著的帳號頁（包括結帳頁「查看帳號」開的分頁），再開新的。
+// 同時開兩個時，各自的重新驗證會互相蓋掉登入流程的 state。
+function openAccountWindow() {
+  var url = chrome.runtime.getURL("account.html");
+  function open() { openExtWindow(url, 380, 640); }
+  chrome.tabs.query({}, function (tabs) {
+    void chrome.runtime.lastError;
+    var ids = (tabs || []).filter(function (t) { return typeof t.url === "string" && t.url.indexOf(url) === 0; })
+      .map(function (t) { return t.id; });
+    if (!ids.length) return open();
+    chrome.tabs.remove(ids, function () { void chrome.runtime.lastError; open(); });
+  });
+}
 function openExtWindow(url, width, height) {
   try {
     if (chrome.windows && chrome.windows.create) {
@@ -607,7 +620,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === "CDN_SWITCHER_OPEN_HANDOFF_URL" && /^macappstore:/.test(msg.url || "")) { openHandoffUrl(msg.url); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_LOGIN_DONE") { loginDone(sender && sender.tab ? sender.tab.id : null).then(function (ok) { sendResponse({ popup: ok }); }); return true; }
   if (msg.type === "CDN_SWITCHER_OPEN_ACCOUNT" && sender && sender.url === chrome.runtime.getURL("popup.html")) {
-    openExtWindow(chrome.runtime.getURL("account.html"), 380, 640);
+    openAccountWindow();
     sendResponse({ ok: true });
     return;
   }
