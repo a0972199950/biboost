@@ -670,6 +670,33 @@ describe("home version switch (cookies)", () => {
     env.close();
   });
 
+  test("membership lock behaves like the master switch: losing access clears the chosen version once, regaining it writes it back", async () => {
+    let ok = true, onAccess;
+    const env = createEnv({ url: "chrome-extension://bcs-test/background.js", storage: { homeVersion: "old", enabled: true },
+      cookies: { user_site: "CN", default_sites: DS_OLD, SESSDATA: "x" } });
+    env.window.BBMembership = { attachBackground: (fn) => { onAccess = fn; }, masterAccess: async () => ({ ok }) };
+    env.load("cdn-list.js").load("features.js").load("cloud.js").load("background.js");
+    await onAccess();
+    assert.deepEqual(env.cookieRemoves, [], "allowed: nothing is cleared");
+    ok = false;
+    await onAccess();
+    await env.settle(30);
+    assert.deepEqual(env.cookieRemoves.map((c) => c.name).sort(), ["default_sites", "user_site"]);
+    assert.equal(env.cookieJar.SESSDATA, "x");
+    await onAccess();
+    await env.settle(30);
+    assert.equal(env.cookieRemoves.length, 2, "still locked: not cleared again on every access update");
+    const sets = env.cookieSets.length;
+    ok = true;
+    await onAccess();
+    await env.settle(30);
+    assert.equal(env.cookieJar.user_site, "CN");
+    assert.equal(env.cookieJar.default_sites, DS_OLD);
+    assert.equal(env.cookieSets.length, sets + 2, "access back: the choice is written once");
+    assert.equal(env.storage.homeVersion, "old");
+    env.close();
+  });
+
   test("turning the master switch off without a chosen version touches nothing", async () => {
     const env = bootHv({ enabled: true }, { cookies: { user_site: "CN", default_sites: DS_OLD } });
     await setEnabled(env, false);

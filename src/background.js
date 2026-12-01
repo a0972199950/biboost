@@ -25,18 +25,18 @@ if (typeof BBCdnList === "undefined" && typeof importScripts === "function") imp
 var backgroundAccess;
 if (typeof importScripts === "function") {
   try { importScripts("private/membership.js"); } catch (e) {}
-  if (globalThis.BBMembership) globalThis.BBMembership.attachBackground(hvEnforce);
+  if (globalThis.BBMembership) globalThis.BBMembership.attachBackground(hvAccessChanged);
   backgroundAccess = Promise.resolve(globalThis.BBMembership);
 } else if (globalThis.BBMembership) {
   // Firefox 打包版：manifest 的 background.scripts 已經同步載入私人模組，鬧鐘的 listener 要在這裡同步掛上
-  globalThis.BBMembership.attachBackground(hvEnforce);
+  globalThis.BBMembership.attachBackground(hvAccessChanged);
   backgroundAccess = Promise.resolve(globalThis.BBMembership);
 } else if (typeof document !== "undefined" && !globalThis.__BCS_TEST__) {
   // Firefox 使用背景頁，沒有 importScripts（開發時直接載入 src/ 的情況）。
   backgroundAccess = BBFeatures.loadOptionalScript(chrome.runtime.getURL("private/membership.js"))
     .then(function () {
       var access = globalThis.BBMembership;
-      if (access) access.attachBackground(hvEnforce);
+      if (access) access.attachBackground(hvAccessChanged);
       return access;
     });
 } else {
@@ -537,6 +537,20 @@ function hvRelease() {
     if ((pref !== "old" && pref !== "new") || !hvSupported()) return;
     return hvMasterOn(items).then(function (on) {
       if (!on) return Promise.all([hvCookieRemove("user_site"), hvCookieRemove("default_sites")]);
+    });
+  });
+}
+// 會員資格（gate）變了：被鎖住跟總開關關掉一樣不介入，照總開關的規則（第八節第 1 點的實測：清掉後 B 站會寫回帳號原本的值）
+// 從能介入變成不能 → 清 cookie；從不能變成能 → 照使用者的選擇補寫；沒變 → 照舊檢查要不要補寫。
+// 背景重新啟動後第一次（不知道之前的狀態）：被鎖住就清一次，能介入就檢查補寫
+var hvLastOn = null;
+function hvAccessChanged() {
+  return storageGet(["homeVersion", "enabled"]).then(function (items) {
+    return hvMasterOn(items).then(function (on) {
+      var was = hvLastOn;
+      hvLastOn = on;
+      if (!on) return was === false ? undefined : hvRelease();
+      return hvEnforce(was === false);
     });
   });
 }
