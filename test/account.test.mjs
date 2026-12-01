@@ -164,6 +164,30 @@ test("deletion needs explicit confirmations after reauthentication and clears se
   env.close();
 });
 
+test("reauthentication expiry is the server's call: a fast local clock does not block, and reauth_required redraws the verify step", async () => {
+  let expired = false;
+  const env = boot({
+    routes: {
+      // 本機時鐘快：伺服器說不用重新驗證，但 expiresAt 在本機看起來已經過了
+      "GET /me/deletion": () => [200, preview(expired ? { isRequired: true, expiresAt: null } : { expiresAt: Date.now() - 60_000 })],
+      "POST /me/deletion": () => { expired = true; return [403, { error: "reauth_required" }]; }
+    }
+  });
+  await env.settle(25);
+  click(env, "Delete account");
+  await env.settle(25);
+  assert.ok(byText(env, "Permanently delete"), "the server said no reauthentication is needed");
+  $(env, "dialog input").click();
+  click(env, "Permanently delete");
+  await env.settle(40);
+  assert.deepEqual(env.calls.filter((call) => call.method === "POST").map((call) => call.path), ["/me/deletion"]);
+  assert.equal(byText(env, "Permanently delete"), undefined);
+  assert.ok(byText(env, "Verify with LINE"));
+  assert.notEqual($(env, "#dialogError").textContent, "");
+  assert.equal(env.storage.cloudAccount.token, account.token);
+  env.close();
+});
+
 test("a deletion failure rereads the preview and allows cancelling the failed request", async () => {
   let failed = false;
   const env = boot({

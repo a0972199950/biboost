@@ -311,6 +311,37 @@ describe("email verification steps", () => {
     assert.deepEqual(env.storage.cloudAccount, { api: API, token: TOKEN, email: "me@example.com" });
     env.close();
   });
+  test("signing in over another account logs the old session out, resets auto sync and notifies the private modules", async () => {
+    const OLD = "o".repeat(64);
+    const { env, C, srv } = boot({ storage: {
+      cloudAccount: { api: API, token: OLD, email: "old@example.com" },
+      cloudSync: { auto: true, rev: { extension: 3 }, snap: { x: "1" }, dirty: ["x"], lastUp: 5, lastDown: 6 }
+    } });
+    const reasons = [];
+    C.onSignedOut((r) => { reasons.push(r); });
+    srv.flowReply = () => [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } }];
+    await C.flowVerify(FLOW, "123456", API);
+    await env.settle();
+    assert.deepEqual(srv.calls.filter((c) => c.path === "/auth/logout").map((c) => c.auth), ["Bearer " + OLD]);
+    assert.deepEqual(env.storage.cloudSync, { auto: false, rev: {}, snap: {}, dirty: [], lastUp: 5, lastDown: 6 });
+    assert.deepEqual(reasons, ["logout"]);
+    assert.equal(env.storage.cloudAccount.token, TOKEN);
+    env.close();
+  });
+  test("signing in again to the same account only logs the old session out and keeps sync settings", async () => {
+    const OLD = "o".repeat(64);
+    const sync = { auto: true, rev: { extension: 3 }, snap: { x: "1" }, dirty: [], lastUp: 5, lastDown: 6 };
+    const { env, C, srv } = boot({ storage: { cloudAccount: { api: API, token: OLD, email: "Me@Example.com" }, cloudSync: sync } });
+    const reasons = [];
+    C.onSignedOut((r) => { reasons.push(r); });
+    srv.flowReply = () => [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } }];
+    await C.flowVerify(FLOW, "123456", API);
+    await env.settle();
+    assert.equal(srv.calls.filter((c) => c.path === "/auth/logout").length, 1);
+    assert.deepEqual(plain(env.storage.cloudSync), sync);
+    assert.deepEqual(reasons, []);
+    env.close();
+  });
   test("errors come back with the server's code and details", async () => {
     const { env, C, srv } = boot();
     srv.flowReply = () => [400, { error: "code_wrong", attemptsLeft: 3 }];

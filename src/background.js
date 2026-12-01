@@ -27,8 +27,12 @@ if (typeof importScripts === "function") {
   try { importScripts("private/membership.js"); } catch (e) {}
   if (globalThis.BBMembership) globalThis.BBMembership.attachBackground(hvEnforce);
   backgroundAccess = Promise.resolve(globalThis.BBMembership);
+} else if (globalThis.BBMembership) {
+  // Firefox 打包版：manifest 的 background.scripts 已經同步載入私人模組，鬧鐘的 listener 要在這裡同步掛上
+  globalThis.BBMembership.attachBackground(hvEnforce);
+  backgroundAccess = Promise.resolve(globalThis.BBMembership);
 } else if (typeof document !== "undefined" && !globalThis.__BCS_TEST__) {
-  // Firefox 使用背景頁，沒有 importScripts。
+  // Firefox 使用背景頁，沒有 importScripts（開發時直接載入 src/ 的情況）。
   backgroundAccess = BBFeatures.loadOptionalScript(chrome.runtime.getURL("private/membership.js"))
     .then(function () {
       var access = globalThis.BBMembership;
@@ -630,7 +634,8 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === "CDN_SWITCHER_OPEN_SURVEY_WINDOW") { openSurveyWindow(msg.surveyId); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_OPEN_HANDOFF_URL" && /^macappstore:/.test(msg.url || "")) { openHandoffUrl(msg.url); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_LOGIN_DONE") { loginDone(sender && sender.tab ? sender.tab.id : null).then(function (ok) { sendResponse({ popup: ok }); }); return true; }
-  if (msg.type === "CDN_SWITCHER_OPEN_ACCOUNT" && sender && sender.url === chrome.runtime.getURL("popup.html")) {
+  if (msg.type === "CDN_SWITCHER_OPEN_ACCOUNT" && sender && (sender.url === chrome.runtime.getURL("popup.html") ||
+      String(sender.url || "").indexOf(chrome.runtime.getURL("checkout.html")) === 0)) {
     openAccountWindow();
     sendResponse({ ok: true });
     return;

@@ -95,9 +95,17 @@ async function buildTarget(name, manifestFile) {
   const changelogBuf = Buffer.from(JSON.stringify({ unreleased: [], releases: changelog.releases }, null, 2) + "\n");
 
   // 內容要改寫的檔案（其他照 src/ 原樣）：環境設定換成上架版（只有正式環境）、manifest 拿掉測試環境網域（scripts/lib/prod-env.mjs）
+  // Firefox 的背景是 event page：鬧鐘等事件的 listener 要在背景頁一開始就同步註冊，閒置後才叫得醒。
+  // 有私人模組時把它列進 background.scripts（background.js 之前）；沒有就照原樣
+  const packed = prodManifest(manifest);
+  const bgScripts = packed.background && packed.background.scripts;
+  if (Array.isArray(bgScripts) && entries.has("private/membership.js") && !bgScripts.includes("private/membership.js")) {
+    const at = bgScripts.indexOf("background.js");
+    bgScripts.splice(at < 0 ? bgScripts.length : at, 0, "private/membership.js");
+  }
   const override = new Map([
     ["changelog.json", changelogBuf],
-    ["manifest.json", Buffer.from(JSON.stringify(prodManifest(manifest), null, 2) + "\n")],
+    ["manifest.json", Buffer.from(JSON.stringify(packed, null, 2) + "\n")],
     ["common.js", Buffer.from(prodCommonJs(fs.readFileSync(path.join(SRC, "common.js"), "utf8")))],
   ]);
   const contentOf = (relName) => override.get(relName) || fs.readFileSync(entries.get(relName));

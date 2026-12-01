@@ -219,10 +219,32 @@ var BBCloud = (function () {
   }
   function locale() { try { return typeof uiLanguage === "function" ? String(uiLanguage() || "").slice(0, 16) : undefined; } catch (e) { return undefined; } }
   // 登入成功（exchange 或 email 驗證完成）：存帳號、清掉上次被登出的原因
+  // 已經登入別的 session 時（另一個視窗先完成了登入）：舊 token 送登出，不佔同時登入的名額；
+  // 換成不同帳號時，照登出重設自動同步、通知私人模組清資料，免得把本機設定自動上傳到新帳號
+  function replaceOldLogin(token, email) {
+    return get("cloudAccount").then(function (s) {
+      var old = s.cloudAccount;
+      if (!old || !old.token || old.token === token) return;
+      request("POST", "/auth/logout", {}, old.token, undefined, undefined, true).catch(function () {});
+      if (email && old.email && old.email.toLowerCase() === email.toLowerCase()) return;
+      return Promise.all(signedOutFns.map(function (fn) {
+        return Promise.resolve().then(function () { return fn("logout"); }).catch(function () {});
+      })).then(function () {
+        if (pushTimer) clearTimeout(pushTimer);
+        pushTimer = null;
+        return get("cloudSync").then(function (s2) {
+          var c = s2.cloudSync || {};
+          return set({ cloudSync: { auto: false, rev: {}, snap: {}, dirty: [], lastUp: c.lastUp || 0, lastDown: c.lastDown || 0 } });
+        });
+      });
+    });
+  }
   function saveSignedIn(api, j) {
     if (!j || !j.token) throw CloudError("bad_response");
     var email = (j.account && j.account.email) || j.email || "";
-    return Promise.all([set({ cloudAccount: { api: api, token: j.token, email: email } }), remove("cloudSignedOut")]).then(function () {
+    return replaceOldLogin(j.token, email).then(function () {
+      return Promise.all([set({ cloudAccount: { api: api, token: j.token, email: email } }), remove("cloudSignedOut")]);
+    }).then(function () {
       if (email) return email;
       return authed("GET", "/me").then(function (me) {
         return set({ cloudAccount: { api: api, token: j.token, email: me.email || "" } }).then(function () { return me.email || ""; });

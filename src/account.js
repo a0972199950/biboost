@@ -223,7 +223,8 @@
   }
   function renderDeleteConfirmation(preview) {
     var reauth = preview.reauth;
-    if (reauth.isRequired || !(reauth.expiresAt > Date.now())) {
+    // 以伺服器算的 isRequired 為準：本機時鐘不準時，拿它比 expiresAt 會一直要求重新驗證
+    if (reauth.isRequired) {
       add(dialogBody, "p", t("accountReauthPrompt"));
       reauth.providers.filter(function (p) { return BBCloud.PROVIDERS.includes(p); }).forEach(function (p) {
         button(dialogActions, text("accountVerifyWith", { provider: names[p] }), function () {
@@ -236,12 +237,14 @@
     var confirmed = checkbox(t("accountIrreversible"));
     var submit = button(dialogActions, t("accountDeletePermanent"), function () {
       run(async function () {
-        if (Date.now() >= reauth.expiresAt) {
+        try {
+          await deleteAccount(!!apple);
+        } catch (e) {
+          // 重新驗證過期由伺服器判斷（403 reauth_required）：重畫成要先驗證的畫面
+          if (e.code !== "reauth_required") throw e;
           await loadDeletion();
           dialogError.textContent = t("accountReauthAgain");
-          return;
         }
-        await deleteAccount(!!apple);
       }, dialogError);
     }, true);
     function syncConfirmation() { submit.disabled = !confirmed.checked || !!apple && !apple.checked; }
@@ -338,13 +341,9 @@
       if (after.kind === "delete") {
         try { await showDeletion(); } catch (e) { dialogError.textContent = errorText(e); }
       } else if (BBCloud.PROVIDERS.includes(after.provider)) {
-        if (after.kind === "linked" && after.expiresAt > Date.now()) {
-          notice.textContent = text("accountLinked", { provider: names[after.provider] });
-        }
-        if (after.kind === "unlink") {
-          if (after.expiresAt > Date.now()) await unlink(after.provider, after.retry);
-          else error.textContent = t("accountReauthAgain");
-        }
+        // 剛驗證完就接著做；有沒有過期由伺服器判斷（unlink 收到 reauth_required 會自己處理）
+        if (after.kind === "linked") notice.textContent = text("accountLinked", { provider: names[after.provider] });
+        if (after.kind === "unlink") await unlink(after.provider, after.retry);
       }
     });
   }
