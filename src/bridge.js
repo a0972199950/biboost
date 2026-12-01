@@ -118,14 +118,18 @@
         if (!cfg.cdnHost) delete cfg.cdnHost; // main-hook 不收空的節點（會整份設定都不收），不送就沿用它的佔位值，反正 enabled 是 false
         function push(allowed) {
           if (seq !== configSeq) return;
-          if (allowed === false) cfg.enabled = false;
+          if (allowed !== true) cfg.enabled = false;
           pushConfig(cfg);
         }
         if (!cfg.enabled) push(false);
-        else chrome.runtime.sendMessage({ type: "CDN_SWITCHER_INTERVENTION_ALLOWED" }, function (allowed) {
-          void chrome.runtime.lastError;
-          push(allowed);
-        });
+        else {
+          try {
+            chrome.runtime.sendMessage({ type: "CDN_SWITCHER_INTERVENTION_ALLOWED" }, function (allowed) {
+              void chrome.runtime.lastError;
+              push(allowed);
+            });
+          } catch (e) { push(false); }
+        }
       });
     } catch (e) {}
   }

@@ -4,10 +4,17 @@ import { createEnv, plain, closeAll } from "./helpers/load.mjs";
 
 const A = "upos-sz-mirror08ct.bilivideo.com";
 const B = "upos-sz-mirrorcos.bilivideo.com";
-function boot(storage, url = "https://www.bilibili.com/video/BV1xx") {
-  const env = createEnv({ url, storage: { cdnHost: A, autoSpeedHosts: [A, B], ...storage } });
+function loadBridge(env, allowed = () => true) {
+  env.chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message.type !== "CDN_SWITCHER_INTERVENTION_ALLOWED") return;
+    reply(allowed());
+    return true;
+  });
   env.load("bridge.js");
   return env;
+}
+function boot(storage, url = "https://www.bilibili.com/video/BV1xx", allowed) {
+  return loadBridge(createEnv({ url, storage: { cdnHost: A, autoSpeedHosts: [A, B], ...storage } }), allowed);
 }
 function autotestDone(env, payload) {
   env.postMessage({ __cdnSwitcher: 1, dir: "autotest-done", payload });
@@ -27,6 +34,20 @@ describe("config sync to MAIN world", () => {
     const env = boot({});
     env.chrome.storage.local.set({ cdnHost: B });
     assert.equal(JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_CFG__")).cdnHost, B);
+    env.close();
+  });
+  test("only authorized intervention reaches the page and the saved switch is preserved", () => {
+    let permission;
+    const env = boot({ enabled: true }, undefined, () => permission);
+    function pageEnabled() { return JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_CFG__")).enabled; }
+    assert.equal(pageEnabled(), false);
+    permission = true;
+    env.chrome.storage.local.set({ cdnHost: B });
+    assert.equal(pageEnabled(), true);
+    permission = false;
+    env.chrome.storage.local.set({ cdnHost: A });
+    assert.equal(pageEnabled(), false);
+    assert.equal(env.storage.enabled, true);
     env.close();
   });
 });
@@ -382,7 +403,7 @@ describe("no node list yet", () => {
   });
   test("even a user who turned it on stays off until the list arrives, then switches on", () => {
     const env = createEnv({ url: "https://www.bilibili.com/video/BV1xx", storage: { enabled: true, cdnHost: A }, cdnList: false });
-    env.load("bridge.js");
+    loadBridge(env);
     assert.equal(JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_CFG__")).enabled, false);
     env.chrome.storage.local.set({ cdnListMeta: { v: 1, defaultHost: B, checkedAt: Date.now() } });
     const cfg = JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_CFG__"));
@@ -392,7 +413,7 @@ describe("no node list yet", () => {
   });
   test("never-chosen node → the list's global default", () => {
     const env = createEnv({ url: "https://www.bilibili.com/video/BV1xx", storage: {} });
-    env.load("bridge.js");
+    loadBridge(env);
     const cfg = JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_CFG__"));
     assert.equal(cfg.enabled, true);
     assert.equal(cfg.cdnHost, env.storage.cdnListMeta.defaultHost);
