@@ -34,7 +34,8 @@ function fill(s, map) { for (var k in map) s = s.split("{" + k + "}").join(map[k
 function providerName(p) { return PROVIDER_NAMES[p] || PROVIDER_NAMES.google; }
 
 var head = $("authHead"), lead = $("authLead"), panel = $("authPanel");
-function screen(h, l) { head.textContent = h; lead.textContent = l || ""; panel.textContent = ""; }
+// 不能叫 screen：全域的 function screen 會蓋掉 window.screen，bbFitWindow 就讀不到螢幕大小（登入小視窗不會長高）
+function showScreen(h, l) { head.textContent = h; lead.textContent = l || ""; panel.textContent = ""; }
 function el(tag, cls, text) {
   var e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -59,7 +60,7 @@ function signedIn(back, email) {
   }).catch(function () {}).then(function () {
     var u = backUrlOf(back);
     if (u) { location.replace(u); return; }
-    screen(t("authDone"), ""); // 面板裡已經有「已登入：email」
+    showScreen(t("authDone"), ""); // 面板裡已經有「已登入：email」
     chrome.runtime.sendMessage({ type: "CDN_SWITCHER_LOGIN_DONE" }, function (r) {
       void chrome.runtime.lastError;
       if (r && r.popup) return; // background 關掉這個視窗、改開 popup 了
@@ -90,7 +91,7 @@ function accountReturn(r) {
   });
 }
 function fail(e, back) {
-  screen(t("authFail"), failText(e));
+  showScreen(t("authFail"), failText(e));
   panel.appendChild(button("authBack", t(backUrlOf(back) ? "authBack" : "cloudClose"), function () { goBack(back); }));
 }
 
@@ -126,7 +127,7 @@ function applyStep(f, j) {
 function cancelFlow(f) { clearTimeout(expiryTimer); drop("cloudAuthFlow").then(function () { goBack(f.back); }); }
 function flowGone(f, e) {
   drop("cloudAuthFlow");
-  screen(t("authFail"), t("authErrFlowGone") + (e && e.code ? "（" + e.code + "）" : ""));
+  showScreen(t("authFail"), t("authErrFlowGone") + (e && e.code ? "（" + e.code + "）" : ""));
   panel.appendChild(button("authBack", t(backUrlOf(f.back) ? "authRestart" : "cloudClose"), function () { goBack(f.back); }));
 }
 function showFlow(f, devCode) {
@@ -161,7 +162,7 @@ function sendStep(f, card, errBox, run, next) {
 function card() { var c = el("div", "authCard"); panel.appendChild(c); return c; }
 // 1. 尚未註冊：註冊會員（主）／用別的方式登入（回登入卡片；流程不用通知伺服器，30 分鐘自己失效）
 function renderAskRegister(f) {
-  screen(t("authNotRegistered"), t("authRegisterAsk"));
+  showScreen(t("authNotRegistered"), t("authRegisterAsk"));
   var c = card();
   c.appendChild(el("p", "", t("authRegisterHint")));
   c.appendChild(button("authBtn primary", t("authRegister"), function () { f.step = "email"; saveFlow(f).then(function () { renderEmail(f); }); }));
@@ -169,7 +170,7 @@ function renderAskRegister(f) {
 }
 // 2. 輸入 email：預填登入服務給的（可能是空的、Apple 的隱藏信箱），寄出前可以改
 function renderEmail(f) {
-  screen(t("authEmailHead"), t("authEmailLead"));
+  showScreen(t("authEmailHead"), t("authEmailLead"));
   var c = card();
   var input = el("input", "authInput");
   input.type = "email";
@@ -192,7 +193,7 @@ function renderEmail(f) {
 // 3. 輸入驗證碼：重寄＝同一個 email 再寄一次（可以重寄的時間之前倒數）；換一個 email＝回登入卡片重新登入（寄出後不能換）
 var resendTimer = 0;
 function renderCode(f, devCode) {
-  screen(t("authCodeHead"), fill(t("authCodeLead"), { email: f.email || "" }));
+  showScreen(t("authCodeHead"), fill(t("authCodeLead"), { email: f.email || "" }));
   var c = card();
   var input = el("input", "authInput code");
   input.inputMode = "numeric";
@@ -228,7 +229,7 @@ function renderCode(f, devCode) {
 }
 // 4. email 已經是會員：加入並登入（主）／用另一個 email 註冊新帳號（回到輸入 email）。這是登入時用驗證過的 email 證明是同一個人，不是帳號合併
 function renderLink(f) {
-  screen(t("authLinkHead"), fill(t("authLinkLead"), { email: f.email || "", provider: providerName(f.provider) }));
+  showScreen(t("authLinkHead"), fill(t("authLinkLead"), { email: f.email || "", provider: providerName(f.provider) }));
   var c = card();
   var err = el("p", "authErr");
   c.appendChild(button("authBtn primary", t("authLinkAccept"), function () {
@@ -250,7 +251,7 @@ function renderLink(f) {
   var q = new URLSearchParams(location.search);
   var params = { code: q.get("code") || "", state: q.get("state") || "", error: q.get("error") || "" };
   try { history.replaceState(null, "", location.pathname); } catch (e) {}
-  screen(t("cloudWorking"), "");
+  showScreen(t("cloudWorking"), "");
   // back 要先拿：失敗時 finishLogin 不會回傳它
   chrome.storage.local.get(["cloudAuthPending", "cloudAuthFlow"], function (s) {
     var back = (s && s.cloudAuthPending && s.cloudAuthPending.back) || "";

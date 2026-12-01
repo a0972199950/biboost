@@ -140,7 +140,10 @@ function bbFitWindow(opts) {
         if (!w || w.type !== "popup" || (w.state && w.state !== "normal") || !(w.width > 0) || !(w.height > 0)) return finish(false);
         zoom(function (z) {
           var frameW = w.width - window.innerWidth * z, frameH = w.height - window.innerHeight * z;
-          var availW = screen.availWidth || w.width, availH = screen.availHeight || w.height;
+          // 頁面若有全域的 screen 變數或函式會蓋掉 window.screen：讀不到就不設上限（瀏覽器自己會把視窗限制在螢幕裡），
+          // 不能退回目前的視窗大小，那樣會把視窗夾在原本的大小、永遠不會長高（auth.js 以前就這樣）
+          var scr = window.screen && typeof window.screen === "object" ? window.screen : {};
+          var availW = scr.availWidth > 0 ? scr.availWidth : Infinity, availH = scr.availHeight > 0 ? scr.availHeight : Infinity;
           var upd = {};
           if (!widthDone) {
             var tw = Math.min(Math.max(Math.round(width * z + frameW), 320), availW);
@@ -150,10 +153,10 @@ function bbFitWindow(opts) {
           var th = Math.min(Math.max(Math.round(Math.max(needHeight(), opts.minHeight || 0) * z + frameH), 240), availH);
           if (Math.abs(th - w.height) >= 4) upd.height = th;
           if (upd.width == null && upd.height == null) return finish(false);
-          var sTop = screen.availTop || 0, sLeft = screen.availLeft || 0;
+          var sTop = scr.availTop || 0, sLeft = scr.availLeft || 0;
           var nh = upd.height || w.height, nw = upd.width || w.width;
-          if (w.top != null && w.top + nh > sTop + availH) upd.top = Math.max(sTop, sTop + availH - nh);
-          if (w.left != null && w.left + nw > sLeft + availW) upd.left = Math.max(sLeft, sLeft + availW - nw);
+          if (w.top != null && isFinite(availH) && w.top + nh > sTop + availH) upd.top = Math.max(sTop, sTop + availH - nh);
+          if (w.left != null && isFinite(availW) && w.left + nw > sLeft + availW) upd.left = Math.max(sLeft, sLeft + availW - nw);
           count++;
           chrome.windows.update(w.id, upd, function () { void chrome.runtime.lastError; finish(true); });
         });
