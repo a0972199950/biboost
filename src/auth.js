@@ -4,7 +4,7 @@
 //   這個登入方式還沒有帳號 → 選「註冊帳號」或「使用其他登入方式」→ 輸入 email（寄出前可以改）→ 輸入驗證碼（重寄、換一個 email＝回登入卡片）；
 //   email 已經有帳號 → 加入到這個帳號／改用其他 email（回到輸入 email）／使用其他登入方式。一次只送一個請求。
 // 重新登入、加入登入方式完成：換回 back（加入的結果記在 cloudAfter，帳號視窗接著顯示）。
-//   「加入到這個帳號」確認後也走同一條路：換到帳號視窗顯示已加入。
+//   「加入到這個帳號」確認後、以及登入回應帶 isIdentityAdded（伺服器這次直接加上了）也走同一條路：換到帳號視窗顯示已加入。
 // 其他登入成功後先交給選用模組的掛點（BBAccountHooks.afterSignIn），再換回 back。
 // 沒有 back 的舊入口（popup 的小視窗）：請 background 關掉這個視窗、重新打開 popup 並開雲端備份視窗；
 //   打不開 popup（Firefox 等）才在這個視窗顯示雲端備份面板，備份、還原完成或按「關閉」就把這個視窗關掉。
@@ -274,7 +274,7 @@ function renderLink(f) {
     var optional = back === "account.html" && typeof BBFeatures !== "undefined" && BBFeatures.optional
       ? BBFeatures.optional().catch(function () {}) : null;
     Promise.resolve(optional).then(function () { return BBCloud.finishLogin(params); }).then(function (r) {
-      if (r.status === "signed_in") return signedIn(r.back, r.email);
+      if (r.status === "signed_in") return r.isIdentityAdded ? joined(r.provider) : signedIn(r.back, r.email);
       if (r.status === "email_required" || r.status === "link_confirmation_required") {
         var f = applyStep({ api: r.api, back: r.back, provider: r.provider }, r.flow);
         return saveFlow(f).then(function () { showFlow(f); });

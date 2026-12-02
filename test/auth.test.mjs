@@ -178,6 +178,25 @@ describe("email already belongs to an account", () => {
   });
 });
 
+describe("sign-in that added the method to an existing account", () => {
+  test("isIdentityAdded: hands off to the account window like adding a method there", async () => {
+    let hooked = 0;
+    const env = bootAuth({
+      pending: { provider: "google", back: "welcome.html?login=1" },
+      exchange: () => [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" }, isIdentityAdded: true }]
+    });
+    env.window.BBAccountHooks = { afterSignIn: () => { hooked++; } };
+    await env.settle(40);
+    assert.equal(env.storage.cloudAccount.token, TOKEN);
+    const { expiresAt, state, ...after } = plain(env.storage.cloudAfter);
+    assert.ok(expiresAt > Date.now());
+    assert.match(state, /^[\w-]{32}$/);
+    assert.deepEqual(after, { kind: "linked", provider: "google", accountProof: proof });
+    assert.equal(hooked, 0);
+    env.close();
+  });
+});
+
 describe("account window sign-ins and failures", () => {
   test("adding a sign-in method that belongs to another account explains how to fix it; nothing is merged", async () => {
     const env = bootAuth({ pending: { provider: "line", purpose: "link", back: "account.html" }, storage: { cloudAccount: { api: API, token: TOKEN, email: "me@example.com" } }, exchange: () => [409, { error: "merge_not_supported" }] });
