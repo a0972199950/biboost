@@ -591,7 +591,7 @@
     "message": "收起"
   },
   "reportDiagNote": {
-    "message": "診斷資料包括你嘅 IP、ISP、最近 10 分鐘嘅操作紀錄同睇過嘅影片 ID，只有開發者睇到，查完就會刪除。"
+    "message": "診斷資料包括你嘅 IP、ISP、最近 10 分鐘嘅操作紀錄同睇過嘅影片 ID。預覽只會顯示節點名，送出嘅資料仍然包括節點網址。只有開發者睇到，查完就會刪除。"
   },
   "reportPrivacyLink": {
     "message": "私隱政策"

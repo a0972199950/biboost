@@ -732,14 +732,14 @@
       display: none;
     }
 
-    /* 總開關被鎖住時的說明區塊：圖示緩慢漂浮（減少動態效果時不動），文字與按鈕由選用模組填 */
+    /* 總開關被鎖住時的說明區塊；文字與按鈕由選用模組填 */
     .lockPanel {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 12px;
+      gap: 9px;
       margin: 8px 0 4px;
-      padding: 18px 14px 16px;
+      padding: 12px 16px 18px;
       border: 1px solid var(--border);
       border-radius: 12px;
       background: var(--raised);
@@ -752,21 +752,63 @@
       cursor: not-allowed;
     }
 
-    .lockLogo {
-      width: 56px;
-      height: 56px;
-      border-radius: 14px;
-      box-shadow: 0 6px 16px rgba(251, 114, 153, .28);
-      animation: lockFloat 3.6s ease-in-out infinite;
+    .lockScene {
+      display: block;
+      width: 136px;
+      height: 88px;
     }
 
-    @keyframes lockFloat {
-      0%, 100% { transform: translateY(0) scale(1); box-shadow: 0 6px 16px rgba(251, 114, 153, .28); }
-      50% { transform: translateY(-4px) scale(1.03); box-shadow: 0 10px 20px rgba(251, 114, 153, .18); }
+    .lockMascot, .lockShadow {
+      transform-box: fill-box;
+      transform-origin: center bottom;
+      animation: lockNudge 4.8s ease-in-out infinite;
+    }
+
+    .lockShadow {
+      fill: var(--muted);
+      opacity: .18;
+      animation-name: lockShadow;
+    }
+
+    .lockPupils { animation: lockLook 4.8s ease-in-out infinite; }
+    .lockEye {
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: lockBlink 4.8s ease-in-out infinite;
+    }
+    .lockClasp {
+      color: var(--accent);
+      transform-box: fill-box;
+      transform-origin: center bottom;
+      animation: lockClasp 4.8s ease-in-out infinite;
+    }
+
+    @keyframes lockLook {
+      0%, 12%, 84%, 100% { transform: translate(0, 0); }
+      23%, 57% { transform: translate(2px, 1px); }
+      65%, 75% { transform: translate(0, 1.5px); }
+    }
+    @keyframes lockBlink {
+      0%, 49%, 55%, 90%, 96%, 100% { transform: scaleY(1); }
+      52%, 93% { transform: scaleY(.08); }
+    }
+    @keyframes lockNudge {
+      0%, 27%, 54%, 100% { transform: none; }
+      34% { transform: translateX(2px) rotate(5deg); }
+      43% { transform: rotate(-2deg); }
+    }
+    @keyframes lockShadow {
+      0%, 27%, 54%, 100% { transform: none; }
+      34%, 43% { transform: scaleX(.92); }
+    }
+    @keyframes lockClasp {
+      0%, 32%, 49%, 100% { transform: none; }
+      36% { transform: rotate(10deg); }
+      42% { transform: rotate(-7deg); }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .lockLogo { animation: none; }
+      .lockScene * { animation: none; }
     }
 
     .lockPanelBody {
@@ -2935,7 +2977,44 @@
     <div class="hint" id="masterOffHint" style="display:none"></div>
     <!-- 總開關被鎖住（不能打開）時取代 #masterBody 的說明區塊：圖示＋選用模組（BBLock.renderPanel）填的說明與按鈕；沒有選用模組就不出現 -->
     <div class="lockPanel" id="lockPanel" style="display:none">
-      <img class="lockLogo" src="icons/icon128.png" alt="" width="56" height="56" />
+      <svg class="lockScene" viewBox="0 0 136 88" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="lockBg" x2="1" y2="1">
+            <stop offset="0%" stop-color="rgb(255,138,176)" />
+            <stop offset="100%" stop-color="rgb(235,90,140)" />
+          </linearGradient>
+        </defs>
+        <ellipse class="lockShadow" cx="60" cy="81" rx="32" ry="3" />
+        <g class="lockMascot">
+          <g transform="translate(30,17) scale(0.1171875)">
+            <rect width="512" height="512" rx="112" fill="url(#lockBg)" />
+            <g transform="translate(0,9)" fill="rgb(120,20,55)" fill-opacity=".18">
+              <polygon points="92,140 320,140 320,82 420,166 320,250 320,192 92,192" />
+              <polygon points="420,320 192,320 192,262 92,346 192,430 192,372 420,372" />
+            </g>
+            <g fill="white">
+              <polygon points="92,140 320,140 320,82 420,166 320,250 320,192 92,192" />
+              <polygon points="420,320 192,320 192,262 92,346 192,430 192,372 420,372" />
+            </g>
+          </g>
+          <g fill="rgb(250,120,165)" stroke="rgb(235,90,140)" stroke-width="1.6">
+            <circle cx="37" cy="16" r="10" />
+            <circle cx="83" cy="16" r="10" />
+          </g>
+          <g class="lockEye">
+            <g fill="white"><circle cx="37" cy="16" r="7" /><circle cx="83" cy="16" r="7" /></g>
+            <g class="lockPupils" fill="#3a1424">
+              <circle cx="37" cy="16" r="3.6" /><circle cx="83" cy="16" r="3.6" />
+              <circle cx="38" cy="15" r="1.1" fill="white" /><circle cx="84" cy="15" r="1.1" fill="white" />
+            </g>
+          </g>
+        </g>
+        <g class="lockClasp" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M102 60v-5a6 6 0 0 1 12 0v5" />
+          <rect x="98" y="60" width="20" height="16" rx="5" fill="var(--raised)" />
+          <path d="M108 66v4" />
+        </g>
+      </svg>
       <div class="lockPanelBody" id="lockPanelBody"></div>
     </div>
 

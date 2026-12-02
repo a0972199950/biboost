@@ -22,17 +22,17 @@
       --control-bg: transparent; --raised: #2b2b2b; --accent: #00a1d6; --hover-bg: rgba(0, 161, 214, .12); --link: #00a1d6; --code-bg: rgba(255, 255, 255, .06);
       --primary: #00a1d6; --primary-hover: #0090c0; --primary-text: #fff; --secondary-text: #00a1d6; --secondary-hover-bg: rgba(0, 161, 214, .15);
     }
-    html, body { margin: 0; height: 100%; }
+    html, body { margin: 0; }
     body {
       font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft JhengHei", "Microsoft YaHei", "Hiragino Sans", "Apple SD Gothic Neo", sans-serif;
       color: var(--text); background: var(--bg);
-      display: flex; align-items: flex-start; justify-content: center; box-sizing: border-box; padding: 24px 12px; overflow: auto;
+      display: flex; align-items: flex-start; justify-content: center; box-sizing: border-box; padding: 24px 12px 0;
     }
     :lang(ja) { word-break: auto-phrase; line-break: strict; }
     :lang(ko) { word-break: keep-all; overflow-wrap: anywhere; }
     .card {
       width: 100%; max-width: 640px; background: var(--raised); color: var(--text); border-radius: 12px; box-sizing: border-box;
-      padding: 20px 24px 22px; box-shadow: 0 12px 48px rgba(0, 0, 0, .35); position: relative; max-height: calc(100vh - 48px); overflow: auto;
+      padding: 20px 24px 22px; margin-bottom: 24px; box-shadow: 0 12px 48px rgba(0, 0, 0, .35); position: relative; overflow: auto;
     }
     .head { display: flex; align-items: center; gap: 8px; margin: 0 40px 14px 0; }
     .head svg { width: 20px; height: 20px; fill: var(--accent); flex: 0 0 auto; }
@@ -72,7 +72,7 @@
     button.primary:hover { background: var(--primary-hover); }
     button.secondary { font: inherit; border: 1px solid var(--border); border-radius: 8px; padding: 8px 16px; background: var(--control-bg); color: var(--secondary-text); cursor: pointer; }
     button.secondary:hover { background: var(--secondary-hover-bg); }
-    @media (max-width: 520px) { body { padding: 8px; } .card { padding: 16px; border-radius: 10px; max-height: calc(100vh - 16px); } }
+    @media (max-width: 520px) { body { padding: 8px 8px 0; } .card { padding: 16px; margin-bottom: 8px; border-radius: 10px; } }
   </style>
 </head>
 

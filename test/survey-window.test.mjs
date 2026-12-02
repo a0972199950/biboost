@@ -38,6 +38,7 @@ describe("問卷視窗", () => {
     await t.env.settle();
     assert.deepEqual(t.sent("BB_SURVEY_BEGIN").map((m) => [m.entry, m.surveyId, m.lang]), [["announcement", "sample-survey", "en"]]);
     assert.ok(t.root().querySelector(".ov.win"), "視窗版（inWindow）");
+    assert.equal(t.root().host.parentElement, t.env.document.body, "自動調整視窗需要量到 body 裡的問卷內容");
     assert.match(t.root().querySelector(".card").textContent, /TITLE/);
     assert.match(t.root().querySelector(".card").textContent, /FROM ANNOUNCEMENT/, "公告入口的說明文字");
     assert.equal(t.env.document.title, "TITLE");

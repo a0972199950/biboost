@@ -591,7 +591,7 @@
     "message": "收起"
   },
   "reportDiagNote": {
-    "message": "诊断数据包含你的 IP、ISP、最近 10 分钟的操作记录与观看的视频 ID，仅开发者可见，排查完即删除。"
+    "message": "诊断数据包含你的 IP、ISP、最近 10 分钟的操作记录与观看的视频 ID。预览只显示节点名称，发送的数据仍包含节点网址。仅开发者可见，排查完即删除。"
   },
   "reportPrivacyLink": {
     "message": "隐私政策"

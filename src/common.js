@@ -85,7 +85,7 @@ function setRichText(el, str) {
 function openTab(url) { try { chrome.tabs.create({ url: url }); } catch (e) { window.open(url, "_blank"); } }
 
 // ---- 獨立視窗（chrome.windows.create 的 popup 型）跟著內容調整大小 ----
-// 帳號視窗、登入小視窗（welcome.html?login=1、auth.html）、歡迎頁用。background 開視窗時只能猜大小，
+// background 開獨立視窗時只能猜大小，
 // 瀏覽器的預設縮放、語言的字數、畫面換了（驗證碼、選用模組的畫面、對話框）都會改變內容高度，裝不下就被擠壓或要捲動。
 // opts.width：內容要的寬度（CSS px，不含捲軸），第一次（或 setWidth 之後）調一次寬度，之後只調高度——
 // 寬度固定，調高度就不會讓文字重新換行，不會「量尺寸 → 調視窗 → 換行改變 → 再量」一直循環

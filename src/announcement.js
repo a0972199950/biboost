@@ -1,4 +1,5 @@
 "use strict";
+bbFitWindow({ width: 548 });
 /*
  * 公告視窗（announcement.html）：popup 跑馬燈點下去，由 background 開成獨立視窗（同問題回報）；?id=<n> 是點到的公告，只顯示那一則。
  *  - 資料同 popup：storage.local.announcementFeed（popup 抓的快取），找不到那一則就向 report worker 的 GET /v2/announcements 重抓
