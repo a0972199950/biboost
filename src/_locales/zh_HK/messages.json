@@ -1236,19 +1236,16 @@
     "message": "請用呢個帳號已經綁定嘅登入方式確認"
   },
   "authNotRegistered": {
-    "message": "呢個帳號未註冊"
-  },
-  "authRegisterAsk": {
-    "message": "要唔要註冊新會員？"
+    "message": "呢個 {provider} 帳號仲未有 BiBoost 帳號"
   },
   "authRegisterHint": {
-    "message": "如果你之前用其他方式註冊過，揀「用其他方式登入」。你亦可以輸入同一個 email，我哋會問你要唔要將呢個登入方式加到原本嘅帳號。"
+    "message": "如果你之前用其他方式註冊過，揀「使用其他登入方式」。你亦可以輸入同一個 email，我哋會問你要唔要將呢個登入方式加到原本嘅帳號。"
   },
   "authRegister": {
-    "message": "註冊會員"
+    "message": "註冊帳號"
   },
   "authOtherWay": {
-    "message": "用其他方式登入"
+    "message": "使用其他登入方式"
   },
   "authEmailHead": {
     "message": "輸入 email"
@@ -1278,16 +1275,16 @@
     "message": "換另一個 email"
   },
   "authLinkHead": {
-    "message": "呢個 email 已經係會員"
+    "message": "呢個 email 已經有 BiBoost 帳號"
   },
   "authLinkLead": {
-    "message": "{email} 已經有 BiBoost 帳號。要唔要將呢個 {provider} 登入加入嗰個帳號？"
+    "message": "要唔要將呢個 {provider} 登入方式加到 {email} 嘅帳號？"
   },
   "authLinkAccept": {
-    "message": "加入並登入"
+    "message": "加入到呢個帳號"
   },
   "authLinkDecline": {
-    "message": "用另一個 email 註冊新帳號"
+    "message": "改用其他 email"
   },
   "authRestart": {
     "message": "重新登入"

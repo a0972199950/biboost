@@ -1,8 +1,8 @@
 // 登入回跳頁（auth.html）：網址上的 code／state（或 error）→ BBCloud.finishLogin 換 token。
 // 有 back（cloudAuthPending.back：歡迎頁、popup 開的登入小視窗 welcome.html?login=1、帳號視窗）：整個登入都在那個小視窗裡，完成後換回那一頁。
 // 要驗證 email（email_required、link_confirmation_required）：在這一頁換畫面，進度存在 cloudAuthFlow（重新整理也接得上，完成、取消、逾時就刪）：
-//   尚未註冊 → 註冊會員 → 輸入 email（寄出前可以改）→ 輸入驗證碼（重寄、換一個 email＝回登入卡片）；
-//   email 已經是會員 → 加入並登入／用另一個 email 註冊新帳號（回到輸入 email）。一次只送一個請求。
+//   這個登入方式還沒有帳號 → 選「註冊帳號」或「使用其他登入方式」→ 輸入 email（寄出前可以改）→ 輸入驗證碼（重寄、換一個 email＝回登入卡片）；
+//   email 已經有帳號 → 加入到這個帳號／改用其他 email（回到輸入 email）／使用其他登入方式。一次只送一個請求。
 // 重新登入、加入登入方式完成：換回 back（加入的結果記在 cloudAfter，帳號視窗接著顯示）。
 // 登入成功後先交給選用模組的掛點（BBAccountHooks.afterSignIn），再換回 back。
 // 沒有 back 的舊入口（popup 的小視窗）：請 background 關掉這個視窗、重新打開 popup 並開雲端備份視窗；
@@ -160,9 +160,9 @@ function sendStep(f, card, errBox, run, next) {
   });
 }
 function card() { var c = el("div", "authCard"); panel.appendChild(c); return c; }
-// 1. 尚未註冊：註冊會員（主）／用別的方式登入（回登入卡片；流程不用通知伺服器，30 分鐘自己失效）
+// 1. 這個登入方式還沒有帳號：註冊帳號（主）／使用其他登入方式（回登入卡片；流程不用通知伺服器，30 分鐘自己失效）
 function renderAskRegister(f) {
-  showScreen(t("authNotRegistered"), t("authRegisterAsk"));
+  showScreen(fill(t("authNotRegistered"), { provider: providerName(f.provider) }), "");
   var c = card();
   c.appendChild(el("p", "", t("authRegisterHint")));
   c.appendChild(button("authBtn primary", t("authRegister"), function () { f.step = "email"; saveFlow(f).then(function () { renderEmail(f); }); }));
@@ -227,7 +227,8 @@ function renderCode(f, devCode) {
   resendTimer = setInterval(tick, 1000);
   input.focus();
 }
-// 4. email 已經是會員：加入並登入（主）／用另一個 email 註冊新帳號（回到輸入 email）。這是登入時用驗證過的 email 證明是同一個人，不是帳號合併
+// 4. email 已經有帳號：加入到這個帳號（主）／改用其他 email（回到輸入 email）／使用其他登入方式（回登入卡片）。
+// 這是登入時用驗證過的 email 證明是同一個人，不是帳號合併
 function renderLink(f) {
   showScreen(t("authLinkHead"), fill(t("authLinkLead"), { email: f.email || "", provider: providerName(f.provider) }));
   var c = card();
@@ -243,6 +244,7 @@ function renderLink(f) {
       });
     }, function () { showFlow(f); });
   }));
+  c.appendChild(button("authBtn", t("authOtherWay"), function () { cancelFlow(f); }));
   c.appendChild(err);
 }
 

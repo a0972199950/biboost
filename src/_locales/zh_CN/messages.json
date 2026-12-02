@@ -1236,19 +1236,16 @@
     "message": "请用这个账号已绑定的登录方式确认"
   },
   "authNotRegistered": {
-    "message": "此账号尚未注册"
-  },
-  "authRegisterAsk": {
-    "message": "要注册新会员吗？"
+    "message": "这个 {provider} 账号还没有 BiBoost 账号"
   },
   "authRegisterHint": {
-    "message": "如果你之前用其他方式注册过，选「用别的方式登录」。你也可以输入同一个 email，我们会问你要不要把这个登录方式添加到原来的账号。"
+    "message": "如果你之前用别的方式注册过，请选“使用其他登录方式”。你也可以输入同一个 email，我们会问你要不要把这个登录方式添加到原来的账号。"
   },
   "authRegister": {
-    "message": "注册会员"
+    "message": "注册账号"
   },
   "authOtherWay": {
-    "message": "用别的方式登录"
+    "message": "使用其他登录方式"
   },
   "authEmailHead": {
     "message": "输入 email"
@@ -1278,16 +1275,16 @@
     "message": "换一个 email"
   },
   "authLinkHead": {
-    "message": "这个 email 已经是会员"
+    "message": "这个 email 已经有 BiBoost 账号"
   },
   "authLinkLead": {
-    "message": "{email} 已经有 BiBoost 账号。要把这个 {provider} 登录添加到那个账号吗？"
+    "message": "要把这个 {provider} 登录方式添加到 {email} 的账号吗？"
   },
   "authLinkAccept": {
-    "message": "添加并登录"
+    "message": "添加到这个账号"
   },
   "authLinkDecline": {
-    "message": "用另一个 email 注册新账号"
+    "message": "改用其他 email"
   },
   "authRestart": {
     "message": "重新登录"

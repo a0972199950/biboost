@@ -1236,19 +1236,16 @@
     "message": "Please confirm with a sign-in method already linked to this account"
   },
   "authNotRegistered": {
-    "message": "This account isn't registered yet"
-  },
-  "authRegisterAsk": {
-    "message": "Create a new account?"
+    "message": "This {provider} account doesn’t have a BiBoost account yet"
   },
   "authRegisterHint": {
-    "message": "If you signed up another way before, choose “Sign in another way.” You can also enter the same email address and we'll ask whether to add this sign-in method to your existing account."
+    "message": "If you signed up another way before, choose “Use another sign-in method”. You can also enter the same email address and we’ll ask whether to add this sign-in method to your existing account."
   },
   "authRegister": {
-    "message": "Sign up"
+    "message": "Create account"
   },
   "authOtherWay": {
-    "message": "Sign in another way"
+    "message": "Use another sign-in method"
   },
   "authEmailHead": {
     "message": "Enter your email"
@@ -1278,16 +1275,16 @@
     "message": "Use a different email"
   },
   "authLinkHead": {
-    "message": "This email already has an account"
+    "message": "This email already has a BiBoost account"
   },
   "authLinkLead": {
-    "message": "{email} already has a BiBoost account. Add this {provider} sign-in to that account?"
+    "message": "Add this {provider} sign-in method to the account for {email}?"
   },
   "authLinkAccept": {
-    "message": "Add and sign in"
+    "message": "Add to this account"
   },
   "authLinkDecline": {
-    "message": "Sign up with a different email"
+    "message": "Use a different email"
   },
   "authRestart": {
     "message": "Sign in again"

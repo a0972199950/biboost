@@ -1236,19 +1236,16 @@
     "message": "이 계정에 연결된 로그인 방법으로 확인해 주세요"
   },
   "authNotRegistered": {
-    "message": "아직 가입되지 않은 계정입니다"
-  },
-  "authRegisterAsk": {
-    "message": "새로 회원가입할까요?"
+    "message": "이 {provider} 계정에는 아직 BiBoost 계정이 없습니다"
   },
   "authRegisterHint": {
-    "message": "이전에 다른 방법으로 가입했다면 \"다른 방법으로 로그인\"을 선택하세요. 같은 이메일 주소를 입력하면 이 로그인 방법을 기존 계정에 추가할지 확인할 수 있습니다."
+    "message": "전에 다른 방법으로 가입했다면 \"다른 로그인 방법 사용\"을 선택하세요. 같은 이메일 주소를 입력하면 이 로그인 방법을 기존 계정에 추가할지 확인합니다."
   },
   "authRegister": {
-    "message": "회원가입"
+    "message": "계정 만들기"
   },
   "authOtherWay": {
-    "message": "다른 방법으로 로그인"
+    "message": "다른 로그인 방법 사용"
   },
   "authEmailHead": {
     "message": "이메일 입력"
@@ -1278,16 +1275,16 @@
     "message": "다른 이메일 사용"
   },
   "authLinkHead": {
-    "message": "이미 가입된 이메일입니다"
+    "message": "이 이메일에는 이미 BiBoost 계정이 있습니다"
   },
   "authLinkLead": {
-    "message": "{email}에는 이미 BiBoost 계정이 있습니다. 이 {provider} 로그인을 그 계정에 추가할까요?"
+    "message": "{email} 계정에 이 {provider} 로그인 방법을 추가할까요?"
   },
   "authLinkAccept": {
-    "message": "추가하고 로그인"
+    "message": "이 계정에 추가"
   },
   "authLinkDecline": {
-    "message": "다른 이메일로 새로 가입"
+    "message": "다른 이메일 사용"
   },
   "authRestart": {
     "message": "다시 로그인"

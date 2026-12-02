@@ -40,7 +40,7 @@ const click = (env, text) => [...env.document.querySelectorAll("#authPanel butto
 const emailRequired = (extra = {}) => [200, { status: "email_required", flow: FLOW, flowExpiresAt: SOON(), provider: "apple", suggestedEmail: "abc@privaterelay.appleid.com", ...extra }];
 
 describe("sign-in that needs an email", () => {
-  test("not registered → sign up → email (prefilled, editable) → code → signed in", async () => {
+  test("no account for this sign-in yet: a choice first, then sign up → email (prefilled, editable) → code → signed in", async () => {
     const env = bootAuth({
       exchange: () => emailRequired(),
       flows: {
@@ -49,14 +49,15 @@ describe("sign-in that needs an email", () => {
       }
     });
     await env.settle(40);
-    assert.equal(head(env), "This account isn't registered yet");
-    assert.equal(lead(env), "Create a new account?");
-    assert.deepEqual(buttons(env), ["Sign up", "Sign in another way"]);
+    assert.equal(head(env), "This Apple account doesn’t have a BiBoost account yet");
+    assert.equal(lead(env), "");
+    assert.equal($(env, "#authPanel input"), null, "not straight to the email step");
+    assert.deepEqual(buttons(env), ["Create account", "Use another sign-in method"]);
     assert.equal(env.storage.cloudAuthFlow.flow, FLOW);
     assert.equal(env.storage.cloudAuthFlow.back, "welcome.html");
     assert.equal(env.storage.cloudAuthFlow.provider, "apple");
     assert.equal("cloudAccount" in env.storage, false);
-    click(env, "Sign up");
+    click(env, "Create account");
     await env.settle(20);
     const input = $(env, "#authPanel input");
     assert.equal(input.value, "abc@privaterelay.appleid.com");
@@ -107,10 +108,10 @@ describe("sign-in that needs an email", () => {
     env.close();
   });
 
-  test("'Sign in another way' forgets the flow without telling the server", async () => {
+  test("'Use another sign-in method' forgets the flow without telling the server", async () => {
     const env = bootAuth({ exchange: () => emailRequired() });
     await env.settle(40);
-    click(env, "Sign in another way");
+    click(env, "Use another sign-in method");
     await env.settle(20);
     assert.equal("cloudAuthFlow" in env.storage, false);
     assert.equal(env.calls.filter((c) => c.path.startsWith("/auth/flows/")).length, 0);
@@ -134,27 +135,37 @@ describe("sign-in that needs an email", () => {
 
 describe("email already belongs to an account", () => {
   const LINK = () => [200, { status: "link_confirmation_required", flow: FLOW, flowExpiresAt: SOON(), provider: "line", email: "me@example.com" }];
-  test("'Add and sign in' confirms and signs in", async () => {
+  test("'Add to this account' confirms and signs in", async () => {
     const env = bootAuth({ pending: { provider: "line" }, exchange: LINK, flows: { confirm: (b) => (b.accept ? [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } }] : [500, {}]) } });
     await env.settle(40);
-    assert.equal(head(env), "This email already has an account");
-    assert.equal(lead(env), "me@example.com already has a BiBoost account. Add this LINE sign-in to that account?");
-    assert.deepEqual(buttons(env), ["Add and sign in", "Sign up with a different email"]);
-    click(env, "Add and sign in");
+    assert.equal(head(env), "This email already has a BiBoost account");
+    assert.equal(lead(env), "Add this LINE sign-in method to the account for me@example.com?");
+    assert.deepEqual(buttons(env), ["Add to this account", "Use a different email", "Use another sign-in method"]);
+    click(env, "Add to this account");
     await env.settle(40);
     assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, accept: true });
     assert.equal(env.storage.cloudAccount.token, TOKEN);
     env.close();
   });
-  test("'Sign up with a different email' goes back to the email step (empty when nothing was suggested)", async () => {
+  test("'Use a different email' goes back to the email step (empty when nothing was suggested)", async () => {
     const env = bootAuth({ pending: { provider: "line" }, exchange: LINK, flows: { confirm: () => emailRequired({ provider: "line", suggestedEmail: null }) } });
     await env.settle(40);
-    click(env, "Sign up with a different email");
+    click(env, "Use a different email");
     await env.settle(40);
     assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, accept: false });
     assert.equal(head(env), "Enter your email");
     assert.equal($(env, "#authPanel input").value, "");
     assert.equal(env.storage.cloudAuthFlow.step, "email", "a reload stays on the email step");
+    env.close();
+  });
+  test("'Use another sign-in method' leaves this screen without confirming or declining", async () => {
+    const env = bootAuth({ pending: { provider: "line" }, exchange: LINK });
+    await env.settle(40);
+    click(env, "Use another sign-in method");
+    await env.settle(20);
+    assert.equal("cloudAuthFlow" in env.storage, false);
+    assert.equal("cloudAccount" in env.storage, false);
+    assert.equal(env.calls.filter((c) => c.path.startsWith("/auth/flows/")).length, 0);
     env.close();
   });
 });
