@@ -222,6 +222,19 @@ describe("login (PKCE)", () => {
     assert.deepEqual(seen, ["logout"]);
     env.close();
   });
+
+  test("clears the local session while the server logout is still pending", async () => {
+    const { env, C } = boot({ storage: ACCOUNT });
+    let serverReply;
+    env.fetchHandler = () => new Promise(resolve => { serverReply = resolve; });
+    const logout = C.logout(TOKEN);
+    await env.settle();
+    assert.equal(typeof serverReply, "function");
+    assert.equal(await C.account(), null);
+    serverReply({ ok: true, json: async () => ({ ok: true }) });
+    await logout;
+    env.close();
+  });
 });
 
 // 401：只有伺服器確定撤銷的四種代碼清掉登入（記 cloudSignedOut），其他當成這次連不上

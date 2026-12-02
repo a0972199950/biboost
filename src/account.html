@@ -72,6 +72,12 @@
       transition: background-color .15s, border-color .15s, color .15s; }
     .acctBtn:hover:not(:disabled), .acctBtn:focus-visible { border-color: var(--accent); background: var(--hover-bg); color: var(--accent); outline: none; }
     .acctBtn:disabled { opacity: .5; cursor: default; }
+    .acctBtn[aria-busy="true"]::before {
+      content: ""; width: .85em; height: .85em; border: 2px solid currentColor;
+      border-right-color: transparent; border-radius: 50%; animation: accountSpin .7s linear infinite;
+    }
+    @keyframes accountSpin { to { transform: rotate(360deg); } }
+    @media (prefers-reduced-motion: reduce) { .acctBtn[aria-busy="true"]::before { animation: none; } }
     .acctBtn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
     .acctBtn.primary:hover:not(:disabled), .acctBtn.primary:focus-visible { background: var(--accent-hover); border-color: var(--accent-hover); color: var(--accent-text); }
     .acctBtn.danger { border-color: var(--danger); color: var(--danger); background: transparent; }

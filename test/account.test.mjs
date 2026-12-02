@@ -81,6 +81,8 @@ test("unlink requires confirming with the exact provider, and the verified retur
   assert.equal($(env, "#dialogTitle").textContent, "Unlink a sign-in method");
   assert.match($(env, "#dialogBody").textContent, /sign in once with this LINE account/);
   $(env, "#dialogActions button.dangerSolid").click();
+  assert.equal($(env, "[aria-label='Unlink LINE']").disabled, true);
+  assert.equal($(env, "#dialogActions button.dangerSolid").getAttribute("aria-busy"), "true");
   await env.settle(40);
   assert.equal(env.storage.cloudAuthPending.purpose, "reauth");
   assert.equal(env.storage.cloudAuthPending.provider, "line");
@@ -107,6 +109,20 @@ test("unlink requires confirming with the exact provider, and the verified retur
   click(after, "Close");
   assert.equal($(after, "dialog").open, false);
   after.close();
+});
+
+test("unlink succeeds when another account with the same provider stays linked", async () => {
+  const env = boot({
+    next: { kind: "unlink", provider: "google" },
+    routes: {
+      "POST /auth/unlink": () => [200, { account: { identities: me.identities } }]
+    }
+  });
+  await env.settle(45);
+  assert.deepEqual(env.calls.map(({ path }) => path), ["/me", "/auth/unlink", "/me"]);
+  assert.ok($(env, "#dialogIcon svg.ok"));
+  assert.ok($(env, "[aria-label='Unlink Google']"));
+  env.close();
 });
 
 test("a linked sign-in method coming back is announced in a dialog", async () => {

@@ -1256,9 +1256,9 @@ function renderMaster() {
   var canEnable = !masterResult || masterResult.ok;
   masterLocked = !canEnable;
   els.enabled.checked = masterEnabled && canEnable;
+  els.enabled.disabled = masterLocked;
   var row = document.getElementById("masterRow"), hook = lockPanelHook();
   if (hook) {
-    els.enabled.disabled = masterLocked;
     row.classList.toggle("masterLocked", masterLocked);
     hook.renderPanel(document.getElementById("lockPanelBody"), masterLocked ? masterResult.reason : null);
   } else {
@@ -1267,8 +1267,12 @@ function renderMaster() {
   syncMasterBody();
   syncRateRow();
 }
-function refreshMaster() {
+function refreshMaster(signedOut) {
   var check = ++masterCheck;
+  if (signedOut) {
+    masterResult = { ok: false, reason: "anon" };
+    renderMaster();
+  }
   Promise.all([BBFeatures.load(), BBFeatures.optional()]).then(function (result) {
     return result[1] && result[1].masterAccess ? result[1].masterAccess(result[0]) : null;
   }).then(function (result) {
@@ -1284,8 +1288,11 @@ chrome.storage.onChanged.addListener(function (changes, area) {
     masterEnabled = changes.enabled.newValue !== false;
     renderMaster();
   }
-  if (accessHooks && accessHooks.isAccessChange(changes)) {
-    refreshMaster();
+  var accessChanged = accessHooks && accessHooks.isAccessChange(changes);
+  if (changes.cloudAccount || changes.featureFlags || accessChanged) {
+    refreshMaster(changes.cloudAccount && !changes.cloudAccount.newValue);
+  }
+  if (accessChanged) {
     BBFeatures.load().then(function (flags) {
       if (accountLogin) return accessHooks.check(flags, "cloud_sync").then(function (result) {
         if (accountLogin) setCloudVisible(result);

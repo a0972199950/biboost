@@ -318,9 +318,10 @@ var BBCloud = (function () {
   function logout(expectedToken) {
     return account().then(function (acc) {
       if (expectedToken !== undefined && (!acc || acc.token !== expectedToken)) throw CloudError("not_logged_in");
-      var done = function () { return clearLogin("logout", acc ? acc.token : undefined); };
+      // 本機立刻失去登入資格；伺服器撤銷舊 session 可以等網路。
+      var local = clearLogin("logout", acc ? acc.token : undefined);
       var posted = acc ? request("POST", "/auth/logout", {}, acc.token, undefined, undefined, true).catch(function () {}) : Promise.resolve();
-      return posted.then(done);
+      return Promise.all([local, posted]).then(function (results) { return results[0]; });
     });
   }
 

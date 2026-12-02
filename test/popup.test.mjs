@@ -983,8 +983,10 @@ describe("account footer and signed-out notice", () => {
 describe("locked master switch", () => {
   const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36";
   // access：masterAccess 的結果（可以在測試中途換）；panel：要不要提供 BBLock.renderPanel
-  async function bootLocked({ access, panel = true } = {}) {
-    const env = createEnv({ htmlFile: "popup.html", storage: { zoneCheckedAt: Date.now(), countryAutoDone: true } });
+  async function bootLocked({ access, panel = true, account } = {}) {
+    const env = createEnv({ htmlFile: "popup.html", storage: {
+      zoneCheckedAt: Date.now(), countryAutoDone: true, ...(account ? { cloudAccount: account } : {}),
+    } });
     Object.defineProperty(env.window.navigator, "userAgent", { value: CHROME_UA, configurable: true });
     env.fetchHandler = () => { throw new TypeError("Failed to fetch"); };
     ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "cloud.js"].forEach((f) => env.load(f));
@@ -1040,6 +1042,22 @@ describe("locked master switch", () => {
     assert.equal($("enabled").disabled, false);
     assert.equal($("masterRow").classList.contains("masterLocked"), false);
     assert.equal($("masterBody").style.display, "");
+    env.close();
+  });
+  test("account removal locks the open popup even while the access check is pending", async () => {
+    const account = { api: "https://api.biboost.app", token: "test-token" };
+    const { env, state, $ } = await bootLocked({ access: { ok: true }, account });
+    assert.equal($("enabled").checked, true);
+    let reply;
+    state.access = new Promise(resolve => { reply = resolve; });
+    await env.chrome.storage.local.remove("cloudAccount");
+    await env.settle();
+    assert.equal($("enabled").checked, false);
+    assert.equal($("enabled").disabled, true);
+    assert.equal($("lockPanelBody").textContent, "panel:anon");
+    assert.equal(env.storage.enabled, undefined);
+    reply({ ok: false, reason: "anon" });
+    await env.settle();
     env.close();
   });
   test("the reason changes (signed in, now no access): the panel is drawn again with the new reason", async () => {

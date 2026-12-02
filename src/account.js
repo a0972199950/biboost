@@ -72,7 +72,7 @@
     node.type = "button";
     if (ariaLabel) node.setAttribute("aria-label", ariaLabel);
     node.addEventListener("click", function () {
-      if (!busy && !sessionChanged) action();
+      if (!busy && !sessionChanged) action(node);
     });
     return node;
   }
@@ -178,18 +178,29 @@
   function dismissDialog() {
     button(dialogActions, t("cloudClose"), function () { dialog.close(); });
   }
-  function confirmUnlink(provider) {
+  function unlinkProgress(control, pending) {
+    if (!control) return pending;
+    control.disabled = true;
+    control.setAttribute("aria-busy", "true");
+    return pending.finally(function () {
+      control.disabled = false;
+      control.removeAttribute("aria-busy");
+    });
+  }
+  function confirmUnlink(provider, rowButton) {
     showDialog(t("accountUnlinkTitle"));
     add(dialogBody, "p", text("accountUnlinkConfirm", { provider: names[provider] }));
-    button(dialogActions, t("accountUnlinkYes"), function () {
-      run(function () { return startUnlink(provider); }, dialogError);
+    button(dialogActions, t("accountUnlinkYes"), function (confirmButton) {
+      var pending = run(function () { return startUnlink(provider); }, dialogError);
+      unlinkProgress(rowButton, unlinkProgress(confirmButton, pending));
     }, "dangerSolid");
     button(dialogActions, t("cloudCancel"), function () { dialog.close(); });
   }
   async function unlink(provider, retried) {
     try {
       var result = await call("POST", "/auth/unlink", { provider: provider });
-      requireResponse(result && result.account && Array.isArray(result.account.identities) && !result.account.identities.includes(provider));
+      // Reauthentication proves one account; other accounts from this provider can stay linked.
+      requireResponse(result && result.account && Array.isArray(result.account.identities));
     } catch (e) {
       if (!retried && e.code === "reauth_required" && e.body && e.body.requiredProvider === provider) {
         return startUnlink(provider, true);
@@ -210,7 +221,10 @@
     add(label, "span", names[provider]);
     if (isLinked) add(label, "span", t("accountBound"), "acctBadge linked");
     if (isLinked && canUnlink) {
-      button(row, t("accountUnlink"), function () { confirmUnlink(provider); }, "danger slim", t("accountUnlink") + " " + names[provider]);
+      var unlinkButton = button(row, t("accountUnlink"), function (control) {
+        confirmUnlink(provider, control);
+      }, "danger slim", t("accountUnlink") + " " + names[provider]);
+      unlinkButton.dataset.unlinkProvider = provider;
     }
     if (!isLinked) button(row, t("accountAdd"), function () {
       run(function () { return startAuth(provider, "link"); });
@@ -406,7 +420,10 @@
       } else if (BBCloud.PROVIDERS.includes(after.provider)) {
         // 剛驗證完就接著做；有沒有過期由伺服器判斷（unlink 收到 reauth_required 會自己處理）
         if (after.kind === "linked") showResult(true, text("accountLinked", { provider: names[after.provider] }));
-        if (after.kind === "unlink") await unlink(after.provider, after.retry);
+        if (after.kind === "unlink") {
+          var control = $("identityList").querySelector('[data-unlink-provider="' + after.provider + '"]');
+          await unlinkProgress(control, unlink(after.provider, after.retry));
+        }
       }
     });
   }
