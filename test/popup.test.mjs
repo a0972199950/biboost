@@ -895,7 +895,8 @@ describe("account footer and signed-out notice", () => {
     assert.equal($(env, "versionRow").classList.contains("acctOn"), true);
     assert.equal($(env, "acctBox").style.display, "");
     assert.equal($(env, "acctLoginBtn").textContent, "Sign in / Sign up");
-    assert.ok($(env, "acctLoginBtn").classList.contains("acctLink"), "same underlined text button as 'Manage membership'");
+    assert.ok($(env, "acctLoginBtn").classList.contains("acctLink"), "underlined text button");
+    assert.equal($(env, "acctAvatar").style.display, "none");
     assert.equal($(env, "acctUser").style.display, "none");
     assert.equal($(env, "acctState").textContent, "", "no status badge while signed out");
     $(env, "acctLoginBtn").click();
@@ -907,7 +908,9 @@ describe("account footer and signed-out notice", () => {
     const env = await bootFlags(LOGIN, ACC);
     const user = $(env, "acctUser");
     assert.equal(user.textContent, "Manage membership");
-    assert.ok(user.classList.contains("acctLink"));
+    assert.ok(user.classList.contains("acctManage"), "a solid button, not an underlined link");
+    assert.equal($(env, "acctAvatar").style.display, "");
+    assert.equal($(env, "acctAvatar").textContent, Array.from(user.title).slice(0, 2).join(""));
     assert.doesNotMatch($(env, "versionRow").textContent, /johnny/, "the email is not printed in the footer");
     assert.equal(user.title, "johnny.h@example.com");
     assert.equal($(env, "acctEmail"), null);

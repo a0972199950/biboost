@@ -60,6 +60,16 @@
       --promo-border: #b3e6f8;
       --promo-text: #61666d;
       --top-bar: #fb7299;
+      /* 黑白按鈕：淺色主題黑底白字（右上角進階設定、底部的帳號按鈕與頭像），深色主題反過來 */
+      --solid-bg: #18191c;
+      --solid-text: #fff;
+      /* 狀態標籤：淺色底＋深色字（灰／黃／綠） */
+      --tag-gray-bg: #e6e8eb;
+      --tag-gray-text: #4a4f55;
+      --tag-yellow-bg: #fdefbe;
+      --tag-yellow-text: #735200;
+      --tag-green-bg: #d9f2e5;
+      --tag-green-text: #156140;
     }
 
     :root[data-theme="dark"] {
@@ -110,6 +120,14 @@
       --promo-border: rgba(0, 161, 214, .35);
       --promo-text: #aaa;
       --top-bar: transparent;
+      --solid-bg: #fff;
+      --solid-text: #18191c;
+      --tag-gray-bg: rgba(255, 255, 255, .13);
+      --tag-gray-text: #cfd1d6;
+      --tag-yellow-bg: rgba(255, 200, 61, .18);
+      --tag-yellow-text: #ffd66b;
+      --tag-green-bg: rgba(61, 220, 132, .17);
+      --tag-green-text: #7ceaac;
     }
 
     /* 明确给不透明底色：macOS（新版毛玻璃/vibrancy）会让没设背景的 popup 变半透明，
@@ -692,13 +710,48 @@
 
     .acctBox {
       display: inline-flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
+      gap: 6px 8px;
       min-width: 0;
       font-size: 13px;
     }
 
-    /* 「登入／註冊」「會員管理」：同一種帶底線的文字按鈕 */
+    .acctAvatar {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--solid-bg);
+      color: var(--solid-text);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    /* 登入後的帳號按鈕：黑白配色同頭像 */
+    button.acctManage {
+      padding: 5px 11px;
+      border: 1px solid var(--solid-bg);
+      border-radius: 8px;
+      background: var(--solid-bg);
+      color: var(--solid-text);
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.3;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+
+    button.acctManage:hover {
+      opacity: .84;
+    }
+
+    /* 「登入／註冊」：帶底線的文字按鈕 */
     .versionRow .acctBox button.acctLink {
       color: var(--text);
       font-size: 13px;
@@ -714,18 +767,27 @@
       text-decoration-color: currentColor;
     }
 
-    /* 狀態標籤（文字由選用模組填）：跟著主題的強調色 */
+    /* 狀態標籤（文字與顏色 data-tone 由選用模組填）：圓角矩形、沒有邊框，跟按鈕區分 */
     .acctBadge {
       display: inline-block;
-      padding: 2px 9px;
-      border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
-      border-radius: 999px;
-      background: var(--hover-bg);
-      color: var(--accent);
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--tag-gray-bg);
+      color: var(--tag-gray-text);
       font-size: 11.5px;
       font-weight: 600;
       line-height: 1.5;
-      white-space: nowrap;
+      cursor: default;
+    }
+
+    .acctBadge[data-tone="yellow"] {
+      background: var(--tag-yellow-bg);
+      color: var(--tag-yellow-text);
+    }
+
+    .acctBadge[data-tone="green"] {
+      background: var(--tag-green-bg);
+      color: var(--tag-green-text);
     }
 
     .acctBadge:empty {
@@ -747,9 +809,34 @@
     }
 
     #masterRow.masterLocked .switch {
+      cursor: not-allowed;
+    }
+
+    #masterRow.masterLocked .slider {
       opacity: .5;
       filter: grayscale(1);
       cursor: not-allowed;
+    }
+
+    /* 鎖住時開關上的鎖頭圖示（只是圖示） */
+    .switchLock {
+      display: none;
+      position: absolute;
+      top: -6px;
+      right: -6px;
+      width: 16px;
+      height: 16px;
+      border: 1px solid var(--border);
+      border-radius: 50%;
+      background: var(--raised);
+      color: var(--text);
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    #masterRow.masterLocked .switchLock {
+      display: inline-flex;
     }
 
     .lockScene {
@@ -1679,19 +1766,14 @@
       white-space: nowrap;
       cursor: pointer;
       border-radius: 14px;
-      border: 1px solid var(--secondary-border);
-      background: var(--control-bg);
-      color: var(--secondary-text);
+      border: 1px solid var(--solid-bg);
+      background: var(--solid-bg);
+      color: var(--solid-text);
+      font-weight: 600;
     }
 
     button.iconBtn:hover {
-      color: var(--primary-text);
-      background: var(--secondary-hover-bg);
-    }
-
-    /* 明亮主題：次要按鈕 hover 只淡灰底，不反白（齒輪圖示跟文字同為中性色） */
-    :root[data-theme="light"] button.iconBtn:hover {
-      color: var(--secondary-text);
+      opacity: .84;
     }
 
     button.iconBtn svg {
@@ -2972,7 +3054,7 @@
 
     <div class="row" id="masterRow">
       <span><b id="enabledLabel"></b></span>
-      <label class="switch"><input type="checkbox" id="enabled" /><span class="slider"></span></label>
+      <label class="switch"><input type="checkbox" id="enabled" /><span class="slider"></span><span class="switchLock" aria-hidden="true"><svg viewBox="0 0 16 16" width="10" height="10"><path fill="currentColor" d="M8 1a3.5 3.5 0 0 0-3.5 3.5V7H4a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1h-.5V4.5A3.5 3.5 0 0 0 8 1Zm2 6H6V4.5a2 2 0 1 1 4 0V7Z" /></svg></span></label>
     </div>
     <div class="hint" id="masterOffHint" style="display:none"></div>
     <!-- 總開關被鎖住（不能打開）時取代 #masterBody 的說明區塊：圖示＋選用模組（BBLock.renderPanel）填的說明與按鈕；沒有選用模組就不出現 -->
@@ -3111,7 +3193,8 @@
     <div class="versionRow" id="versionRow">
       <span class="acctBox" id="acctBox" style="display:none">
         <button id="acctLoginBtn" type="button" class="linkBtn acctLink"></button>
-        <button type="button" class="linkBtn acctLink" id="acctUser" style="display:none"></button>
+        <span class="acctAvatar" id="acctAvatar" aria-hidden="true" style="display:none"></span>
+        <button type="button" class="acctManage" id="acctUser" style="display:none"></button>
         <span class="acctBadge" id="acctState"></span>
       </span>
       <button id="versionLink" type="button" class="linkBtn"></button>

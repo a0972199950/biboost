@@ -42,6 +42,21 @@ test("the extension popup opens an account window, with a tab fallback, closing 
   env.close();
 });
 
+test("other extension pages can ask for a tab of the account window; a malformed tab id is dropped", async () => {
+  const env = createEnv({ url: "chrome-extension://bcs-test/background.js" });
+  let onMessage;
+  env.chrome.runtime.onMessage.addListener = (fn) => { onMessage = fn; };
+  env.load("cdn-list.js").load("features.js").load("cloud.js").load("background.js");
+  const url = env.chrome.runtime.getURL("account.html");
+  const from = { url: env.chrome.runtime.getURL("auth.html") };
+  onMessage({ type: "CDN_SWITCHER_OPEN_ACCOUNT", tab: "links" }, from, () => {});
+  await env.settle();
+  onMessage({ type: "CDN_SWITCHER_OPEN_ACCOUNT", tab: "a&continue=x" }, from, () => {});
+  await env.settle();
+  assert.deepEqual(env.createdTabs.map((t) => t.url), [url + "?tab=links", url]);
+  env.close();
+});
+
 test("two account-window requests at once leave one window: the second waits and closes the first", async () => {
   const env = createEnv({ url: "chrome-extension://bcs-test/background.js" });
   let onMessage;

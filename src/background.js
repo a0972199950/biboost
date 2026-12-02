@@ -400,8 +400,10 @@ function openSurveyWindow(surveyId) {
 // 同時開兩個時，各自的重新驗證會互相蓋掉登入流程的 state。
 // 排隊執行：同時來兩個請求時，後一個等前一個的視窗開好再把它關掉，不會各開一個。
 var accountWindowQueue = Promise.resolve();
-function openAccountWindow() {
+// tab：打開時要顯示的分頁 id（account.html?tab=…）；格式不對就不帶，帳號視窗顯示預設分頁
+function openAccountWindow(tab) {
   var url = chrome.runtime.getURL("account.html");
+  var target = typeof tab === "string" && /^[a-z]{1,20}$/.test(tab) ? url + "?tab=" + tab : url;
   accountWindowQueue = accountWindowQueue.then(function () {
     return new Promise(function (resolve) {
       var timer = setTimeout(resolve, 2000); // 保底：瀏覽器沒回呼也不要卡住後面的請求
@@ -412,7 +414,7 @@ function openAccountWindow() {
         var ids = (tabs || []).filter(function (t) { var u = t.url || t.pendingUrl; return typeof u === "string" && u.indexOf(url) === 0; })
           .map(function (t) { return t.id; });
         // 寬度照網站 /account 的卡片（約 440px）；高度由帳號頁自己依內容調（common.js 的 bbFitWindow）
-        function open() { openExtWindow(url, 480, 680, done); }
+        function open() { openExtWindow(target, 480, 680, done); }
         if (!ids.length) return open();
         chrome.tabs.remove(ids, function () { void chrome.runtime.lastError; open(); });
       });
@@ -665,9 +667,9 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === "CDN_SWITCHER_OPEN_SURVEY_WINDOW") { openSurveyWindow(msg.surveyId); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_OPEN_HANDOFF_URL" && /^macappstore:/.test(msg.url || "")) { openHandoffUrl(msg.url); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_LOGIN_DONE") { loginDone(sender && sender.tab ? sender.tab.id : null).then(function (ok) { sendResponse({ popup: ok }); }); return true; }
-  if (msg.type === "CDN_SWITCHER_OPEN_ACCOUNT" && sender && (sender.url === chrome.runtime.getURL("popup.html") ||
-      String(sender.url || "").indexOf(chrome.runtime.getURL("checkout.html")) === 0)) {
-    openAccountWindow();
+  // 只收擴充自己的頁面（B 站頁面上的 content script 不行）
+  if (msg.type === "CDN_SWITCHER_OPEN_ACCOUNT" && sender && String(sender.url || "").indexOf(chrome.runtime.getURL("")) === 0) {
+    openAccountWindow(msg.tab);
     sendResponse({ ok: true });
     return;
   }

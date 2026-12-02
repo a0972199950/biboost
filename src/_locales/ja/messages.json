@@ -1097,6 +1097,9 @@
   "accountMethods": {
     "message": "ログイン方法"
   },
+  "accountTabLinks": {
+    "message": "アカウント連携"
+  },
   "accountKeepOne": {
     "message": "少なくとも1つのログイン方法を残してください。"
   },

@@ -1097,6 +1097,9 @@
   "accountMethods": {
     "message": "로그인 방법"
   },
+  "accountTabLinks": {
+    "message": "계정 연결"
+  },
   "accountKeepOne": {
     "message": "로그인 방법을 하나 이상 연결해 두어야 합니다."
   },

@@ -1,10 +1,10 @@
 "use strict";
 
-// 帳號視窗（account.html）。版面照網站 /account：帳號卡片（email、登入方式、登出）、選用模組的卡片、刪除帳號（紅框）。
-// 確認（解除綁定、登出所有裝置、刪除帳號）與結果（已綁定、已解除綁定、已取消刪除、失敗）都用置中的對話框。
+// 帳號視窗（account.html）。版面照網站 /account：帳號資訊卡（頭像、email、狀態標籤、登出）、分頁（帳號綁定＋選用模組註冊的分頁）、
+// 最下面的刪除帳號。確認（解除綁定、刪除帳號）與結果（已綁定、已解除綁定、已取消刪除、失敗）都用置中的對話框。
 (function () {
   var notice = $("accountNotice"), error = $("accountError");
-  var details = $("accountDetails"), extras = $("accountExtras"), empty = $("accountEmpty");
+  var details = $("accountDetails"), empty = $("accountEmpty");
   var dialog = $("accountDialog"), dialogBody = $("dialogBody"), dialogError = $("dialogError"), dialogActions = $("dialogActions");
   var names = { google: "Google", apple: "Apple", line: "LINE" };
   var browsers = { chrome: "Chrome", edge: "Edge", firefox: "Firefox", safari: "Safari" };
@@ -19,12 +19,15 @@
     fail: '<svg class="acctResultIcon fail" viewBox="0 0 52 52" aria-hidden="true"><circle cx="26" cy="26" r="23"/><path d="M26 14v15M26 37v.5"/></svg>'
   };
   var session, busy = false, sessionChanged = false, finished = false;
-  var callbackState = new URLSearchParams(location.search).get("continue");
+  var query = new URLSearchParams(location.search);
+  var callbackState = query.get("continue");
+  var wantedTab = query.get("tab") || "links"; // 想打開的分頁；還沒註冊（或沒有）就先顯示內建分頁
   if (callbackState) {
     try { history.replaceState(null, "", location.pathname); } catch (e) {}
   }
 
-  document.title = $("accountTitle").textContent = t("accountTitle");
+  document.title = t("accountTitle");
+  $("accountInfo").setAttribute("aria-label", t("accountTitle"));
   document.documentElement.lang = uiLanguage();
   (function () {
     // 品牌名用 brandName（中文是「嗶速 | BiBoost」），副標是擴充名稱「 - 」後面那段（同 auth.html）
@@ -33,14 +36,71 @@
     $("accountTagline").textContent = cut > 0 ? name.slice(cut + 3) : "";
   })();
   $("accountBusyText").textContent = t("cloudWorking");
-  $("emailLabel").textContent = t("accountEmailLabel");
-  $("identityTitle").textContent = t("accountMethods");
   $("identityHint").textContent = t("accountKeepOne");
-  $("deleteTitle").textContent = t("accountDelete");
-  $("deleteLead").textContent = t("accountDeleteWarning");
   $("dialogClose").setAttribute("aria-label", t("cloudClose"));
   // 視窗大小跟著內容（寬度照網站卡片；登入方式的綁定、解除會在這個視窗換到登入頁，所以不要太矮）
   bbFitWindow({ width: 440, minHeight: 560 });
+
+  // ---- 分頁 ----
+  // 內建一個分頁；選用模組在 renderAccountExtras 拿到的 view 註冊其他分頁。每次重讀帳號都重建，舊的 view 就此作廢
+  var tabList = [], tabRound = 0;
+  function showTabs() {
+    var shown = tabList.some(function (tab) { return tab.id === wantedTab; }) ? wantedTab : "links";
+    tabList.forEach(function (tab) {
+      var on = tab.id === shown;
+      tab.button.setAttribute("aria-selected", String(on));
+      tab.panel.hidden = !on;
+    });
+  }
+  function selectTab(id) {
+    wantedTab = id;
+    showTabs();
+  }
+  function addTab(id, title, panel) {
+    var node = $("accountTabs").appendChild(document.createElement("button"));
+    node.type = "button";
+    node.id = "tab-" + id;
+    node.className = "acctTab";
+    node.textContent = title;
+    node.setAttribute("role", "tab");
+    node.setAttribute("aria-controls", panel.id);
+    node.addEventListener("click", function () { selectTab(id); });
+    tabList.push({ id: id, button: node, panel: panel });
+    showTabs();
+  }
+  addTab("links", t("accountTabLinks"), $("panel-links"));
+  function setState(label, tone) {
+    var badge = $("accountState");
+    badge.textContent = label || "";
+    if (tone) badge.setAttribute("data-tone", tone);
+    else badge.removeAttribute("data-tone");
+  }
+  function resetTabs() {
+    tabRound++;
+    tabList.splice(1).forEach(function (tab) { tab.button.remove(); tab.panel.remove(); });
+    setState("");
+    showTabs();
+  }
+  // tab(id, title)：註冊分頁、回傳放內容的元素；status(文字, 顏色)：資訊卡的狀態標籤
+  function accountView() {
+    var round = tabRound;
+    return {
+      get isConnected() { return round === tabRound; },
+      tab: function (id, title) {
+        var panel = document.createElement("div");
+        if (round !== tabRound) return panel;
+        var found = tabList.filter(function (tab) { return tab.id === id; })[0];
+        if (found) return found.panel;
+        panel.id = "panel-" + id;
+        panel.setAttribute("role", "tabpanel");
+        panel.setAttribute("aria-labelledby", "tab-" + id);
+        $("accountExtras").appendChild(panel);
+        addTab(id, title, panel);
+        return panel;
+      },
+      status: function (label, tone) { if (round === tabRound) setState(label, tone); }
+    };
+  }
 
   // Wait for the existing optional loader before using any page hooks.
   var optional = Promise.resolve().then(function () {
@@ -127,7 +187,7 @@
     session = null;
     sessionChanged = false;
     if (dialog.open) dialog.close();
-    extras.textContent = "";
+    resetTabs();
     notice.textContent = t("accountNotSignedIn");
     empty.textContent = "";
     button(empty, t("loginOpen"), function () { location.replace(chrome.runtime.getURL(BBCloud.LOGIN_PAGE)); }, "primary");
@@ -235,6 +295,7 @@
     if (sessionChanged) return;
     requireResponse(account && Array.isArray(account.identities));
     $("accountEmail").textContent = account.email || session.email;
+    $("accountAvatar").textContent = bbInitials(account.email || session.email);
     var limit = $("accountLimit"), summary = account.session;
     limit.hidden = !(summary && Number.isInteger(summary.maxSessions) && summary.maxSessions > 0);
     if (!limit.hidden) limit.textContent = text("accountSessionLimit", { browser: browsers[summary.platform] || browsers[detectBrowser()] || "", n: summary.maxSessions });
@@ -245,9 +306,9 @@
     BBCloud.PROVIDERS.forEach(function (provider) { identityRow(identities, provider, linked.includes(provider), linked.length > 1); });
     empty.textContent = "";
     showOnly("details");
-    extras.textContent = "";
-    // A fresh target keeps a slow previous render from changing the new content.
-    hook("renderAccountExtras", add(extras, "div", ""), account);
+    resetTabs();
+    // A fresh view keeps a slow previous render from changing the new content.
+    hook("renderAccountExtras", accountView(), account);
   }
 
   function checkbox(labelText) {
@@ -340,7 +401,7 @@
     finished = true;
     sessionChanged = false;
     dialog.close();
-    extras.textContent = "";
+    resetTabs();
     notice.textContent = t("accountDeleted");
     empty.textContent = "";
     $("accountEmptyCard").insertAdjacentHTML("afterbegin", ICONS.ok);
@@ -359,29 +420,13 @@
     showResult(true, t("accountCancellationDone"));
   }
 
-  async function logout(all) {
-    if (all) {
-      var result = await call("POST", "/auth/logout-all", {});
-      requireResponse(result && result.ok === true);
-      await BBCloud.clearLogin("logout", session.token);
-    } else {
-      await BBCloud.logout(session.token);
-    }
+  async function logout() {
+    await BBCloud.logout(session.token);
     finished = true;
     closeSelf();
   }
-  function confirmLogoutAll() {
-    showDialog(t("accountLogoutAll"));
-    add(dialogBody, "p", t("accountLogoutAllConfirm"));
-    button(dialogActions, t("accountLogoutAll"), function () {
-      run(function () { return logout(true); }, dialogError);
-    }, "dangerSolid");
-    button(dialogActions, t("cloudCancel"), function () { dialog.close(); });
-  }
-  var actions = $("accountActions");
-  button(actions, t("cloudLogout"), function () { run(function () { return logout(false); }); }, "slim");
-  button(actions, t("accountLogoutAll"), confirmLogoutAll, "slim");
-  button($("deleteActions"), t("accountDeleteOpen"), function () { run(showDeletion, dialogError); }, "danger");
+  button($("accountActions"), t("cloudLogout"), function () { run(logout); }, "slim");
+  button($("deleteActions"), t("accountDeleteOpen"), function () { run(showDeletion, dialogError); }).className = "acctDeleteLink";
 
   async function takeContinuation() {
     if (!/^[\w-]{32}$/.test(callbackState || "")) return;

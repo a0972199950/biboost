@@ -1097,6 +1097,9 @@
   "accountMethods": {
     "message": "Sign-in methods"
   },
+  "accountTabLinks": {
+    "message": "Linked accounts"
+  },
   "accountKeepOne": {
     "message": "Keep at least one sign-in method linked to your account."
   },

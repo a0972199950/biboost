@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- 帳號視窗（background 開的小視窗）。版面、元件照網站的 /account（biboost-web/apps/web/app/account）：
-     白色頁首＋粉紅線、灰底上的白色圓角卡片（帳號、選用模組的卡片、刪除帳號〔紅框〕），登入方式每一列是 logo＋名稱＋「已綁定」標籤，
+     白色頁首＋粉紅線、灰底上的白色圓角卡片。最上面是帳號資訊卡（頭像、email、狀態標籤、右上角登出），下面是分頁（內建「帳號綁定」，
+     選用模組可以再註冊分頁；網址 ?tab=<分頁 id> 指定打開哪一個），最下面是刪除帳號的文字按鈕。
      確認與結果都用置中的對話框（遮罩＋卡片）。視窗大小由 common.js 的 bbFitWindow 依內容調整 -->
 <html>
 <head>
@@ -15,6 +16,9 @@
       --accent: #fb7299; --accent-hover: #e85c86; --accent-text: #fff; --hover-bg: #ffecf1; --link: #00aeec;
       --ok: #2ba471; --danger: #d93025; --danger-hover: #b3261e; --danger-soft: rgba(217, 48, 37, .1);
       --warn: #b36b00; --warn-bg: #fff4e5; --badge-bg: #ffecf1;
+      --solid-bg: #18191c; --solid-text: #fff;
+      --tag-gray-bg: #e6e8eb; --tag-gray-text: #4a4f55; --tag-yellow-bg: #fdefbe; --tag-yellow-text: #735200;
+      --tag-green-bg: #d9f2e5; --tag-green-text: #156140;
     }
     :root[data-theme="dark"] {
       color-scheme: dark;
@@ -22,6 +26,9 @@
       --accent: #00a1d6; --accent-hover: #0090c0; --accent-text: #fff; --hover-bg: rgba(0, 161, 214, .12); --link: #00a1d6;
       --ok: #3ddc84; --danger: #ff6b6b; --danger-hover: #c62828; --danger-soft: rgba(224, 0, 0, .1);
       --warn: #e08a00; --warn-bg: rgba(240, 160, 32, .12); --badge-bg: rgba(0, 161, 214, .18);
+      --solid-bg: #fff; --solid-text: #18191c;
+      --tag-gray-bg: rgba(255, 255, 255, .13); --tag-gray-text: #cfd1d6; --tag-yellow-bg: rgba(255, 200, 61, .18); --tag-yellow-text: #ffd66b;
+      --tag-green-bg: rgba(61, 220, 132, .17); --tag-green-text: #7ceaac;
     }
     html, body { margin: 0; }
     body { min-height: 100vh; background: var(--bg); color: var(--text);
@@ -48,14 +55,31 @@
     .acctText { margin: 0 0 12px; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
     .acctText:last-child { margin-bottom: 0; }
     .acctMeta { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
-    .acctLabel { font-size: 12px; color: var(--muted); }
     .acctValue { font-weight: 600; overflow-wrap: anywhere; }
-    .acctSection { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--border); }
-    .acctTitle + .acctSection { padding-top: 0; margin-top: 0; border-top: 0; }
     .acctErr { margin: 10px 0 0; font-size: 12.5px; color: var(--danger); text-align: left; }
     .acctErr:empty { display: none; }
-    .acctDanger { border-color: color-mix(in srgb, var(--danger) 55%, transparent); }
-    .acctDanger .acctTitle { color: var(--danger); }
+
+    /* 帳號資訊卡：頭像、email＋狀態標籤、右上角登出 */
+    .acctInfo { display: flex; align-items: flex-start; gap: 12px; }
+    .acctAvatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px;
+      border-radius: 50%; background: var(--solid-bg); color: var(--solid-text); font-size: 15px; font-weight: 700; line-height: 1; }
+    .acctWho { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; min-height: 44px; }
+    .acctInfo .acctActions { flex: none; }
+
+    /* 分頁：內建一個，選用模組可以註冊更多 */
+    .acctTabs { display: flex; border-bottom: 1px solid var(--border); }
+    .acctTab { flex: 1 1 0; min-width: 0; margin-bottom: -1px; padding: 8px 6px; border: 0; border-bottom: 2px solid transparent; background: none;
+      color: var(--muted); font-weight: 600; cursor: pointer; }
+    .acctTab:hover { color: var(--text); }
+    .acctTab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .acctTab[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+    #accountDetails > .acctTabs + * { margin-top: 12px; }
+    #accountExtras [role="tabpanel"] > * + * { margin-top: 14px; }
+
+    /* 最下面不顯眼的紅色文字按鈕（同 popup 進階設定最下方的重置） */
+    .acctDeleteRow { display: flex; justify-content: center; }
+    .acctDeleteLink { padding: 0; border: 0; background: none; color: var(--danger); font-size: 13px; text-decoration: underline; cursor: pointer; }
+    .acctDeleteLink:disabled { opacity: .45; cursor: not-allowed; }
     .acctBusy { text-align: center; color: var(--muted); padding: 40px 0; }
     .acctSpin { display: inline-block; width: 18px; height: 18px; margin-right: 8px; vertical-align: -3px; border: 2px solid var(--border);
       border-top-color: var(--accent); border-radius: 50%; animation: acctSpin .8s linear infinite; }
@@ -87,14 +111,17 @@
     .acctBtn.slim { width: auto; padding: 6px 12px; font-size: 13px; }
 
     /* 登入方式：logo＋名稱＋「已綁定」，右邊「解除綁定」／「綁定」（同網站 IdentityList） */
-    .acctIdentities { list-style: none; margin: 6px 0 0; padding: 0; }
+    .acctIdentities { list-style: none; margin: 0; padding: 0; }
     .acctIdentity { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 34px; padding: 6px 0; border-top: 1px solid var(--border); }
     .acctIdentity:first-child { border-top: 0; }
     .acctIdentityName { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
     .acctIdentityName svg { width: 18px; height: 18px; flex: none; }
     .acctIdentity.off .acctIdentityName { color: var(--muted); }
-    .acctBadge { display: inline-block; padding: 1px 10px; border-radius: 999px; background: var(--badge-bg); color: var(--accent); font-size: 12px; font-weight: 600; }
-    .acctBadge.linked { color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+    /* 狀態標籤：圓角矩形、沒有邊框、淺色底＋深色字，跟按鈕區分 */
+    .acctBadge { display: inline-block; padding: 1px 7px; border-radius: 4px; background: var(--tag-gray-bg); color: var(--tag-gray-text); font-size: 12px; font-weight: 600; cursor: default; }
+    .acctBadge:empty { display: none; }
+    .acctBadge[data-tone="yellow"] { background: var(--tag-yellow-bg); color: var(--tag-yellow-text); }
+    .acctBadge[data-tone="green"], .acctBadge.linked { background: var(--tag-green-bg); color: var(--tag-green-text); }
 
     /* 對話框（同網站 Modal：遮罩＋置中卡片、右上角 ✕） */
     dialog.acctModal { box-sizing: border-box; width: calc(100% - 28px); max-width: 420px; max-height: calc(100% - 28px); overflow-y: auto;
@@ -130,28 +157,23 @@
     </section>
     <p id="accountError" class="acctErr" role="alert"></p>
     <div id="accountDetails" hidden>
-      <section class="acctCard" aria-labelledby="accountTitle">
-        <h1 id="accountTitle" class="acctTitle"></h1>
-        <div class="acctSection">
-          <div id="emailLabel" class="acctLabel"></div>
+      <section id="accountInfo" class="acctCard acctInfo">
+        <span id="accountAvatar" class="acctAvatar" aria-hidden="true"></span>
+        <div class="acctWho">
           <div id="accountEmail" class="acctValue"></div>
-          <p id="accountLimit" class="acctMeta" hidden></p>
+          <span id="accountState" class="acctBadge"></span>
         </div>
-        <div class="acctSection">
-          <div id="identityTitle" class="acctLabel"></div>
+        <div id="accountActions" class="acctActions"></div>
+      </section>
+      <div id="accountTabs" class="acctTabs" role="tablist"></div>
+      <div id="accountExtras">
+        <section id="panel-links" class="acctCard" role="tabpanel" aria-labelledby="tab-links">
           <ul id="identityList" class="acctIdentities"></ul>
           <p id="identityHint" class="acctMeta" hidden></p>
-        </div>
-        <div class="acctSection">
-          <div id="accountActions" class="acctActions"></div>
-        </div>
-      </section>
-      <div id="accountExtras"></div>
-      <section class="acctCard acctDanger" aria-labelledby="deleteTitle">
-        <h2 id="deleteTitle" class="acctTitle"></h2>
-        <p id="deleteLead" class="acctText"></p>
-        <div id="deleteActions" class="acctBtns"></div>
-      </section>
+          <p id="accountLimit" class="acctMeta" hidden></p>
+        </section>
+      </div>
+      <div id="deleteActions" class="acctDeleteRow"></div>
     </div>
   </main>
   <dialog id="accountDialog" class="acctModal" aria-labelledby="dialogTitle">

@@ -82,6 +82,8 @@ function setRichText(el, str) {
   }
   if (lastIndex < str.length) el.appendChild(document.createTextNode(str.slice(lastIndex)));
 }
+// 圓形頭像裡的字：email 的前兩個字元，大小寫照原樣
+function bbInitials(email) { return Array.from(String(email || "")).slice(0, 2).join(""); }
 function openTab(url) { try { chrome.tabs.create({ url: url }); } catch (e) { window.open(url, "_blank"); } }
 
 // ---- 獨立視窗（chrome.windows.create 的 popup 型）跟著內容調整大小 ----

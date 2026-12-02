@@ -614,8 +614,8 @@ function showCloudState() {
 showCloudState();
 try { chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && (ch.cloudAccount || ch.cloudSync)) showCloudState(); }); } catch (e) {}
 // 登入流程（功能開關 account_login）：底部固定一列（左邊登入狀態、右邊版號）、被伺服器登出的提示。關著時一切照舊
-// 未登入：「登入／註冊」開跟歡迎頁同一張登入卡片的小視窗（BBCloud.openLogin）；登入後：「會員管理」（開帳號視窗，滑過顯示完整 email）
-// ＋狀態標籤（選用模組的掛點 BBAccountHooks.decorateFooter 填）。兩個都是帶底線的文字按鈕，不顯示 email
+// 未登入：「登入／註冊」開跟歡迎頁同一張登入卡片的小視窗（BBCloud.openLogin）；登入後：圓形頭像（email 前兩個字元）＋開帳號視窗的按鈕
+// （滑過顯示完整 email）＋狀態標籤（選用模組的掛點 BBAccountHooks.decorateFooter 填），不顯示完整 email
 var accountLogin = false;
 var BROWSER_NAMES = { chrome: "Chrome", edge: "Edge", firefox: "Firefox", safari: "Safari" };
 document.getElementById("acctLoginBtn").textContent = t("loginOpen");
@@ -636,8 +636,12 @@ function showAccount() {
     var user = document.getElementById("acctUser");
     document.getElementById("acctLoginBtn").style.display = acc ? "none" : "";
     user.style.display = acc ? "" : "none";
+    var avatar = document.getElementById("acctAvatar");
+    avatar.style.display = acc ? "" : "none";
+    avatar.textContent = acc ? bbInitials(acc.email) : "";
     var state = document.getElementById("acctState");
     state.textContent = "";
+    state.removeAttribute("data-tone");
     if (!acc) return;
     var email = acc.email || "";
     user.title = email;

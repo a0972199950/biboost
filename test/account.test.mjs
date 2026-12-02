@@ -49,7 +49,7 @@ test("opening requests /me; renders limits and linked providers and passes the u
   const env = boot({
     routes: { "GET /me": () => [200, data] },
     optional: async (win) => {
-      win.BBAccountHooks = { renderAccountExtras: (node, account) => { result = plain(account); node.textContent = "extra content"; } };
+      win.BBAccountHooks = { renderAccountExtras: (view, account) => { result = plain(account); view.tab("extra", "Extra").textContent = "extra content"; } };
     }
   });
   await env.settle(35);
@@ -64,7 +64,8 @@ test("opening requests /me; renders limits and linked providers and passes the u
   assert.match($(env, "#identityHint").textContent, /at least one/);
   assert.equal(byText(env, "Unlink"), undefined);
   assert.deepEqual(result, data);
-  assert.equal($(env, "#accountExtras").textContent, "extra content");
+  assert.equal($(env, "#panel-extra").textContent, "extra content");
+  assert.equal($(env, "#accountAvatar").textContent, "me", "the first two characters of the email, as typed");
   $(env, "[aria-label='Link LINE']").click();
   await env.settle(30);
   assert.equal(env.storage.cloudAuthPending.back, "account.html");
@@ -260,31 +261,71 @@ test("a deletion failure rereads the preview and allows cancelling the failed re
   env.close();
 });
 
-test("sign out of all devices waits for a successful server response; local sign-out works offline", async () => {
-  let all = false;
-  const env = boot({
-    routes: {
-      "POST /auth/logout-all": () => all ? [200, { ok: true, revoked: 3 }] : [503, { error: "unavailable" }]
-    }
-  });
+test("the account card signs out of this device only, and works offline", async () => {
+  const env = boot({ routes: { "POST /auth/logout": () => { throw new TypeError("offline"); } } });
   await env.settle(25);
-  click(env, "Sign out of all devices");
-  $(env, "#dialogActions button.dangerSolid").click();
-  await env.settle(25);
-  assert.match($(env, "#dialogError").textContent, /unavailable/);
-  assert.equal(env.storage.cloudAccount.token, account.token);
-  all = true;
-  $(env, "#dialogActions button.dangerSolid").click();
+  assert.deepEqual([...env.document.querySelectorAll("#accountInfo button")].map((b) => b.textContent), ["Sign out"]);
+  assert.equal(byText(env, "Sign out of all devices"), undefined);
+  click(env, "Sign out");
   await env.settle(25);
   assert.equal(env.storage.cloudAccount, undefined);
   assert.deepEqual(env.closedTabs, [7]);
   env.close();
+});
 
-  const offline = boot({ routes: { "POST /auth/logout": () => { throw new TypeError("offline"); } } });
-  await offline.settle(25);
-  click(offline, "Sign out");
-  await offline.settle(25);
-  assert.equal(offline.storage.cloudAccount, undefined);
-  assert.deepEqual(offline.closedTabs, [7]);
-  offline.close();
+const tabs = (env) => [...env.document.querySelectorAll("[role=tab]")].map((b) => [b.textContent, b.getAttribute("aria-selected")]);
+const withTab = (views) => async (win) => {
+  win.BBAccountHooks = { renderAccountExtras: (view) => {
+    views.push(view);
+    view.tab("extra", "Extra").textContent = "extra content";
+    view.status("Label", "green");
+  } };
+};
+const hidden = (env) => ["#panel-links", "#panel-extra"].map((id) => $(env, id).hidden);
+
+test("an optional module can register a tab and a status label; ?tab= picks the open one", async () => {
+  const env = boot({ query: "?tab=extra", optional: withTab([]) });
+  await env.settle(35);
+  assert.deepEqual(tabs(env), [["Linked accounts", "false"], ["Extra", "true"]]);
+  assert.deepEqual(hidden(env), [true, false]);
+  assert.equal($(env, "#accountState").textContent, "Label");
+  assert.equal($(env, "#accountState").dataset.tone, "green");
+  $(env, "#tab-links").click();
+  assert.deepEqual(hidden(env), [false, true]);
+  env.close();
+});
+
+test("without ?tab= (or with an unknown one) the linked accounts tab is shown", async () => {
+  for (const query of ["", "?tab=nothing"]) {
+    const env = boot({ query, optional: withTab([]) });
+    await env.settle(35);
+    assert.deepEqual(tabs(env).map(([, selected]) => selected), ["true", "false"], query);
+    env.close();
+  }
+});
+
+test("reloading the account rebuilds the tabs and keeps the chosen one; the old view stops working", async () => {
+  const views = [];
+  const env = boot({ next: { kind: "unlink", provider: "google" }, query: `?continue=${state}&tab=extra`, optional: withTab(views),
+    routes: { "POST /auth/unlink": () => [200, { account: { identities: me.identities } }] } });
+  await env.settle(60);
+  assert.equal(views.length, 2);
+  assert.equal(views[0].isConnected, false);
+  views[0].tab("late", "Late").textContent = "stale";
+  views[0].status("Stale", "yellow");
+  assert.deepEqual(tabs(env), [["Linked accounts", "false"], ["Extra", "true"]]);
+  assert.equal($(env, "#accountState").textContent, "Label");
+  env.close();
+});
+
+test("the delete entry is a quiet button at the bottom; the warning lives in its dialog", async () => {
+  const env = boot({ routes: { "GET /me/deletion": () => [200, preview()] } });
+  await env.settle(25);
+  const open = byText(env, "I want to delete my account");
+  assert.equal(open.className, "acctDeleteLink");
+  assert.doesNotMatch($(env, "#accountDetails").textContent, /is permanent/);
+  open.click();
+  await env.settle(25);
+  assert.match($(env, "#dialogBody").textContent, /is permanent/);
+  env.close();
 });

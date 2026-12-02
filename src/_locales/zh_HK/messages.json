@@ -1097,6 +1097,9 @@
   "accountMethods": {
     "message": "登入方式"
   },
+  "accountTabLinks": {
+    "message": "帳戶綁定"
+  },
   "accountKeepOne": {
     "message": "最少要保留一種登入方式。"
   },
