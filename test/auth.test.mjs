@@ -244,8 +244,30 @@ describe("account window sign-ins and failures", () => {
     assert.equal(env.storage.cloudAccount.token, TOKEN);
     release();
     await env.settle(20);
-    assert.deepEqual(hookCall, { back: "welcome.html?login=1", email: "me@example.com" });
+    assert.deepEqual(hookCall, { back: "welcome.html?login=1", email: "me@example.com", isNewAccount: false });
     env.close();
+  });
+  test("the post-login hook is told when the account was just created, from the redirect and from the code step", async () => {
+    const done = { status: "signed_in", token: TOKEN, account: { email: "me@example.com" }, isNewAccount: true };
+    for (const direct of [true, false]) {
+      let hookCall;
+      const env = bootAuth({
+        query: direct ? `?code=c1&state=${STATE}` : "",
+        pending: direct ? { back: "welcome.html" } : null,
+        storage: direct ? {} : { cloudAuthFlow: { api: API, back: "welcome.html", provider: "line", flow: FLOW, flowExpiresAt: SOON(), status: "code_sent", email: "me@example.com", resendAvailableAt: 0 } },
+        exchange: () => [200, done],
+        flows: { verify: () => [200, done] }
+      });
+      env.window.BBAccountHooks = { afterSignIn: (ctx) => { hookCall = plain(ctx); } };
+      await env.settle(40);
+      if (!direct) {
+        $(env, "#authPanel input").value = "123456";
+        click(env, "Verify");
+        await env.settle(40);
+      }
+      assert.deepEqual(hookCall, { back: "welcome.html", email: "me@example.com", isNewAccount: true });
+      env.close();
+    }
   });
   test("re-login with a method this account doesn't have", async () => {
     const env = bootAuth({ pending: { provider: "apple", purpose: "reauth", back: "account.html" }, storage: { cloudAccount: { api: API, token: TOKEN, email: "me@example.com" } }, exchange: () => [403, { error: "reauth_identity_mismatch" }] });

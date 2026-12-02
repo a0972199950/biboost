@@ -51,13 +51,13 @@ function button(cls, text, onClick) {
 }
 
 // ---- 登入成功、失敗 ----
-function signedIn(back, email) {
+function signedIn(back, email, isNewAccount) {
   clearTimeout(expiryTimer);
   drop("cloudAuthFlow").then(function () {
     return typeof BBFeatures !== "undefined" && BBFeatures.optional ? BBFeatures.optional().catch(function () {}) : null;
   }).then(function () {
     var hooks = window.BBAccountHooks;
-    return hooks && typeof hooks.afterSignIn === "function" ? hooks.afterSignIn({ back: back, email: email }) : null;
+    return hooks && typeof hooks.afterSignIn === "function" ? hooks.afterSignIn({ back: back, email: email, isNewAccount: !!isNewAccount }) : null;
   }).catch(function () {}).then(function () {
     var u = backUrlOf(back);
     if (u) { location.replace(u); return; }
@@ -157,7 +157,7 @@ function sendStep(f, card, errBox, run, next, done) {
   card.querySelectorAll("button,input").forEach(function (x) { x.disabled = true; });
   errBox.textContent = "";
   run().then(function (j) {
-    if (j && j.status === "signed_in") { if (done) done(); else signedIn(f.back, j.email); return; }
+    if (j && j.status === "signed_in") { if (done) done(); else signedIn(f.back, j.email, j.isNewAccount); return; }
     if (!j || !j.status) throw Object.assign(new Error("bad_response"), { code: "bad_response" });
     applyStep(f, j);
     return saveFlow(f).then(function () { next(j); });
@@ -274,7 +274,7 @@ function renderLink(f) {
     var optional = back === "account.html" && typeof BBFeatures !== "undefined" && BBFeatures.optional
       ? BBFeatures.optional().catch(function () {}) : null;
     Promise.resolve(optional).then(function () { return BBCloud.finishLogin(params); }).then(function (r) {
-      if (r.status === "signed_in") return r.isIdentityAdded ? joined(r.provider) : signedIn(r.back, r.email);
+      if (r.status === "signed_in") return r.isIdentityAdded ? joined(r.provider) : signedIn(r.back, r.email, r.isNewAccount);
       if (r.status === "email_required" || r.status === "link_confirmation_required") {
         var f = applyStep({ api: r.api, back: r.back, provider: r.provider }, r.flow);
         return saveFlow(f).then(function () { showFlow(f); });

@@ -319,7 +319,7 @@ describe("email verification steps", () => {
     assert.equal(no.status, "email_required");
     assert.deepEqual(srv.calls.at(-1).body, { flow: FLOW, accept: false });
     const done = await C.flowVerify(FLOW, "123456", API);
-    assert.deepEqual(plain(done), { status: "signed_in", email: "me@example.com" });
+    assert.deepEqual(plain(done), { status: "signed_in", email: "me@example.com", isNewAccount: false });
     assert.deepEqual(srv.calls.at(-1).body, { flow: FLOW, code: "123456" });
     assert.deepEqual(env.storage.cloudAccount, { api: API, token: TOKEN, email: "me@example.com" });
     env.close();

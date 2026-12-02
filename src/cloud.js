@@ -252,7 +252,7 @@ var BBCloud = (function () {
     });
   }
   // auth.html：網址上的 { code, state, error } → 換 token。回傳 { status, back, purpose, provider, ... }：
-  //   signed_in（email、isIdentityAdded＝這次剛把登入方式加進既有帳號）：已存好帳號
+  //   signed_in（email、isIdentityAdded＝這次剛把登入方式加進既有帳號、isNewAccount＝這次剛建的帳號）：已存好帳號
   //   email_required、link_confirmation_required（flow＝伺服器的回應）：要做 email 驗證
   //   reauthenticated（expiresAt）、linked（account）：重新登入、加入登入方式完成
   // 錯誤：伺服器的代碼（bad_code、reauth_identity_mismatch…）；登入方式已被別的帳號使用一律 merge_not_supported（不做合併）
@@ -285,7 +285,7 @@ var BBCloud = (function () {
           if (p.accountProof) {
             out.continuation = { state: p.state, accountProof: p.accountProof, after: p.after };
           }
-          if (st === "signed_in") return saveSignedIn(p.api, j).then(function (email) { out.email = email; out.isIdentityAdded = j.isIdentityAdded === true; return out; });
+          if (st === "signed_in") return saveSignedIn(p.api, j).then(function (email) { out.email = email; out.isIdentityAdded = j.isIdentityAdded === true; out.isNewAccount = j.isNewAccount === true; return out; });
           if (st === "email_required" || st === "link_confirmation_required") { out.flow = j; out.api = p.api; return out; }
           if (st === "reauthenticated") { out.expiresAt = j.expiresAt || 0; return out; }
           if (st === "linked") { out.account = j.account || null; return out; }
@@ -301,14 +301,14 @@ var BBCloud = (function () {
     });
   }
   // email 驗證（auth.html）：POST /auth/flows/<step>。一次只送一個（同一步送兩次伺服器回 409 flow_state）。
-  // 完成登入（signed_in）就存帳號，回傳 { status: "signed_in", email }；其他回傳伺服器的回應
+  // 完成登入（signed_in）就存帳號，回傳 { status: "signed_in", email, isNewAccount }；其他回傳伺服器的回應
   function flowStep(step, body, api) {
     return Promise.all([bbIsDevBuild(), get("devCodeSecret")]).then(function (a) {
       // 測試環境的驗證碼：只有開發版、而且本機設了 devCodeSecret 才帶（正式建置一律不帶）
       var headers = a[0] && a[1].devCodeSecret ? { "X-BB-Dev-Code-Secret": String(a[1].devCodeSecret) } : undefined;
       return request("POST", "/auth/flows/" + step, body, undefined, headers);
     }).then(function (j) {
-      if (j && j.status === "signed_in") return apiBase().then(function (cur) { return saveSignedIn(api || cur, j); }).then(function (email) { return { status: "signed_in", email: email }; });
+      if (j && j.status === "signed_in") return apiBase().then(function (cur) { return saveSignedIn(api || cur, j); }).then(function (email) { return { status: "signed_in", email: email, isNewAccount: j.isNewAccount === true }; });
       return j || {};
     });
   }
