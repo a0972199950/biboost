@@ -2,7 +2,7 @@
 // 功能開關 account_login 關著：完全照舊（歡迎詞＋「開始使用」）。
 // account_login 開著（只看開關本身，不經過 check 的其他判斷：那些判斷可能要先登入）：最下面的「開始使用」換成登入卡片（cloud-ui.js 的 fresh 模式）：
 //   未登入：「登入或註冊」＋Google／Apple／LINE 登入＋灰色的「取消」（關掉視窗、以未登入的狀態打開 popup）
-//   登入後（同一個視窗換頁回來）：不再顯示歡迎的部分，「登入成功／已登入：email」＋「開始使用」；
+//   登入後（同一個視窗換頁回來）：歡迎詞與賣點不再顯示（開場動畫照播），「登入成功／已登入：email」＋「開始使用」；
 //     雲端有備份（cloud_sync 開著才問）才多一顆主色的「恢復備份」，這時「開始使用」是灰色的。
 //     cloud_sync 開著但 BBFeatures.check 回「不能用」時「恢復備份」照樣出現，由 BBFeatures.mark 畫上鎖頭（登入按鈕不畫）。
 // welcome.html?login=1：popup 的「登入／註冊」開的小視窗，只有登入卡片（沒有開場動畫與賣點）；登入完不問恢復，直接關視窗、打開 popup。
@@ -48,8 +48,11 @@ function start() {
 }
 $("startBtn").addEventListener("click", start);
 
-// 已登入（登入完換回這頁）與登入小視窗：歡迎的部分收起來
-function showWelcome(signedIn) { $("welcomeHero").hidden = LOGIN_ONLY || !!signedIn; }
+// 已登入（登入完換回這頁）：歡迎詞與賣點收起來，只留開場動畫的圖示。登入小視窗整塊不顯示
+function showWelcome(signedIn) {
+  $("welcomeHero").hidden = LOGIN_ONLY;
+  $("welcomeTitle").hidden = $("welcomeBody").hidden = !!signedIn;
+}
 showWelcome(false);
 BBCloud.status().then(function (st) { showWelcome(st.account); });
 chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.cloudAccount) showWelcome(ch.cloudAccount.newValue); });

@@ -60,7 +60,7 @@
       --promo-border: #b3e6f8;
       --promo-text: #61666d;
       --top-bar: #fb7299;
-      /* 黑白按鈕：淺色主題黑底白字（右上角進階設定、底部的帳號按鈕與頭像），深色主題反過來 */
+      /* 黑／白：右上角進階設定與底部帳號按鈕的框線和文字、頭像的底色；淺色主題用黑、深色主題用白 */
       --solid-bg: #18191c;
       --solid-text: #fff;
       /* 狀態標籤：淺色底＋深色字（灰／黃／綠） */
@@ -732,13 +732,13 @@
       line-height: 1;
     }
 
-    /* 登入後的帳號按鈕：黑白配色同頭像 */
+    /* 登入後的帳號按鈕：透明底，框線與文字淺色主題黑色、深色主題白色 */
     button.acctManage {
       padding: 5px 11px;
       border: 1px solid var(--solid-bg);
       border-radius: 8px;
-      background: var(--solid-bg);
-      color: var(--solid-text);
+      background: transparent;
+      color: var(--solid-bg);
       font: inherit;
       font-size: 12.5px;
       font-weight: 600;
@@ -748,7 +748,13 @@
     }
 
     button.acctManage:hover {
-      opacity: .84;
+      background: color-mix(in srgb, var(--solid-bg) 12%, transparent);
+    }
+
+    button.acctManage:focus-visible {
+      background: color-mix(in srgb, var(--solid-bg) 12%, transparent);
+      outline: 2px solid var(--solid-bg);
+      outline-offset: 2px;
     }
 
     /* 「登入／註冊」：帶底線的文字按鈕 */
@@ -1767,13 +1773,19 @@
       cursor: pointer;
       border-radius: 14px;
       border: 1px solid var(--solid-bg);
-      background: var(--solid-bg);
-      color: var(--solid-text);
+      background: transparent;
+      color: var(--solid-bg);
       font-weight: 600;
     }
 
     button.iconBtn:hover {
-      opacity: .84;
+      background: color-mix(in srgb, var(--solid-bg) 12%, transparent);
+    }
+
+    button.iconBtn:focus-visible {
+      background: color-mix(in srgb, var(--solid-bg) 12%, transparent);
+      outline: 2px solid var(--solid-bg);
+      outline-offset: 2px;
     }
 
     button.iconBtn svg {

@@ -135,8 +135,10 @@ describe("sign-in that needs an email", () => {
 
 describe("email already belongs to an account", () => {
   const LINK = () => [200, { status: "link_confirmation_required", flow: FLOW, flowExpiresAt: SOON(), provider: "line", email: "me@example.com" }];
-  test("'Add to this account' confirms and signs in", async () => {
+  test("'Add to this account' confirms, signs in and hands off to the account window like adding a method there", async () => {
+    let hooked = 0;
     const env = bootAuth({ pending: { provider: "line" }, exchange: LINK, flows: { confirm: (b) => (b.accept ? [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } }] : [500, {}]) } });
+    env.window.BBAccountHooks = { afterSignIn: () => { hooked++; } };
     await env.settle(40);
     assert.equal(head(env), "This email already has a BiBoost account");
     assert.equal(lead(env), "Add this LINE sign-in method to the account for me@example.com?");
@@ -145,6 +147,12 @@ describe("email already belongs to an account", () => {
     await env.settle(40);
     assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, accept: true });
     assert.equal(env.storage.cloudAccount.token, TOKEN);
+    const { expiresAt, state, ...after } = plain(env.storage.cloudAfter);
+    assert.ok(expiresAt > Date.now());
+    assert.match(state, /^[\w-]{32}$/);
+    assert.deepEqual(after, { kind: "linked", provider: "line", accountProof: proof });
+    assert.equal(hooked, 0, "not treated as a brand-new sign-in");
+    assert.equal("cloudAuthFlow" in env.storage, false);
     env.close();
   });
   test("'Use a different email' goes back to the email step (empty when nothing was suggested)", async () => {

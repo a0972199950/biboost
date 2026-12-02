@@ -751,7 +751,10 @@ describe("welcome page: sign-in and cloud sync switches", () => {
 
   test("sign-in on, signed in: 'You're signed in' and 'Get started'; never asks the cloud", async () => {
     const { env, srv } = await bootWelcome({ features: { account_login: { enabled: true } }, storage: ACCOUNT, docs: BACKUP });
-    assert.equal($(env, "#welcomeHero").hidden, true);
+    assert.equal($(env, "#welcomeHero").hidden, false);
+    assert.ok($(env, "#hero svg.wh"), "the opening animation also plays on the 'Get started' step");
+    assert.equal($(env, "#welcomeTitle").hidden, true);
+    assert.equal($(env, "#welcomeBody").hidden, true);
     assert.equal($(env, "#cloudPanel .bbcTitle").textContent, "You're signed in");
     assert.match($(env, "#cloudPanel").textContent, /Signed in as me@example\.com/);
     assert.deepEqual(btnTexts(env), []);

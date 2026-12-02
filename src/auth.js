@@ -4,7 +4,8 @@
 //   這個登入方式還沒有帳號 → 選「註冊帳號」或「使用其他登入方式」→ 輸入 email（寄出前可以改）→ 輸入驗證碼（重寄、換一個 email＝回登入卡片）；
 //   email 已經有帳號 → 加入到這個帳號／改用其他 email（回到輸入 email）／使用其他登入方式。一次只送一個請求。
 // 重新登入、加入登入方式完成：換回 back（加入的結果記在 cloudAfter，帳號視窗接著顯示）。
-// 登入成功後先交給選用模組的掛點（BBAccountHooks.afterSignIn），再換回 back。
+//   「加入到這個帳號」確認後也走同一條路：換到帳號視窗顯示已加入。
+// 其他登入成功後先交給選用模組的掛點（BBAccountHooks.afterSignIn），再換回 back。
 // 沒有 back 的舊入口（popup 的小視窗）：請 background 關掉這個視窗、重新打開 popup 並開雲端備份視窗；
 //   打不開 popup（Firefox 等）才在這個視窗顯示雲端備份面板，備份、還原完成或按「關閉」就把這個視窗關掉。
 // 網址上的 code 用完就從網址列拿掉（重新整理也不會再送一次）
@@ -139,14 +140,24 @@ function showFlow(f, devCode) {
   if (f.status === "link_confirmation_required") return renderLink(f);
   flowGone(f);
 }
-// 送出一步：一次只送一個；成功交給 next，留在原步驟的錯誤顯示在 errBox，作廢的錯誤換成「請重新登入」
-function sendStep(f, card, errBox, run, next) {
+// 這個登入方式加進了既有帳號、也登入了：跟在帳號視窗按「綁定」完成後一樣，換到帳號視窗顯示結果
+function joined(provider) {
+  clearTimeout(expiryTimer);
+  var state = Array.from(crypto.getRandomValues(new Uint8Array(16)), function (n) { return (256 + n).toString(16).slice(1); }).join("");
+  drop("cloudAuthFlow").then(BBCloud.account).then(function (acc) {
+    return BBCloud.challengeOf(acc.token);
+  }).then(function (proof) {
+    return accountReturn({ status: "linked", provider: provider, back: "account.html", continuation: { state: state, accountProof: proof } });
+  }).catch(function (e) { fail(e, "account.html"); });
+}
+// 送出一步：一次只送一個；完成登入交給 done（沒給＝照一般登入），其他成功交給 next，留在原步驟的錯誤顯示在 errBox，作廢的錯誤換成「請重新登入」
+function sendStep(f, card, errBox, run, next, done) {
   if (card.dataset.busy) return;
   card.dataset.busy = "1";
   card.querySelectorAll("button,input").forEach(function (x) { x.disabled = true; });
   errBox.textContent = "";
   run().then(function (j) {
-    if (j && j.status === "signed_in") { signedIn(f.back, j.email); return; }
+    if (j && j.status === "signed_in") { if (done) done(); else signedIn(f.back, j.email); return; }
     if (!j || !j.status) throw Object.assign(new Error("bad_response"), { code: "bad_response" });
     applyStep(f, j);
     return saveFlow(f).then(function () { next(j); });
@@ -234,7 +245,7 @@ function renderLink(f) {
   var c = card();
   var err = el("p", "authErr");
   c.appendChild(button("authBtn primary", t("authLinkAccept"), function () {
-    sendStep(f, c, err, function () { return BBCloud.flowConfirm(f.flow, true, f.api); }, function () { showFlow(f); });
+    sendStep(f, c, err, function () { return BBCloud.flowConfirm(f.flow, true, f.api); }, function () { showFlow(f); }, function () { joined(f.provider); });
   }));
   c.appendChild(button("authBtn", t("authLinkDecline"), function () {
     sendStep(f, c, err, function () {

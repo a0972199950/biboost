@@ -32,6 +32,10 @@
     .top b { display: block; font-size: 16px; line-height: 1.25; }
     .top small { display: block; color: var(--muted); font-size: 12px; line-height: 1.3; }
     main { max-width: 400px; margin: 0 auto; padding: 28px 16px 40px; text-align: center; }
+    :lang(ja) { word-break: auto-phrase; line-break: strict; }
+    :lang(ko) { word-break: keep-all; }
+    /* 標題與說明換行時兩行長度平均，不會只剩一兩個字掉到下一行；很長的 email 放不下一行時才從中間斷 */
+    h1, .lead { text-wrap: balance; overflow-wrap: break-word; }
     h1 { font-size: 20px; margin: 0 0 6px; }
     .lead { color: var(--muted); margin: 0 0 18px; }
     .lead:empty { display: none; }

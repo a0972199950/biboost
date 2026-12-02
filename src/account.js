@@ -290,11 +290,18 @@
       run(function () { return startAuth(provider, "link"); });
     }, "slim", t("accountAdd") + " " + names[provider]);
   }
+  // email 放不下一行時只在 @ 前面換行；單一段還是太長就用省略號（滑過看完整的）
+  function showEmail(email) {
+    var box = $("accountEmail"), at = String(email || "").lastIndexOf("@");
+    box.textContent = "";
+    box.title = email || "";
+    (at > 0 ? [email.slice(0, at), email.slice(at)] : [email || ""]).forEach(function (part) { add(box, "span", part); });
+  }
   async function loadAccount() {
     var account = await call("GET", "/me");
     if (sessionChanged) return;
     requireResponse(account && Array.isArray(account.identities));
-    $("accountEmail").textContent = account.email || session.email;
+    showEmail(account.email || session.email);
     $("accountAvatar").textContent = bbInitials(account.email || session.email);
     var limit = $("accountLimit"), summary = account.session;
     limit.hidden = !(summary && Number.isInteger(summary.maxSessions) && summary.maxSessions > 0);
