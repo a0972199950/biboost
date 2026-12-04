@@ -163,7 +163,7 @@ var BBFeatures = (function () {
   }
 
   // 選用模組按順序載入；頁面額外的帳號掛點不存在時，仍可使用前面載入的模組。
-  var OPTIONAL = { scripts: ["private/membership.js", "private/lock.js", "private/guard.js", "private/account-extras.js"], styles: ["private/lock.css"] };
+  var OPTIONAL = { scripts: ["private/membership.js", "private/lock.js", "private/guard.js", "private/account-extras.js", "private/advanced-extras.js"], styles: ["private/lock.css"] };
   function loadOptionalScript(src) {
     return new Promise(function (resolve) {
       var script = document.createElement("script");

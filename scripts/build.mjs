@@ -99,9 +99,12 @@ async function buildTarget(name, manifestFile) {
   // 有私人模組時把它列進 background.scripts（background.js 之前）；沒有就照原樣
   const packed = prodManifest(manifest);
   const bgScripts = packed.background && packed.background.scripts;
-  if (Array.isArray(bgScripts) && entries.has("private/membership.js") && !bgScripts.includes("private/membership.js")) {
-    const at = bgScripts.indexOf("background.js");
-    bgScripts.splice(at < 0 ? bgScripts.length : at, 0, "private/membership.js");
+  if (Array.isArray(bgScripts)) {
+    for (const rel of ["private/membership.js", "private/background-extras.js"]) {
+      if (!entries.has(rel) || bgScripts.includes(rel)) continue;
+      const at = bgScripts.indexOf("background.js");
+      bgScripts.splice(at < 0 ? bgScripts.length : at, 0, rel);
+    }
   }
   const override = new Map([
     ["changelog.json", changelogBuf],

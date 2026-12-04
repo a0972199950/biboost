@@ -1892,6 +1892,9 @@
     if (!j || typeof j !== "object") return false;
     if (j.code === -10403) return true;
     if (j.code !== 0) return false;
+    // pgc/player/web/v2/playurl 也可能是 code 0、play_check.limit_play_reason 為 AREA_LIMIT
+    var r = j.result || j.data;
+    if (r && r.play_check && r.play_check.limit_play_reason === "AREA_LIMIT") return true;
     return hasAreaLimitPanel(j.data && j.data.plugins) || hasAreaLimitPanel(j.result && j.result.plugins);
   }
   function noteBlocked(j) {
@@ -2096,6 +2099,12 @@
   }
 
   installHooks(); // 速度量测在总开关开着时启用；CDN 改写只在 ACTIVE 时生效
+  // 同一頁的其他腳本（選用模組）自己拿到的播放資料，也照目前的節點改寫：同步呼叫、直接改傳進來的物件，回傳有沒有改
+  try {
+    Object.defineProperty(window, Symbol.for("bbcdn.rewritePlayurl"), {
+      value: function (obj) { return ACTIVE ? rewriteRoot(obj, "module") : false; }
+    });
+  } catch (e) {}
   debug.hookAt = Math.round(performance.now());
   try {
     // hook 裝好前頁面已經打過 playurl → 那份 playurl 沒被改寫（document_start 通常趕得上，趕不上就是競態 bug）
