@@ -280,7 +280,68 @@ describe("401 handling", () => {
       assert.equal("cloudSignedOut" in env.storage, false);
       env.close();
     });
+    test(`${code}: remembers that the server rejected this login, and only once`, async () => {
+      const { env, C, srv } = boot({ storage: { ...ACCOUNT, ...SETTINGS } });
+      srv.authReply = (p) => p === "/me/settings" ? [401, { error: code }] : null;
+      assert.equal(await C.sessionRejected(), false);
+      await assert.rejects(C.backup());
+      const mark = env.storage.cloudSessionRejected;
+      assert.equal(mark.api, API);
+      assert.equal(mark.code, code);
+      assert.match(mark.session, /^[0-9a-f]{64}$/);
+      assert.notEqual(mark.session, TOKEN, "only the hash is stored");
+      assert.equal(await C.sessionRejected(), true);
+      let writes = 0;
+      env.window.chrome.storage.onChanged.addListener((ch) => { if (ch.cloudSessionRejected) writes++; });
+      await assert.rejects(C.backup());
+      await env.settle(10);
+      assert.equal(writes, 0, "an existing mark is not rewritten");
+      env.close();
+    });
   }
+  test("a 401 for a token that isn't the current login is not a rejected login", async () => {
+    const { env, C } = boot({ storage: ACCOUNT });
+    await assert.rejects(C.requestWithToken("GET", "/ext/state", undefined, "x.y.z"), { code: "bad_token" });
+    assert.equal("cloudSessionRejected" in env.storage, false);
+    assert.equal(await C.sessionRejected(), false);
+    env.close();
+  });
+  test("5xx and network errors don't count as a rejected login", async () => {
+    const { env, C, srv } = boot({ storage: ACCOUNT });
+    srv.authReply = (p) => p === "/me" ? [503, { error: "unavailable" }] : null;
+    await assert.rejects(C.authed("GET", "/me"), { code: "unavailable" });
+    srv.down = true;
+    await assert.rejects(C.authed("GET", "/me"), { code: "network" });
+    assert.equal("cloudSessionRejected" in env.storage, false);
+    env.close();
+  });
+  test("a new login no longer counts as rejected; logging out clears the mark", async () => {
+    const { env, C, srv } = boot({ storage: ACCOUNT });
+    srv.authReply = (p) => p === "/me" ? [401, { error: "bad_token" }] : null;
+    await assert.rejects(C.authed("GET", "/me"));
+    assert.equal(await C.sessionRejected(), true);
+    env.storage.cloudAccount = { api: API, token: "c".repeat(64), email: "me@example.com" };
+    assert.equal(await C.sessionRejected(), false);
+    await C.logout();
+    assert.equal("cloudSessionRejected" in env.storage, false);
+    env.close();
+  });
+  test("relogin clears the local login without waiting for the server, then opens the sign-in window", async () => {
+    const { env, C, srv } = boot({ storage: { ...ACCOUNT, cloudSessionRejected: { api: API, session: "x", code: "bad_token", at: 1 } } });
+    let release, logoutCalls = 0;
+    const handle = srv.handle;
+    env.fetchHandler = (url, init) => new URL(url).pathname === "/auth/logout" ? (logoutCalls++, new Promise((r) => { release = () => r(handle(url, init)); })) : handle(url, init);
+    const opened = [];
+    env.window.chrome.windows = { create: (o, cb) => { opened.push(o.url); cb && cb({ id: 1 }); } };
+    assert.match(await C.relogin(), /welcome\.html\?login=1$/);
+    assert.equal("cloudAccount" in env.storage, false);
+    assert.equal("cloudSessionRejected" in env.storage, false);
+    await env.settle(10);
+    assert.equal(logoutCalls, 1, "the server is still told to revoke the session");
+    assert.ok(opened.some((u) => /welcome\.html\?login=1/.test(u)), JSON.stringify(opened));
+    release();
+    env.close();
+  });
   test("a late answer for an old token doesn't sign out the new login", async () => {
     const { env, C, srv } = boot({ storage: ACCOUNT });
     srv.authReply = (p) => {

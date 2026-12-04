@@ -10,7 +10,7 @@
 //   popup 開一個小視窗顯示同一張登入卡片（welcome.html?login=1，openLogin），登入完關掉視窗、打開 popup。
 //   不用瀏覽器的 identity API（要多一個權限、Safari 沒有）；auth.html 在 manifest 的 web_accessible_resources 開給 api.biboost.app。
 //   PKCE：只有發起登入的這個擴充知道 code_verifier，別人攔到 code 也換不到 token。
-// 401：只有伺服器確定撤銷登入的四種代碼（SIGNED_OUT）才清掉本機的登入並記下原因（cloudSignedOut），其他 401 當成這次連不上。
+// 401：只有伺服器確定撤銷登入的四種代碼（SIGNED_OUT）才清掉本機的登入並記下原因（cloudSignedOut），其他 401 不清登入，但記下伺服器不接受目前的登入（cloudSessionRejected）；連不上、5xx 都不算。
 // 備份內容（命名空間）：
 //   shared：customHosts（自訂節點列表）
 //   extension：EXT_FIELDS（設定、目前節點與國家、問題回報紀錄）
@@ -26,6 +26,7 @@
 //     back＝登入完要換回去的擴充頁面，例如 welcome.html；purpose：沒有＝登入、reauth、link）
 //   cloudAuthFlow：email 驗證進行中（auth.js 寫）；cloudAfter：回到帳號視窗後要接著做的事
 //   cloudSignedOut = { reason, at }：被伺服器登出的原因（deleted、displaced、expired、revoked），popup 顯示一次就刪
+//   cloudSessionRejected = { api, session, code, at }：伺服器用其他 401（bad_token、no_token、沒見過的）拒絕了目前的登入；session 是 token 的 SHA-256，換了登入就不算
 //   cloudSync = { auto, rev: { ns: n }, snap: { 欄位: JSON }, dirty: [欄位], lastUp, lastDown, lastErr }
 //   cloudAppliedAt：還原（從雲端恢復設定）寫進本機的時間；popup 開著時看到它變了就重新載入，畫面才會是新的設定
 var BBCloud = (function () {
@@ -43,7 +44,7 @@ var BBCloud = (function () {
   // 伺服器確定撤銷登入的 401 代碼 → cloudSignedOut.reason。其他 401（no_token、bad_token、沒見過的）不清登入
   var SIGNED_OUT = { account_deleted: "deleted", session_displaced: "displaced", session_expired: "expired", session_revoked: "revoked" };
   // 清掉登入時一起刪的 key（雲端同步的狀態另外重設）
-  var LOGIN_KEYS = ["cloudAccount", "cloudAuthPending", "cloudAuthFlow", "cloudAfter", "cloudOpenOnPopup"];
+  var LOGIN_KEYS = ["cloudAccount", "cloudAuthPending", "cloudAuthFlow", "cloudAfter", "cloudOpenOnPopup", "cloudSessionRejected"];
 
   function get(keys) { return new Promise(function (r) { chrome.storage.local.get(keys, function (s) { r(s || {}); }); }); }
   function set(obj) { return new Promise(function (r) { chrome.storage.local.set(obj, function () { r(); }); }); }
@@ -77,7 +78,8 @@ var BBCloud = (function () {
             var code = (j && j.error) || "http_" + r.status;
             var err = CloudError(code, r.status);
             err.body = j;
-            if (signingOut || r.status !== 401 || !token || !Object.prototype.hasOwnProperty.call(SIGNED_OUT, code)) throw err;
+            if (signingOut || r.status !== 401 || !token) throw err;
+            if (!Object.prototype.hasOwnProperty.call(SIGNED_OUT, code)) return markRejected(api, token, code).then(function () { throw err; });
             // 只在這個 token 還是目前的登入時才清（登出再登入之後，舊 token 的請求晚回來不能把新的登入清掉）
             return clearLogin(SIGNED_OUT[code], token).then(function (cleared) {
               if (!cleared) throw err;
@@ -88,6 +90,40 @@ var BBCloud = (function () {
           });
         });
     });
+  }
+  // 其他 401 不清登入，但這個 token 是目前的登入時記下「伺服器不接受這個登入」（cloudSessionRejected），popup 改請使用者重新登入。
+  // 別的 token（例如帶權益憑證問 /ext/state）的 401 不算。只存 token 的雜湊，格式跟私人模組的 session 指紋一樣
+  function fingerprint(token) {
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)).then(function (hash) {
+      return Array.from(new Uint8Array(hash), function (byte) { return byte.toString(16).padStart(2, "0"); }).join("");
+    });
+  }
+  function markRejected(api, token, code) {
+    return get(["cloudAccount", "cloudSessionRejected"]).then(function (s) {
+      var acc = s.cloudAccount;
+      if (!acc || acc.api !== api || acc.token !== token) return;
+      return fingerprint(token).then(function (session) {
+        var old = s.cloudSessionRejected;
+        // 已經記過就不再寫，免得 storage 變動又觸發一輪更新
+        if (old && old.api === api && old.session === session) return;
+        return set({ cloudSessionRejected: { api: api, session: session, code: code, at: Date.now() } });
+      });
+    }).catch(function () {});
+  }
+  function sessionRejected() {
+    return Promise.all([apiBase(), get(["cloudAccount", "cloudSessionRejected"])]).then(function (a) {
+      var acc = a[1].cloudAccount, mark = a[1].cloudSessionRejected;
+      if (!acc || !acc.token || acc.api !== a[0] || !mark || mark.api !== a[0]) return false;
+      return fingerprint(acc.token).then(function (session) { return mark.session === session; });
+    });
+  }
+  // 「重新登入」：跟登出一樣先清掉本機的登入（伺服器那邊不等），再打開登入視窗
+  function relogin() {
+    return account().then(function (acc) {
+      if (!acc) return;
+      request("POST", "/auth/logout", {}, acc.token, undefined, undefined, true).catch(function () {});
+      return clearLogin("logout", acc.token);
+    }).then(function () { return openLogin(); });
   }
   // 登出的通知：私人模組在這裡清自己的 key。fn(reason)，reason 是 logout 或 cloudSignedOut 的原因；
   // 回傳的物件（可以是 Promise）會併進 cloudSignedOut（例如同時登入的上限）
@@ -543,7 +579,7 @@ var BBCloud = (function () {
   var api = {
     requestWithToken: request,
     apiBase: apiBase, account: account, status: status, loginUrl: loginUrl, startLogin: startLogin, finishLogin: finishLogin, logout: logout,
-    authed: authed, clearLogin: clearLogin,
+    authed: authed, clearLogin: clearLogin, sessionRejected: sessionRejected, relogin: relogin,
     openLogin: openLogin, providers: providers, flowEmail: flowEmail, flowVerify: flowVerify, flowConfirm: flowConfirm, onSignedOut: onSignedOut,
     clientInfo: clientInfo, LOGIN_PAGE: LOGIN_PAGE, PROVIDERS: PROVIDERS,
     remoteInfo: remoteInfo, backup: backup, restore: restore, setAuto: setAuto, push: push, onLocalChange: onLocalChange, attachBackground: attachBackground,
