@@ -150,6 +150,7 @@ def _mac_vpn_adapters():
 
 def _local_vpn_adapters():
     """預設路由（0.0.0.0/0、OpenVPN/WireGuard 常用的 0.0.0.0/1 + 128.0.0.0/1）走的網卡中，名稱像 VPN 的。
+    只算連線中（Status Up）的網卡：VPN 軟體關掉後 TAP 網卡會斷線，但它的預設路由可能還留在路由表裡（例如快帆的 TAP 網卡）。
     支援 Windows 與 Mac；其他系統回傳 []"""
     if sys.platform == "darwin":
         return _mac_vpn_adapters()
@@ -158,6 +159,7 @@ def _local_vpn_adapters():
     ps = ("Get-NetRoute -AddressFamily IPv4 -ErrorAction SilentlyContinue | "
           "Where-Object { $_.DestinationPrefix -in @('0.0.0.0/0','0.0.0.0/1','128.0.0.0/1') } | "
           "ForEach-Object { Get-NetAdapter -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue } | "
+          "Where-Object { $_.Status -eq 'Up' } | "
           "Select-Object -Unique Name, InterfaceDescription | ConvertTo-Json -Compress")
     out = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], timeout=20).strip()
     try:
