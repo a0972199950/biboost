@@ -461,6 +461,13 @@
           notice.textContent = errorText(e);
           empty.textContent = "";
           button(empty, t("accountRetry"), start, "primary");
+          // 伺服器不認這個登入（bad_token、no_token、沒見過的 401）時刻意不自動登出（cloud.js 的 SIGNED_OUT），
+          // 但要讓使用者自己登出，不然會卡在這裡。只清本機，伺服器的登出失敗也照清；清完由 storage 的變動換成未登入的畫面
+          if (e && e.status === 401 && !e.signedOut) {
+            button(empty, t("cloudLogout"), function (control) {
+              progress(control, run(function () { return BBCloud.logout(session.token); }));
+            });
+          }
           button(empty, t("cloudClose"), closeSelf);
           showOnly("empty");
           if (e && typeof e === "object") e.shown = true;

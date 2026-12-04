@@ -268,6 +268,35 @@ test("a deletion failure rereads the preview and allows cancelling the failed re
   env.close();
 });
 
+test("the server no longer knows this sign-in (bad_token, no_token, unknown 401): not signed out automatically, but the error offers Sign out, which clears it here even though the server call fails", async () => {
+  for (const code of ["bad_token", "no_token", "something_new"]) {
+    const env = boot({
+      storage: { cloudAuthFlow: {}, cloudOpenOnPopup: 1 },
+      routes: { "GET /me": () => [401, { error: code }], "POST /auth/logout": () => [401, { error: code }] }
+    });
+    await env.settle(35);
+    assert.match($(env, "#accountNotice").textContent, new RegExp(code), code);
+    assert.equal(env.storage.cloudAccount.token, account.token, "still signed in until the user chooses");
+    assert.deepEqual([...env.document.querySelectorAll("#accountEmpty button")].map((b) => b.textContent), ["Retry", "Sign out", "Close"], code);
+    const signOut = byText(env, "Sign out");
+    signOut.click();
+    assert.equal(signOut.getAttribute("aria-busy"), "true", code);
+    await env.settle(40);
+    for (const key of ["cloudAccount", "cloudAuthFlow", "cloudOpenOnPopup"]) assert.equal(env.storage[key], undefined, `${code} ${key}`);
+    assert.ok(env.calls.some((call) => call.method === "POST" && call.path === "/auth/logout"), "still tells the server");
+    assert.equal($(env, "#accountNotice").textContent, "You're not signed in.", code);
+    assert.deepEqual([...env.document.querySelectorAll("#accountEmpty button")].map((b) => b.textContent), ["Sign in / Sign up", "Close"], code);
+    env.close();
+  }
+});
+
+test("other errors (server down) only offer retry and close", async () => {
+  const env = boot({ routes: { "GET /me": () => [503, { error: "unavailable" }] } });
+  await env.settle(35);
+  assert.deepEqual([...env.document.querySelectorAll("#accountEmpty button")].map((b) => b.textContent), ["Retry", "Close"]);
+  env.close();
+});
+
 test("the account card signs out of this device only, and works offline", async () => {
   const env = boot({ routes: { "POST /auth/logout": () => { throw new TypeError("offline"); } } });
   await env.settle(25);
