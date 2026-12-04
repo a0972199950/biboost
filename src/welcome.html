@@ -3,7 +3,7 @@
      版面跟測速工具（CDNSpeedTest.exe）同一套：白色頁首（圖示＋名稱）、粉紅分隔線、灰底白卡片。
      上面是開場動畫（welcome-hero.js）、大大的歡迎詞與主要賣點；最下面是主按鈕「開始使用」（關掉視窗、打開擴充的 popup 一次）。
      功能開關 account_login 開著時，「開始使用」換成登入卡片（cloud-ui.js 的 mount，fresh 模式：Google／Apple／LINE 登入＋「取消」）；
-     登入後回到這頁時歡迎詞與賣點不再顯示（開場動畫照播），下面是「登入成功」（雲端有備份才多「恢復備份」，這時「開始使用」是灰色的）與「開始使用」。
+     登入後回到這頁時歡迎詞與賣點不再顯示（開場動畫照播），動畫下面、同一張卡片裡是「登入成功」（雲端有備份才多「恢復備份」，這時「開始使用」是灰色的）與「開始使用」。
      welcome.html?login=1（popup 開的登入小視窗）：只有登入卡片，登入完直接關視窗、打開 popup（見 welcome.js） -->
 <html>
 
@@ -49,6 +49,8 @@
     @media (prefers-reduced-motion: reduce) { h1, .lead, .cloud, .start { animation: none; } }
     .cloud { animation: rise .45s .8s both; }
     .cloud .bbcCard { max-width: none; box-shadow: none; border: 1px solid var(--border); }
+    /* 登入後「登入成功／已登入」放在開場動畫那張卡片裡（welcome.js 的 showWelcome）：不再自己畫成一張卡 */
+    .hero .cloud .bbcCard { padding: 0; border: 0; background: none; }
     /* 主按鈕「開始使用」 */
     .start {
       width: 100%; padding: 13px 16px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-text);

@@ -868,59 +868,77 @@
       display: block;
       width: 136px;
       height: 88px;
+      /* z 往上飄到最後（已經幾乎透明）會超出 SVG 上緣一點，落在說明區塊的上內距裡，不要切掉 */
+      overflow: visible;
     }
 
-    .lockMascot, .lockShadow {
-      transform-box: fill-box;
-      transform-origin: center bottom;
-      animation: lockNudge 4.8s ease-in-out infinite;
-    }
-
+    /* 圖示：青蛙歪頭打瞌睡（呼吸起伏、冒 z），每 9 秒睜開右眼偷看鎖頭一下；
+       滑鼠移到說明區塊的主按鈕上時鎖環微微打開。減少動態時停在閉眼＋三個 z */
     .lockShadow {
       fill: var(--muted);
       opacity: .18;
-      animation-name: lockShadow;
     }
 
-    .lockPupils { animation: lockLook 4.8s ease-in-out infinite; }
-    .lockEye {
-      transform-box: fill-box;
-      transform-origin: center;
-      animation: lockBlink 4.8s ease-in-out infinite;
-    }
-    .lockClasp {
-      color: var(--accent);
+    .lockMascot {
       transform-box: fill-box;
       transform-origin: center bottom;
-      animation: lockClasp 4.8s ease-in-out infinite;
+      animation: lockBreathe 4.5s ease-in-out infinite;
     }
 
-    @keyframes lockLook {
-      0%, 12%, 84%, 100% { transform: translate(0, 0); }
-      23%, 57% { transform: translate(2px, 1px); }
-      65%, 75% { transform: translate(0, 1.5px); }
+    .lockLid {
+      fill: none;
+      stroke: #3a1424;
+      stroke-width: 2.2;
+      stroke-linecap: round;
     }
-    @keyframes lockBlink {
-      0%, 49%, 55%, 90%, 96%, 100% { transform: scaleY(1); }
-      52%, 93% { transform: scaleY(.08); }
+
+    .lockPeek {
+      opacity: 0;
+      animation: lockPeekOpen 9s infinite;
     }
-    @keyframes lockNudge {
-      0%, 27%, 54%, 100% { transform: none; }
-      34% { transform: translateX(2px) rotate(5deg); }
-      43% { transform: rotate(-2deg); }
+
+    .lockLidR { animation: lockPeekShut 9s infinite; }
+    .lockPupil { animation: lockPeekLook 9s infinite; }
+
+    .lockZ {
+      fill: var(--muted);
+      font: 700 9px sans-serif;
+      opacity: .6;
+      animation: lockZ 9s ease-out infinite backwards;
     }
-    @keyframes lockShadow {
-      0%, 27%, 54%, 100% { transform: none; }
-      34%, 43% { transform: scaleX(.92); }
+
+    .lockZ2 { font-size: 11px; animation-delay: 1.6s; }
+    .lockZ3 { font-size: 13px; animation-delay: 3.2s; }
+
+    .lockClasp { color: var(--accent); }
+    .lockShackle { transition: transform .25s ease; }
+    .lockPanel:has(button.primary:hover) .lockShackle { transform: translateY(-4px); }
+
+    @keyframes lockBreathe {
+      0%, 100% { transform: none; }
+      50% { transform: scale(1.025, .975); }
     }
-    @keyframes lockClasp {
-      0%, 32%, 49%, 100% { transform: none; }
-      36% { transform: rotate(10deg); }
-      42% { transform: rotate(-7deg); }
+    @keyframes lockPeekOpen {
+      0%, 71%, 85%, 100% { opacity: 0; }
+      73%, 83% { opacity: 1; }
+    }
+    @keyframes lockPeekShut {
+      0%, 71%, 85%, 100% { opacity: 1; }
+      73%, 83% { opacity: 0; }
+    }
+    @keyframes lockPeekLook {
+      0%, 74% { transform: none; }
+      77%, 83% { transform: translate(2.4px, 1.6px); }
+    }
+    /* 三個 z 錯開往右上飄；偷看的時候（71%～85%）都已經飄完 */
+    @keyframes lockZ {
+      0% { opacity: 0; transform: none; }
+      6% { opacity: .75; }
+      30%, 100% { opacity: 0; transform: translate(7px, -12px); }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .lockScene * { animation: none; }
+      .lockScene * { animation: none; transition: none; }
     }
 
     .lockPanelBody {
@@ -3098,35 +3116,39 @@
           </linearGradient>
         </defs>
         <ellipse class="lockShadow" cx="60" cy="81" rx="32" ry="3" />
-        <g class="lockMascot">
-          <g transform="translate(30,17) scale(0.1171875)">
-            <rect width="512" height="512" rx="112" fill="url(#lockBg)" />
-            <g transform="translate(0,9)" fill="rgb(120,20,55)" fill-opacity=".18">
-              <polygon points="92,140 320,140 320,82 420,166 320,250 320,192 92,192" />
-              <polygon points="420,320 192,320 192,262 92,346 192,430 192,372 420,372" />
+        <g transform="rotate(-4 60 77)">
+          <g class="lockMascot">
+            <g transform="translate(30,17) scale(0.1171875)">
+              <rect width="512" height="512" rx="112" fill="url(#lockBg)" />
+              <g transform="translate(0,9)" fill="rgb(120,20,55)" fill-opacity=".18">
+                <polygon points="92,140 320,140 320,82 420,166 320,250 320,192 92,192" />
+                <polygon points="420,320 192,320 192,262 92,346 192,430 192,372 420,372" />
+              </g>
+              <g fill="white">
+                <polygon points="92,140 320,140 320,82 420,166 320,250 320,192 92,192" />
+                <polygon points="420,320 192,320 192,262 92,346 192,430 192,372 420,372" />
+              </g>
             </g>
-            <g fill="white">
-              <polygon points="92,140 320,140 320,82 420,166 320,250 320,192 92,192" />
-              <polygon points="420,320 192,320 192,262 92,346 192,430 192,372 420,372" />
+            <g fill="rgb(250,120,165)" stroke="rgb(235,90,140)" stroke-width="1.6">
+              <circle cx="37" cy="16" r="10" />
+              <circle cx="83" cy="16" r="10" />
             </g>
-          </g>
-          <g fill="rgb(250,120,165)" stroke="rgb(235,90,140)" stroke-width="1.6">
-            <circle cx="37" cy="16" r="10" />
-            <circle cx="83" cy="16" r="10" />
-          </g>
-          <g class="lockEye">
-            <g fill="white"><circle cx="37" cy="16" r="7" /><circle cx="83" cy="16" r="7" /></g>
-            <g class="lockPupils" fill="#3a1424">
-              <circle cx="37" cy="16" r="3.6" /><circle cx="83" cy="16" r="3.6" />
-              <circle cx="38" cy="15" r="1.1" fill="white" /><circle cx="84" cy="15" r="1.1" fill="white" />
+            <path class="lockLid" d="M31 16q6 4.5 12 0" />
+            <g class="lockPeek">
+              <circle cx="83" cy="16" r="7" fill="white" />
+              <g class="lockPupil"><circle cx="83" cy="16" r="3.6" fill="#3a1424" /><circle cx="84" cy="15" r="1.1" fill="white" /></g>
             </g>
+            <path class="lockLid lockLidR" d="M77 16q6 4.5 12 0" />
           </g>
         </g>
         <g class="lockClasp" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <path d="M102 60v-5a6 6 0 0 1 12 0v5" />
+          <path class="lockShackle" d="M102 60v-5a6 6 0 0 1 12 0v5" />
           <rect x="98" y="60" width="20" height="16" rx="5" fill="var(--raised)" />
           <path d="M108 66v4" />
         </g>
+        <text class="lockZ" x="95" y="30">z</text>
+        <text class="lockZ lockZ2" x="103" y="23">z</text>
+        <text class="lockZ lockZ3" x="112" y="16">z</text>
       </svg>
       <div class="lockPanelBody" id="lockPanelBody"></div>
     </div>

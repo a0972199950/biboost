@@ -1262,9 +1262,6 @@
   "authCodeLead": {
     "message": "6 位數驗證碼已寄到 {email}。"
   },
-  "authVerify": {
-    "message": "驗證"
-  },
   "authResend": {
     "message": "重寄驗證碼"
   },
@@ -1297,9 +1294,6 @@
   },
   "authErrCodeWrongShort": {
     "message": "驗證碼不對。"
-  },
-  "authErrCodeFormat": {
-    "message": "請輸入 6 位數驗證碼。"
   },
   "authErrCodeExpired": {
     "message": "驗證碼已過期，請重寄一次。"

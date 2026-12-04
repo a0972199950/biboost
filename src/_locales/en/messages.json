@@ -1262,9 +1262,6 @@
   "authCodeLead": {
     "message": "We sent a 6-digit code to {email}."
   },
-  "authVerify": {
-    "message": "Verify"
-  },
   "authResend": {
     "message": "Resend code"
   },
@@ -1297,9 +1294,6 @@
   },
   "authErrCodeWrongShort": {
     "message": "Wrong code."
-  },
-  "authErrCodeFormat": {
-    "message": "Enter the 6-digit code."
   },
   "authErrCodeExpired": {
     "message": "The code has expired. Please resend it."

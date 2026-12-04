@@ -238,8 +238,9 @@
   function dismissDialog() {
     button(dialogActions, t("cloudClose"), function () { dialog.close(); });
   }
-  function unlinkProgress(control, pending) {
-    if (!control) return pending;
+  // 按下的按鈕在 pending 結束前轉圈（.acctBtn[aria-busy]）並停用；run 因為正在處理而沒有執行時 pending 是 undefined
+  function progress(control, pending) {
+    if (!control || !pending) return pending;
     control.disabled = true;
     control.setAttribute("aria-busy", "true");
     return pending.finally(function () {
@@ -252,7 +253,7 @@
     add(dialogBody, "p", text("accountUnlinkConfirm", { provider: names[provider] }));
     button(dialogActions, t("accountUnlinkYes"), function (confirmButton) {
       var pending = run(function () { return startUnlink(provider); }, dialogError);
-      unlinkProgress(rowButton, unlinkProgress(confirmButton, pending));
+      progress(rowButton, progress(confirmButton, pending));
     }, "dangerSolid");
     button(dialogActions, t("cloudCancel"), function () { dialog.close(); });
   }
@@ -286,8 +287,8 @@
       }, "danger slim", t("accountUnlink") + " " + names[provider]);
       unlinkButton.dataset.unlinkProvider = provider;
     }
-    if (!isLinked) button(row, t("accountAdd"), function () {
-      run(function () { return startAuth(provider, "link"); });
+    if (!isLinked) button(row, t("accountAdd"), function (control) {
+      progress(control, run(function () { return startAuth(provider, "link"); }));
     }, "slim", t("accountAdd") + " " + names[provider]);
   }
   // email 放不下一行時只在 @ 前面換行；單一段還是太長就用省略號（滑過看完整的）
@@ -341,7 +342,7 @@
     } catch (e) {
       dialogBody.textContent = "";
       dialogActions.textContent = "";
-      button(dialogActions, t("accountRetry"), function () { run(loadDeletion, dialogError); });
+      button(dialogActions, t("accountRetry"), function (control) { progress(control, run(loadDeletion, dialogError)); });
       dismissDialog();
       throw e;
     }
@@ -351,12 +352,12 @@
     var deletion = preview.deletionRequest;
     if (deletion && deletion.status === "in_progress") {
       add(dialogBody, "p", t("accountDeletionRunning"));
-      button(dialogActions, t("accountRetry"), function () { run(loadDeletion, dialogError); });
+      button(dialogActions, t("accountRetry"), function (control) { progress(control, run(loadDeletion, dialogError)); });
     }
     if (deletion && deletion.status === "failed") add(dialogBody, "p", t("accountDeletionFailed"));
     hook("renderDeletionExtras", add(dialogBody, "div", ""), preview);
-    if (deletion && deletion.canCancel) button(dialogActions, t("accountCancelDeletion"), function () {
-      run(cancelDeletion, dialogError);
+    if (deletion && deletion.canCancel) button(dialogActions, t("accountCancelDeletion"), function (control) {
+      progress(control, run(cancelDeletion, dialogError));
     });
     if (!deletion || deletion.status === "failed") renderDeleteConfirmation(preview);
     dismissDialog();
@@ -367,8 +368,8 @@
     if (reauth.isRequired) {
       add(dialogBody, "p", t("accountReauthPrompt"));
       reauth.providers.filter(function (p) { return BBCloud.PROVIDERS.includes(p); }).forEach(function (p) {
-        var b = button(dialogActions, text("accountVerifyWith", { provider: names[p] }), function () {
-          run(function () { return startAuth(p, "reauth", { kind: "delete" }); }, dialogError);
+        var b = button(dialogActions, text("accountVerifyWith", { provider: names[p] }), function (control) {
+          progress(control, run(function () { return startAuth(p, "reauth", { kind: "delete" }); }, dialogError));
         });
         b.insertAdjacentHTML("afterbegin", LOGOS[p]);
         b.firstChild.setAttribute("width", "18");
@@ -378,8 +379,8 @@
     }
     var apple = preview.requiredConfirmations.includes("acknowledgeAppleSubscription") ? checkbox(t("accountAppleAck")) : null;
     var confirmed = checkbox(t("accountIrreversible"));
-    var submit = button(dialogActions, t("accountDeletePermanent"), function () {
-      run(async function () {
+    var submit = button(dialogActions, t("accountDeletePermanent"), function (control) {
+      progress(control, run(async function () {
         try {
           await deleteAccount(!!apple);
         } catch (e) {
@@ -388,7 +389,7 @@
           await loadDeletion();
           dialogError.textContent = t("accountReauthAgain");
         }
-      }, dialogError);
+      }, dialogError));
     }, "dangerSolid");
     function syncConfirmation() { submit.disabled = !confirmed.checked || !!apple && !apple.checked; }
     confirmed.addEventListener("change", syncConfirmation);
@@ -433,7 +434,7 @@
     finished = true;
     closeSelf();
   }
-  button($("accountActions"), t("cloudLogout"), function () { run(logout); }, "slim");
+  button($("accountActions"), t("cloudLogout"), function (control) { progress(control, run(logout)); }, "slim");
   button($("deleteActions"), t("accountDeleteOpen"), function () { run(showDeletion, dialogError); }).className = "acctDeleteLink";
 
   async function takeContinuation() {
@@ -475,7 +476,7 @@
         if (after.kind === "linked") showResult(true, text("accountLinked", { provider: names[after.provider] }));
         if (after.kind === "unlink") {
           var control = $("identityList").querySelector('[data-unlink-provider="' + after.provider + '"]');
-          await unlinkProgress(control, unlink(after.provider, after.retry));
+          await progress(control, unlink(after.provider, after.retry));
         }
       }
     });

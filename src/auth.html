@@ -47,7 +47,10 @@
     .authCard p { margin: 0; font-size: 13px; color: var(--muted); }
     .authInput { width: 100%; box-sizing: border-box; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--control-bg); color: inherit; font: inherit; font-size: 15px; }
     .authInput:focus { outline: none; border-color: var(--accent); }
-    .authInput.code { letter-spacing: .35em; text-align: center; font-size: 20px; }
+    /* 驗證碼：六個格子一排置中 */
+    .authCode { display: flex; justify-content: center; gap: 8px; }
+    .authInput.codeBox { flex: 0 1 46px; min-width: 0; height: 52px; padding: 0; text-align: center; font-size: 22px; font-weight: 600; caret-color: var(--accent); }
+    .authInput.codeBox:disabled { opacity: .55; }
     .authBtn { width: 100%; padding: 10px 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--control-bg); color: inherit; font: inherit; font-weight: 600; cursor: pointer; transition: background-color .15s, border-color .15s, color .15s; }
     .authBtn:hover:not(:disabled) { border-color: var(--accent); background: var(--hover-bg); color: var(--accent); }
     .authBtn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
@@ -57,6 +60,31 @@
     .authLink { padding: 0; border: 0; background: none; font: inherit; color: var(--accent); cursor: pointer; }
     .authLink:disabled { color: var(--muted); cursor: default; }
     .authErr { color: var(--danger) !important; }
+    /* 「這個登入方式還沒有帳號」那一步標題上方的圖示（auth.js 只在這一步打開）：
+       蛋搖一搖裂開、蓋子彈開，青蛙探頭左右看、笑一下，再縮回去蓋上（7.5 秒一輪）。減少動態時停在蓋子打開、青蛙探頭 */
+    .authArt { margin: 0 0 6px; }
+    .authArt[hidden] { display: none; }
+    .authArt svg { display: block; width: 160px; height: 110px; margin: 0 auto; overflow: visible; }
+    .authArt .shadow { fill: var(--muted); opacity: .18; }
+    .authArt .ring { fill: rgb(250, 120, 165); stroke: rgb(235, 90, 140); stroke-width: 1.6; }
+    .authArt .happy { fill: none; stroke: #3a1424; stroke-width: 2.2; stroke-linecap: round; opacity: 0; animation: artHappy 7.5s infinite; }
+    .authArt .eye { animation: artEye 7.5s infinite; }
+    .authArt .pupil { animation: artLook 7.5s ease-in-out infinite; }
+    .authArt .wobble { transform-box: fill-box; transform-origin: 50% 100%; animation: artWobble 7.5s ease-in-out infinite; }
+    .authArt .frog { animation: artPeek 7.5s infinite; }
+    .authArt .crack { fill: none; stroke: rgb(205, 70, 120); stroke-width: 1.4; stroke-linejoin: round; stroke-dasharray: 80; animation: artCrack 7.5s infinite; }
+    .authArt .cap { transform: translate(-6px, -17px) rotate(-26deg); transform-box: fill-box; transform-origin: 0 100%; animation: artCap 7.5s infinite; }
+    .authArt .spark { fill: #ffc83d; opacity: 0; transform-box: fill-box; transform-origin: center; animation: artSpark 7.5s ease-out infinite; }
+    .authArt .spark + .spark { animation-delay: .2s; }
+    @keyframes artWobble { 0%, 20%, 100% { transform: none; } 4% { transform: rotate(-6deg); } 8% { transform: rotate(5deg); } 12% { transform: rotate(-4deg); } 16% { transform: rotate(3deg); } }
+    @keyframes artCrack { 0%, 18% { stroke-dashoffset: 80; opacity: 1; } 28%, 92% { stroke-dashoffset: 0; opacity: 1; } 100% { stroke-dashoffset: 0; opacity: 0; } }
+    @keyframes artCap { 0%, 30% { transform: none; animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 36% { transform: translate(-6px, -20px) rotate(-30deg); } 40%, 86% { transform: translate(-6px, -17px) rotate(-26deg); } 94%, 100% { transform: none; } }
+    @keyframes artPeek { 0%, 33% { transform: translateY(24px); animation-timing-function: cubic-bezier(.2, .7, .3, 1); } 42% { transform: translateY(-3px); } 46%, 84% { transform: none; } 92%, 100% { transform: translateY(24px); } }
+    @keyframes artLook { 0%, 46%, 68%, 100% { transform: none; } 52% { transform: translate(-2.4px, 0); } 60% { transform: translate(2.4px, 0); } }
+    @keyframes artEye { 0%, 69%, 82%, 100% { opacity: 1; } 71%, 80% { opacity: 0; } }
+    @keyframes artHappy { 0%, 69%, 82%, 100% { opacity: 0; } 71%, 80% { opacity: 1; } }
+    @keyframes artSpark { 0%, 35% { opacity: 0; transform: scale(0); } 40% { opacity: 1; transform: scale(1.1) rotate(45deg); } 50%, 100% { opacity: 0; transform: scale(0) rotate(90deg); } }
+    @media (prefers-reduced-motion: reduce) { .authArt * { animation: none !important; } }
   </style>
 </head>
 
@@ -66,6 +94,34 @@
     <div><b id="brand"></b><small id="tagline"></small></div>
   </header>
   <main>
+    <div class="authArt" id="authArt" hidden>
+      <svg viewBox="0 0 160 110" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="artBg" x2="1" y2="1"><stop offset="0%" stop-color="rgb(255,138,176)" /><stop offset="100%" stop-color="rgb(235,90,140)" /></linearGradient>
+          <clipPath id="artTop"><polygon points="40,10 120,10 120,60 108,60 106,63 102,56 94,63 86,56 78,63 70,56 62,63 54,56 52,60 40,60" /></clipPath>
+          <clipPath id="artBottom"><polygon points="40,60 52,60 54,56 62,63 70,56 78,63 86,56 94,63 102,56 106,63 108,60 120,60 120,110 40,110" /></clipPath>
+          <clipPath id="artInside"><rect width="160" height="64" /><path d="M80 30C98 30 110 56 110 74C110 92 97 102 80 102C63 102 50 92 50 74C50 56 62 30 80 30Z" /></clipPath>
+          <g id="artEgg">
+            <path d="M80 30C98 30 110 56 110 74C110 92 97 102 80 102C63 102 50 92 50 74C50 56 62 30 80 30Z" fill="#fff6fa" stroke="rgb(235,90,140)" stroke-width="1.6" />
+            <g fill="rgb(255,175,203)"><circle cx="69" cy="44" r="4" /><circle cx="93" cy="50" r="3" /><circle cx="63" cy="83" r="5" /><circle cx="97" cy="82" r="4" /><circle cx="81" cy="92" r="2.6" /></g>
+          </g>
+        </defs>
+        <ellipse class="shadow" cx="80" cy="104" rx="26" ry="3" />
+        <g class="wobble">
+          <g clip-path="url(#artInside)"><g class="frog"><g transform="translate(58 50) scale(.7333)">
+            <g transform="scale(.1171875)"><rect width="512" height="512" rx="112" fill="url(#artBg)" />
+              <g transform="translate(0,9)" fill="rgb(120,20,55)" fill-opacity=".18"><polygon points="92,140 320,140 320,82 420,166 320,250 320,192 92,192" /><polygon points="420,320 192,320 192,262 92,346 192,430 192,372 420,372" /></g>
+              <g fill="#fff"><polygon points="92,140 320,140 320,82 420,166 320,250 320,192 92,192" /><polygon points="420,320 192,320 192,262 92,346 192,430 192,372 420,372" /></g></g>
+            <g transform="translate(7 -1)"><circle class="ring" r="10" /><g class="eye"><circle r="7" fill="#fff" /><g class="pupil"><circle r="3.6" fill="#3a1424" /><circle cx="1" cy="-1" r="1.1" fill="#fff" /></g></g><path class="happy" d="M-5 2.5Q0-4.5 5 2.5" /></g>
+            <g transform="translate(53 -1)"><circle class="ring" r="10" /><g class="eye"><circle r="7" fill="#fff" /><g class="pupil"><circle r="3.6" fill="#3a1424" /><circle cx="1" cy="-1" r="1.1" fill="#fff" /></g></g><path class="happy" d="M-5 2.5Q0-4.5 5 2.5" /></g>
+          </g></g></g>
+          <use href="#artEgg" clip-path="url(#artBottom)" />
+          <polyline class="crack" points="52,60 54,56 62,63 70,56 78,63 86,56 94,63 102,56 106,63 108,60" />
+          <g class="cap"><use href="#artEgg" clip-path="url(#artTop)" /></g>
+        </g>
+        <path class="spark" d="M118 25.5l3.33 3.33 1.17 1.17-3.33 3.33-1.17 1.17-3.33-3.33-1.17-1.173.33-3.33z" /><path class="spark" d="M44 36.8l2.37 2.37 0.83 0.83-2.37 2.37-0.83 0.83-2.37-2.37-0.83-0.832.37-2.37z" />
+      </svg>
+    </div>
     <h1 id="authHead"></h1>
     <p class="lead" id="authLead"></p>
     <div id="authPanel"></div>

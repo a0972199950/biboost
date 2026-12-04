@@ -34,9 +34,10 @@ function drop(keys) { return new Promise(function (r) { chrome.storage.local.rem
 function fill(s, map) { for (var k in map) s = s.split("{" + k + "}").join(map[k]); return s; }
 function providerName(p) { return PROVIDER_NAMES[p] || PROVIDER_NAMES.google; }
 
-var head = $("authHead"), lead = $("authLead"), panel = $("authPanel");
+var head = $("authHead"), lead = $("authLead"), panel = $("authPanel"), art = $("authArt");
 // 不能叫 screen：全域的 function screen 會蓋掉 window.screen，bbFitWindow 就讀不到螢幕大小（登入小視窗不會長高）
-function showScreen(h, l) { head.textContent = h; lead.textContent = l || ""; panel.textContent = ""; }
+// 標題上方的圖示只有「這個登入方式還沒有帳號」那一步打開（renderAskRegister），換畫面一律先收起來
+function showScreen(h, l) { head.textContent = h; lead.textContent = l || ""; panel.textContent = ""; art.hidden = true; }
 function el(tag, cls, text) {
   var e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -150,8 +151,8 @@ function joined(provider) {
     return accountReturn({ status: "linked", provider: provider, back: "account.html", continuation: { state: state, accountProof: proof } });
   }).catch(function (e) { fail(e, "account.html"); });
 }
-// 送出一步：一次只送一個；完成登入交給 done（沒給＝照一般登入），其他成功交給 next，留在原步驟的錯誤顯示在 errBox，作廢的錯誤換成「請重新登入」
-function sendStep(f, card, errBox, run, next, done) {
+// 送出一步：一次只送一個；完成登入交給 done（沒給＝照一般登入），其他成功交給 next，留在原步驟的錯誤顯示在 errBox（之後呼叫 stay），作廢的錯誤換成「請重新登入」
+function sendStep(f, card, errBox, run, next, done, stay) {
   if (card.dataset.busy) return;
   card.dataset.busy = "1";
   card.querySelectorAll("button,input").forEach(function (x) { x.disabled = true; });
@@ -168,12 +169,14 @@ function sendStep(f, card, errBox, run, next, done) {
     if (GONE.indexOf(code) >= 0 || !(f.flowExpiresAt > Date.now())) return flowGone(f, e);
     errBox.textContent = stepErrText(e);
     if (STAY.indexOf(code) < 0) console.warn("[BiBoost] auth flow:", code);
+    if (stay) stay();
   });
 }
 function card() { var c = el("div", "authCard"); panel.appendChild(c); return c; }
 // 1. 這個登入方式還沒有帳號：註冊帳號（主）／使用其他登入方式（回登入卡片；流程不用通知伺服器，30 分鐘自己失效）
 function renderAskRegister(f) {
   showScreen(fill(t("authNotRegistered"), { provider: providerName(f.provider) }), "");
+  art.hidden = false;
   var c = card();
   c.appendChild(el("p", "", t("authRegisterHint")));
   c.appendChild(button("authBtn primary", t("authRegister"), function () { f.step = "email"; saveFlow(f).then(function () { renderEmail(f); }); }));
@@ -201,27 +204,71 @@ function renderEmail(f) {
   input.addEventListener("keydown", function (e) { if (e.key === "Enter") send(); });
   input.focus();
 }
-// 3. 輸入驗證碼：重寄＝同一個 email 再寄一次（可以重寄的時間之前倒數）；換一個 email＝回登入卡片重新登入（寄出後不能換）
+// 3. 輸入驗證碼（6 位數字，跟伺服器的 AuthFlowVerifyDto 一致）：六個格子，一格一碼、打完跳下一格、退格回上一格、可以一次貼上（或自動填入）六碼；
+//    填滿就送出（沒有「驗證」按鈕），錯了清空、焦點回第一格。
+//    重寄＝同一個 email 再寄一次（可以重寄的時間之前倒數）；換一個 email＝回登入卡片重新登入（寄出後不能換）
+var CODE_LENGTH = 6;
 var resendTimer = 0;
 function renderCode(f, devCode) {
   showScreen(t("authCodeHead"), fill(t("authCodeLead"), { email: f.email || "" }));
   var c = card();
-  var input = el("input", "authInput code");
-  input.inputMode = "numeric";
-  input.autocomplete = "one-time-code";
-  input.setAttribute("aria-labelledby", "authHead");
-  input.setAttribute("aria-describedby", "authLead");
-  input.maxLength = 6;
-  if (devCode) input.value = devCode;
-  c.appendChild(input);
+  var row = c.appendChild(el("div", "authCode"));
+  row.setAttribute("role", "group");
+  row.setAttribute("aria-labelledby", "authHead");
+  row.setAttribute("aria-describedby", "authLead");
+  var boxes = [];
+  for (var i = 0; i < CODE_LENGTH; i++) boxes.push(codeBox(i));
   var err = c.appendChild(el("p", "authErr"));
-  function verify() {
-    var code = input.value.replace(/\D/g, "");
-    if (code.length !== 6) { err.textContent = t("authErrCodeFormat"); return; }
-    sendStep(f, c, err, function () { return BBCloud.flowVerify(f.flow, code, f.api); }, function () { showFlow(f); });
+  function codeBox(i) {
+    var box = row.appendChild(el("input", "authInput codeBox"));
+    box.type = "text";
+    box.inputMode = "numeric";
+    box.autocomplete = i === 0 ? "one-time-code" : "off";
+    box.setAttribute("aria-label", (i + 1) + " / " + CODE_LENGTH);
+    box.addEventListener("focus", function () { box.select(); });
+    // 不設 maxLength：自動填入與貼上會把整組六碼放進第一格，在這裡分到各格
+    box.addEventListener("input", function () {
+      var digits = box.value.replace(/\D/g, ""), prev = box.dataset.prev || "";
+      // 游標不在選取狀態時，已經有一碼的格子又打一碼：只留新打的
+      if (prev && digits.length === 2) digits = digits.replace(prev, "");
+      if (digits.length >= CODE_LENGTH) put(0, digits.slice(-CODE_LENGTH));
+      else put(i, digits);
+    });
+    box.addEventListener("paste", function (e) {
+      var digits = ((e.clipboardData && e.clipboardData.getData("text")) || "").replace(/\D/g, "");
+      if (!digits) return;
+      e.preventDefault();
+      put(digits.length >= CODE_LENGTH ? 0 : i, digits.slice(0, CODE_LENGTH));
+    });
+    box.addEventListener("keydown", function (e) {
+      if (e.key === "Backspace" && !box.value && i > 0) {
+        e.preventDefault();
+        setBox(boxes[i - 1], "");
+        boxes[i - 1].focus();
+      } else if (e.key === "ArrowLeft" && i > 0) { e.preventDefault(); boxes[i - 1].focus(); }
+      else if (e.key === "ArrowRight" && i < CODE_LENGTH - 1) { e.preventDefault(); boxes[i + 1].focus(); }
+      else if (e.key === "Enter") verify();
+    });
+    return box;
   }
-  c.appendChild(button("authBtn primary", t("authVerify"), verify));
-  input.addEventListener("keydown", function (e) { if (e.key === "Enter") verify(); });
+  function setBox(box, digit) { box.value = digit; box.dataset.prev = digit; }
+  // 從第 from 格開始填 digits；填滿就送出，沒填滿焦點移到下一格
+  function put(from, digits) {
+    if (!digits) { setBox(boxes[from], ""); return; }
+    for (var k = 0; k < digits.length && from + k < CODE_LENGTH; k++) setBox(boxes[from + k], digits[k]);
+    if (code().length === CODE_LENGTH) verify();
+    else boxes[Math.min(from + digits.length, CODE_LENGTH - 1)].focus();
+  }
+  function code() { return boxes.map(function (b) { return b.value; }).join(""); }
+  function clearCode() {
+    boxes.forEach(function (b) { setBox(b, ""); });
+    boxes[0].focus();
+  }
+  function verify() {
+    var value = code();
+    if (!/^\d{6}$/.test(value) || c.dataset.busy) return;
+    sendStep(f, c, err, function () { return BBCloud.flowVerify(f.flow, value, f.api); }, function () { showFlow(f); }, null, clearCode);
+  }
   var links = c.appendChild(el("div", "authLinks"));
   var resend = links.appendChild(button("authLink", t("authResend"), function () {
     sendStep(f, c, err, function () { return BBCloud.flowEmail(f.flow, f.email, f.api); }, function (j) { showFlow(f, j.devCode); });
@@ -236,7 +283,9 @@ function renderCode(f, devCode) {
   }
   tick();
   resendTimer = setInterval(tick, 1000);
-  input.focus();
+  // 測試環境回傳的驗證碼只預填、不自動送出（按 Enter 送出），跟以前一樣讓人看得到這一步
+  String(devCode || "").replace(/\D/g, "").slice(0, CODE_LENGTH).split("").forEach(function (d, k) { setBox(boxes[k], d); });
+  boxes[devCode ? CODE_LENGTH - 1 : 0].focus();
 }
 // 4. email 已經有帳號：加入到這個帳號（主）／改用其他 email（回到輸入 email）／使用其他登入方式（回登入卡片）。
 // 這是登入時用驗證過的 email 證明是同一個人，不是帳號合併

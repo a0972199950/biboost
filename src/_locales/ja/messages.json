@@ -1262,9 +1262,6 @@
   "authCodeLead": {
     "message": "{email} に 6 桁の認証コードを送りました。"
   },
-  "authVerify": {
-    "message": "確認"
-  },
   "authResend": {
     "message": "コードを再送信"
   },
@@ -1297,9 +1294,6 @@
   },
   "authErrCodeWrongShort": {
     "message": "認証コードが違います。"
-  },
-  "authErrCodeFormat": {
-    "message": "6 桁の認証コードを入力してください。"
   },
   "authErrCodeExpired": {
     "message": "認証コードの有効期限が切れました。再送信してください。"

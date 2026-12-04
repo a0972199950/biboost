@@ -1262,9 +1262,6 @@
   "authCodeLead": {
     "message": "{email}(으)로 6자리 인증 코드를 보냈습니다."
   },
-  "authVerify": {
-    "message": "확인"
-  },
   "authResend": {
     "message": "코드 다시 보내기"
   },
@@ -1297,9 +1294,6 @@
   },
   "authErrCodeWrongShort": {
     "message": "인증 코드가 틀렸습니다."
-  },
-  "authErrCodeFormat": {
-    "message": "6자리 인증 코드를 입력해 주세요."
   },
   "authErrCodeExpired": {
     "message": "인증 코드가 만료되었습니다. 다시 보내 주세요."

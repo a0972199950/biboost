@@ -196,6 +196,8 @@ test("deletion needs explicit confirmations after reauthentication and clears se
   apple.click();
   assert.equal(submit.disabled, false);
   submit.click();
+  assert.equal(submit.getAttribute("aria-busy"), "true", "spins right away while the server works");
+  assert.equal(submit.disabled, true);
   submit.click();
   await env.settle(40);
   assert.deepEqual(env.calls.filter((call) => call.method === "POST").map((call) => [call.path, call.body]), [
@@ -252,7 +254,11 @@ test("a deletion failure rereads the preview and allows cancelling the failed re
   click(env, "Permanently delete");
   await env.settle(25);
   assert.match($(env, "#dialogError").textContent, /couldn't delete/);
-  click(env, "Cancel this deletion request");
+  const cancel = byText(env, "Cancel this deletion request");
+  assert.equal(cancel.disabled, false, "usable again after the failure");
+  assert.equal(env.document.querySelector("[aria-busy]"), null, "no spinner left behind");
+  cancel.click();
+  assert.equal(cancel.getAttribute("aria-busy"), "true");
   await env.settle(25);
   // 確認的內容換成結果的對話框
   assert.equal($(env, "dialog").open, true);

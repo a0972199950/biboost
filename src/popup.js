@@ -1252,7 +1252,7 @@ function showListUnreachable() {
 }
 
 // 總開關關著：收起分頁、國家、節點清單、直播線路、測速（設定照樣保留），只留公告、問題回報以下、底部與進階設定
-var masterEnabled = !!DEFAULTS.enabled, masterResult, masterCheck = 0, accessHooks;
+var masterEnabled = !!DEFAULTS.enabled, masterResult, masterCheck = 0, accessHooks, masterGated = false;
 // 總開關被鎖住（不能打開）時，選用模組有說明區塊（BBLock.renderPanel）就在 #masterBody 的位置顯示 #lockPanel：
 // 開關只灰掉、說明與按鈕都在區塊裡（不另外掛滑過的小卡）；沒有說明區塊時照舊用 BBFeatures.mark
 function lockPanelHook() {
@@ -1275,12 +1275,15 @@ function renderMaster() {
 }
 function refreshMaster(signedOut) {
   var check = ++masterCheck;
-  if (signedOut) {
+  // 登出時先鎖住、不等檢查：只在上一次檢查時鎖是生效的才這樣做，否則（鎖沒開、登入流程關著）會閃一下登入的說明
+  if (signedOut && masterGated) {
     masterResult = { ok: false, reason: "anon" };
     renderMaster();
   }
   Promise.all([BBFeatures.load(), BBFeatures.optional()]).then(function (result) {
-    return result[1] && result[1].masterAccess ? result[1].masterAccess(result[0]) : null;
+    var hooks = result[1];
+    if (check === masterCheck) masterGated = !!(hooks && hooks.gateIsOn && hooks.gateIsOn(result[0]));
+    return hooks && hooks.masterAccess ? hooks.masterAccess(result[0]) : null;
   }).then(function (result) {
     if (check !== masterCheck) return;
     masterResult = result;

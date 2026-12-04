@@ -35,8 +35,24 @@ function bootAuth({ query = `?code=c1&state=${STATE}`, storage = {}, pending = {
 const $ = (env, sel) => env.document.querySelector(sel);
 const head = (env) => $(env, "#authHead").textContent;
 const lead = (env) => $(env, "#authLead").textContent;
+const artShown = (env) => !$(env, "#authArt").hidden;
 const buttons = (env) => [...env.document.querySelectorAll("#authPanel button")].map((b) => b.textContent);
 const click = (env, text) => [...env.document.querySelectorAll("#authPanel button")].find((b) => b.textContent === text).click();
+// 驗證碼的六個格子：在目前有焦點的格子一碼一碼打（焦點會自己跳到下一格）
+const codeBoxes = (env) => [...env.document.querySelectorAll("#authPanel .codeBox")];
+function typeCode(env, digits) {
+  for (const d of digits) {
+    const box = env.document.activeElement;
+    assert.ok(box.classList.contains("codeBox"), "focus stays in the code boxes");
+    box.value = d;
+    box.dispatchEvent(new env.window.Event("input", { bubbles: true }));
+  }
+}
+function pasteCode(env, box, text) {
+  const e = new env.window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(e, "clipboardData", { value: { getData: () => text } });
+  box.dispatchEvent(e);
+}
 const emailRequired = (extra = {}) => [200, { status: "email_required", flow: FLOW, flowExpiresAt: SOON(), provider: "apple", suggestedEmail: "abc@privaterelay.appleid.com", ...extra }];
 
 describe("sign-in that needs an email", () => {
@@ -53,6 +69,7 @@ describe("sign-in that needs an email", () => {
     assert.equal(lead(env), "");
     assert.equal($(env, "#authPanel input"), null, "not straight to the email step");
     assert.deepEqual(buttons(env), ["Create account", "Use another sign-in method"]);
+    assert.equal(artShown(env), true, "the picture above the title is shown on this step");
     assert.equal(env.storage.cloudAuthFlow.flow, FLOW);
     assert.equal(env.storage.cloudAuthFlow.back, "welcome.html");
     assert.equal(env.storage.cloudAuthFlow.provider, "apple");
@@ -62,23 +79,39 @@ describe("sign-in that needs an email", () => {
     const input = $(env, "#authPanel input");
     assert.equal(input.value, "abc@privaterelay.appleid.com");
     assert.equal(lead(env), "We'll send a code to this address. You can't change the address once the code is sent.");
+    assert.equal(artShown(env), false, "and only on that step");
     input.value = "me@example.com";
     click(env, "Send code");
     await env.settle(40);
     assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, email: "me@example.com", locale: "en" });
     assert.equal(head(env), "Enter the code");
     assert.equal(lead(env), "We sent a 6-digit code to me@example.com.");
+    assert.equal(artShown(env), false);
     const resend = [...env.document.querySelectorAll("#authPanel .authLink")][0];
     assert.match(resend.textContent, /^Resend in \d+s$/);
     assert.equal(resend.disabled, true);
-    $(env, "#authPanel input").value = "123456";
-    click(env, "Verify");
+    assert.equal(codeBoxes(env).length, 6);
+    assert.ok(codeBoxes(env).every((b) => b.inputMode === "numeric"));
+    assert.equal(codeBoxes(env)[0].autocomplete, "one-time-code");
+    assert.equal(env.document.activeElement, codeBoxes(env)[0]);
+    assert.deepEqual(buttons(env).filter((b) => b === "Verify"), [], "no verify button");
+    typeCode(env, "123456");
     await env.settle(40);
-    assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, code: "123456" });
+    assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, code: "123456" }, "sent as soon as the sixth digit is in");
     assert.deepEqual(env.storage.cloudAccount, { api: API, token: TOKEN, email: "me@example.com" });
     assert.equal("cloudAuthFlow" in env.storage, false, "done → forgotten");
     env.close();
   });
+
+  for (const [provider, name] of [["google", "Google"], ["line", "LINE"]]) {
+    test(`no account for a ${name} sign-in: the same screen with the picture above the title`, async () => {
+      const env = bootAuth({ pending: { provider }, exchange: () => emailRequired({ provider, suggestedEmail: null }) });
+      await env.settle(40);
+      assert.equal(head(env), `This ${name} account doesn’t have a BiBoost account yet`);
+      assert.equal(artShown(env), true);
+      env.close();
+    });
+  }
 
   test("errors that let you try again stay on the step; a used-up flow asks to sign in again", async () => {
     let n = 0;
@@ -89,22 +122,55 @@ describe("sign-in that needs an email", () => {
     });
     await env.settle(40);
     assert.equal(head(env), "Enter the code");
-    $(env, "#authPanel input").value = "12";
-    click(env, "Verify");
-    assert.equal($(env, ".authErr").textContent, "Enter the 6-digit code.", "checked before sending");
-    assert.equal(n, 0);
-    $(env, "#authPanel input").value = "111111";
-    click(env, "Verify");
+    typeCode(env, "12");
+    codeBoxes(env)[2].dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await env.settle(20);
+    assert.equal(n, 0, "nothing is sent until all six digits are in");
+    typeCode(env, "1111");
     await env.settle(30);
+    assert.equal(n, 1);
     assert.equal($(env, ".authErr").textContent, "Wrong code. Tries left: 4.");
     assert.equal(head(env), "Enter the code");
-    $(env, "#authPanel input").value = "222222";
-    click(env, "Verify");
+    assert.deepEqual(codeBoxes(env).map((b) => b.value), ["", "", "", "", "", ""], "cleared after a wrong code");
+    assert.ok(codeBoxes(env).every((b) => !b.disabled));
+    assert.equal(env.document.activeElement, codeBoxes(env)[0], "back to the first box");
+    typeCode(env, "222222");
     await env.settle(30);
     assert.equal(head(env), "Sign-in failed");
     assert.match(lead(env), /This verification has expired\. Please sign in again\./);
     assert.deepEqual(buttons(env), ["Sign in again"]);
     assert.equal("cloudAuthFlow" in env.storage, false);
+    env.close();
+  });
+
+  test("code boxes: backspace goes back, pasting all six digits fills every box and sends once, autofill into the first box works", async () => {
+    let n = 0;
+    const env = bootAuth({
+      query: "", pending: null, exchange: () => [500, {}],
+      storage: { cloudAuthFlow: { api: API, back: "welcome.html", provider: "apple", flow: FLOW, flowExpiresAt: SOON(), status: "code_sent", email: "me@example.com", resendAvailableAt: 0 } },
+      flows: { verify: () => { n++; return [400, { error: "code_wrong", attemptsLeft: 3 }]; } }
+    });
+    await env.settle(40);
+    typeCode(env, "98");
+    const third = codeBoxes(env)[2];
+    assert.equal(env.document.activeElement, third);
+    third.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }));
+    assert.equal(env.document.activeElement, codeBoxes(env)[1], "backspace on an empty box goes back");
+    assert.equal(codeBoxes(env)[1].value, "", "and clears that box");
+    pasteCode(env, codeBoxes(env)[1], " 123-456 ");
+    assert.deepEqual(codeBoxes(env).map((b) => b.value), ["1", "2", "3", "4", "5", "6"]);
+    assert.ok(codeBoxes(env).every((b) => b.disabled), "locked while sending");
+    codeBoxes(env)[5].dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await env.settle(30);
+    assert.equal(n, 1, "sent once");
+    assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, code: "123456" });
+    // 自動填入（one-time-code）把整組放進第一格
+    const first = codeBoxes(env)[0];
+    first.value = "654321";
+    first.dispatchEvent(new env.window.Event("input", { bubbles: true }));
+    await env.settle(30);
+    assert.equal(n, 2);
+    assert.deepEqual(env.calls.at(-1).body, { flow: FLOW, code: "654321" });
     env.close();
   });
 
@@ -261,8 +327,7 @@ describe("account window sign-ins and failures", () => {
       env.window.BBAccountHooks = { afterSignIn: (ctx) => { hookCall = plain(ctx); } };
       await env.settle(40);
       if (!direct) {
-        $(env, "#authPanel input").value = "123456";
-        click(env, "Verify");
+        typeCode(env, "123456");
         await env.settle(40);
       }
       assert.deepEqual(hookCall, { back: "welcome.html", email: "me@example.com", isNewAccount: true });
