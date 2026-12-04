@@ -100,7 +100,7 @@ var BBSurveyUI = (function () {
     ".rbtn{flex:none;width:30px;height:30px;border:1px solid #e3e5e7;border-radius:6px;background:#fff;color:#61666d;font:inherit;cursor:pointer}.rbtn[disabled]{opacity:.35;cursor:default}" +
     ".pad{height:14px}" +
     // 在擴充的單獨視窗裡（公告開的問卷，survey-window.html）：沒有遮罩，卡片填滿視窗（視窗本身就是框）
-    ".ov.win{padding-top:0;background:transparent}.ov.win .card{width:100%;max-height:100vh;border-radius:0;box-shadow:none}";
+    ".ov.win{position:static;padding-top:0;background:transparent}.ov.win .card{width:100%;max-height:none;border-radius:0;box-shadow:none}";
 
   // 頁首的 logo：擴充圖示（同 scripts/gen-icons.mjs、welcome-hero.js 的畫法）＋頂端兩角一雙眼睛。
   // 動畫「舉手發問」（使用者 2026-11-18 從 10 種裡挑的第 7 種）：身體微傾，右後方舉起一隻小手揮兩下再放下，每輪 3 秒
@@ -155,7 +155,7 @@ var BBSurveyUI = (function () {
 
     var host = document.createElement("div");
     host.setAttribute("data-bb-survey", "1");
-    host.style.cssText = "all:initial;position:fixed;inset:0;z-index:2147483647";
+    host.style.cssText = opts.inWindow ? "all:initial;display:block" : "all:initial;position:fixed;inset:0;z-index:2147483647";
     var root = host.attachShadow({ mode: "open" });
     var style = document.createElement("style");
     style.textContent = CSS;
@@ -645,7 +645,8 @@ var BBSurveyUI = (function () {
       try { card.focus({ preventScroll: true }); } catch (e) {}
     }
 
-    (document.documentElement || document.body).appendChild(host);
+    // content script 的浮層掛在根元素；獨立視窗的內容掛在 body，讓視窗能量到高度。
+    (opts.inWindow ? document.body : document.documentElement || document.body).appendChild(host);
     if (opts.ended) notice(ui.ended || "This survey has ended. Thank you!");
     else { pageKey = firstPageKey(); render(); }
     try { card.focus({ preventScroll: true }); } catch (e) {}

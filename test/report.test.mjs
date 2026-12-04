@@ -9,7 +9,7 @@ async function boot(storage = {}, opts = {}) {
     if (url === ZONE_API && opts.zone) return { json: () => Promise.resolve(opts.zone) };
     throw new TypeError("Failed to fetch");
   };
-  ["theme.js", "i18n.js", "common.js", "report.js"].forEach((f) => env.load(f));
+  ["theme.js", "i18n.js", "common.js", "cdn-list.js", "report.js"].forEach((f) => env.load(f));
   await env.settle(20);
   return env;
 }
@@ -123,13 +123,20 @@ describe("page", () => {
     assert.equal(env.fetchCalls.some((c) => c.url.endsWith("/v1/report")), false);
     env.close();
   });
-  test("submit posts the report and records the issue", async () => {
-    const env = await boot();
+  test("the preview hides the CDN host while the submitted report keeps it", async () => {
+    const host = base.cfg.cdnHost;
+    const env = await boot({ cdnHost: host }, { session: {
+      journal: [{ t: Date.now(), k: "net.http", d: { status: 403, host: "upos-sz-mirror08ct" } }],
+    } });
+    const preview = env.document.getElementById("diagPre").textContent;
+    assert.match(preview, /status=403/);
+    assert.doesNotMatch(preview, /upos-sz-mirror08ct/);
     env.fetchHandler = (url, init) => {
       if (url.endsWith("/v1/report")) {
         const body = JSON.parse(init.body);
         assert.equal(body.type, "bug");
         assert.equal(body.includeDiag, true);
+        assert.ok(JSON.stringify(body).includes(host));
         assert.equal(init.headers["X-BCS-Token"].length > 0, true);
         return { status: 200, json: () => Promise.resolve({ ok: true, issueUrl: "https://gh/issues/12", issueNumber: 12 }) };
       }

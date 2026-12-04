@@ -551,6 +551,12 @@
   "listRetryIn": {
     "message": "{n}초 후 자동으로 다시 시도합니다"
   },
+  "listDeniedTitle": {
+    "message": "지금은 bilibili 서버 목록을 가져올 수 없습니다"
+  },
+  "listDeniedBody": {
+    "message": "서버가 이 브라우저에 목록을 제공하지 않아 확장 프로그램은 잠시 꺼져 있으며, bilibili는 원래 방식대로 재생됩니다."
+  },
   "reportTitle": {
     "message": "문제 신고 / 기능 요청"
   },
@@ -585,7 +591,7 @@
     "message": "접기"
   },
   "reportDiagNote": {
-    "message": "진단 데이터에는 IP 주소, ISP, 최근 10분간의 조작 기록, 시청한 영상 ID가 포함됩니다. 개발자만 볼 수 있으며 조사 후 삭제합니다."
+    "message": "진단 데이터에는 IP 주소, ISP, 최근 10분간의 조작 기록, 시청한 영상 ID가 포함됩니다. 미리 보기에는 서버 이름만 표시되지만, 전송되는 데이터에는 서버 주소도 포함됩니다. 개발자만 볼 수 있으며 조사 후 삭제합니다."
   },
   "reportPrivacyLink": {
     "message": "개인정보 처리방침"
@@ -1085,6 +1091,123 @@
   "loginFirst": {
     "message": "먼저 로그인해 주세요"
   },
+  "accountTitle": {
+    "message": "BiBoost 계정"
+  },
+  "accountMethods": {
+    "message": "로그인 방법"
+  },
+  "accountTabLinks": {
+    "message": "계정 연결"
+  },
+  "accountKeepOne": {
+    "message": "로그인 방법을 하나 이상 연결해 두어야 합니다."
+  },
+  "accountSessionLimit": {
+    "message": "{browser}에서는 최대 {n}곳에서 동시에 로그인할 수 있습니다. 한도를 넘으면 가장 오래된 로그인 세션이 종료됩니다."
+  },
+  "accountAdd": {
+    "message": "연동"
+  },
+  "accountLinked": {
+    "message": "{provider}을(를) 연동했습니다."
+  },
+  "accountUnlink": {
+    "message": "연동 해제"
+  },
+  "accountUnlinkConfirm": {
+    "message": "{provider} 연동을 해제할까요? 이어서 이 {provider} 계정으로 한 번 로그인해 확인해 주세요. 돌아오면 자동으로 해제됩니다."
+  },
+  "accountUnlinked": {
+    "message": "{provider} 연동을 해제했습니다."
+  },
+  "accountEmailLabel": {
+    "message": "이메일"
+  },
+  "accountBound": {
+    "message": "연동됨"
+  },
+  "accountUnlinkTitle": {
+    "message": "로그인 방법 연동 해제"
+  },
+  "accountUnlinkYes": {
+    "message": "연동 해제"
+  },
+  "accountFailTitle": {
+    "message": "완료하지 못했습니다"
+  },
+  "accountDeleteOpen": {
+    "message": "계정을 삭제하겠습니다"
+  },
+  "accountMethodMissing": {
+    "message": "이미 연결이 해제된 로그인 방법입니다."
+  },
+  "accountNotSignedIn": {
+    "message": "로그인되어 있지 않습니다."
+  },
+  "accountLogoutAll": {
+    "message": "모든 기기에서 로그아웃"
+  },
+  "accountLogoutAllConfirm": {
+    "message": "이 기기를 포함한 모든 기기에서 로그아웃할까요?"
+  },
+  "accountDelete": {
+    "message": "계정 삭제"
+  },
+  "accountDeleteWarning": {
+    "message": "BiBoost 계정이 영구적으로 삭제됩니다. 이 기기의 확장 프로그램 설정은 그대로 유지됩니다."
+  },
+  "accountDeletePermanent": {
+    "message": "영구 삭제"
+  },
+  "accountIrreversible": {
+    "message": "계정을 삭제하면 되돌릴 수 없음을 확인했습니다."
+  },
+  "accountAppleAck": {
+    "message": "Apple에서 별도로 처리해야 할 수 있음을 확인했습니다."
+  },
+  "accountReauthPrompt": {
+    "message": "먼저 연결된 로그인 방법 중 하나로 본인임을 확인해 주세요."
+  },
+  "accountVerifyWith": {
+    "message": "{provider}(으)로 본인 확인"
+  },
+  "accountReauthAgain": {
+    "message": "다시 본인 확인을 해 주세요."
+  },
+  "accountConfirmRequired": {
+    "message": "삭제 내용을 다시 살펴보고 필수 확인 항목을 모두 선택해 주세요."
+  },
+  "accountDeletionRunning": {
+    "message": "계정을 삭제하는 중입니다. 잠시 후 다시 확인해 주세요."
+  },
+  "accountDeletionFailed": {
+    "message": "지금은 계정을 삭제할 수 없습니다. 잠시 후 다시 시도해 주세요."
+  },
+  "accountCancelDeletion": {
+    "message": "이 삭제 요청 취소"
+  },
+  "accountCannotCancel": {
+    "message": "이 삭제 요청은 더 이상 취소할 수 없습니다."
+  },
+  "accountCancellationDone": {
+    "message": "삭제 요청을 취소했습니다."
+  },
+  "accountDeleted": {
+    "message": "계정이 삭제되었습니다."
+  },
+  "accountRetry": {
+    "message": "다시 시도"
+  },
+  "nodeFallbackName": {
+    "message": "서버 {n}"
+  },
+  "nodeUnlisted": {
+    "message": "목록에 없는 서버"
+  },
+  "accountManage": {
+    "message": "멤버십 관리"
+  },
   "loginOpen": {
     "message": "로그인/가입"
   },
@@ -1113,19 +1236,16 @@
     "message": "이 계정에 연결된 로그인 방법으로 확인해 주세요"
   },
   "authNotRegistered": {
-    "message": "아직 가입되지 않은 계정입니다"
-  },
-  "authRegisterAsk": {
-    "message": "새로 회원가입할까요?"
+    "message": "이 {provider} 계정에는 아직 BiBoost 계정이 없습니다"
   },
   "authRegisterHint": {
-    "message": "이전에 다른 방법으로 가입했다면 \"다른 방법으로 로그인\"을 선택하세요. 같은 이메일 주소를 입력하면 이 로그인 방법을 기존 계정에 추가할지 확인할 수 있습니다."
+    "message": "전에 다른 방법으로 가입했다면 \"다른 로그인 방법 사용\"을 선택하세요. 같은 이메일 주소를 입력하면 이 로그인 방법을 기존 계정에 추가할지 확인합니다."
   },
   "authRegister": {
-    "message": "회원가입"
+    "message": "계정 만들기"
   },
   "authOtherWay": {
-    "message": "다른 방법으로 로그인"
+    "message": "다른 로그인 방법 사용"
   },
   "authEmailHead": {
     "message": "이메일 입력"
@@ -1142,9 +1262,6 @@
   "authCodeLead": {
     "message": "{email}(으)로 6자리 인증 코드를 보냈습니다."
   },
-  "authVerify": {
-    "message": "확인"
-  },
   "authResend": {
     "message": "코드 다시 보내기"
   },
@@ -1155,16 +1272,16 @@
     "message": "다른 이메일 사용"
   },
   "authLinkHead": {
-    "message": "이미 가입된 이메일입니다"
+    "message": "이 이메일에는 이미 BiBoost 계정이 있습니다"
   },
   "authLinkLead": {
-    "message": "{email}에는 이미 BiBoost 계정이 있습니다. 이 {provider} 로그인을 그 계정에 추가할까요?"
+    "message": "{email} 계정에 이 {provider} 로그인 방법을 추가할까요?"
   },
   "authLinkAccept": {
-    "message": "추가하고 로그인"
+    "message": "이 계정에 추가"
   },
   "authLinkDecline": {
-    "message": "다른 이메일로 새로 가입"
+    "message": "다른 이메일 사용"
   },
   "authRestart": {
     "message": "다시 로그인"
@@ -1177,9 +1294,6 @@
   },
   "authErrCodeWrongShort": {
     "message": "인증 코드가 틀렸습니다."
-  },
-  "authErrCodeFormat": {
-    "message": "6자리 인증 코드를 입력해 주세요."
   },
   "authErrCodeExpired": {
     "message": "인증 코드가 만료되었습니다. 다시 보내 주세요."

@@ -49,14 +49,12 @@ var els = {
   liveSelect: document.getElementById("liveSelect"),
   liveSelectTrigger: document.getElementById("liveSelectTrigger"),
   liveSelectName: document.getElementById("liveSelectName"),
-  liveSelectHost: document.getElementById("liveSelectHost"),
   liveSelectList: document.getElementById("liveSelectList"),
   liveOffHint: document.getElementById("liveOffHint"),
   liveSpeedtestBtn: document.getElementById("liveSpeedtestBtn"),
   cdnSelect: document.getElementById("cdnSelect"),
   cdnSelectTrigger: document.getElementById("cdnSelectTrigger"),
   cdnSelectName: document.getElementById("cdnSelectName"),
-  cdnSelectHost: document.getElementById("cdnSelectHost"),
   cdnSelectList: document.getElementById("cdnSelectList"),
   countryRow: document.getElementById("countryRow"),
   countrySelect: document.getElementById("countrySelect"),
@@ -559,9 +557,11 @@ function bindDonateBtn() {
     });
   });
 }
-// 兩顆都沒顯示（iPhone / iPad Safari、暫停贊助且沒有評分連結）時整列收起來，不然空的一列會多佔一個間距
+// 兩顆都沒顯示（iPhone / iPad Safari、暫停贊助且沒有評分連結）時整列收起來，不然空的一列會多佔一個間距。
+// 總開關被鎖住（不能打開）時也整列收起來，能打開就照常顯示（masterLocked 由下面的 renderMaster 維護）
+var masterLocked = false;
 function syncRateRow() {
-  els.rateBtn.parentNode.style.display = els.rateBtn.style.display === "none" && els.donateBtn.style.display === "none" ? "none" : "";
+  els.rateBtn.parentNode.style.display = masterLocked || els.rateBtn.style.display === "none" && els.donateBtn.style.display === "none" ? "none" : "";
 }
 function setDonateVisible(on) {
   els.donateBtn.style.display = on ? "" : "none";
@@ -614,27 +614,45 @@ function showCloudState() {
 showCloudState();
 try { chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && (ch.cloudAccount || ch.cloudSync)) showCloudState(); }); } catch (e) {}
 // 登入流程（功能開關 account_login）：底部固定一列（左邊登入狀態、右邊版號）、被伺服器登出的提示。關著時一切照舊
-// 未登入：「登入／註冊」開跟歡迎頁同一張登入卡片的小視窗（BBCloud.openLogin）；登入後：👤 email 「@」前 5 個字…（滑過顯示完整 email）
-// ＋小字狀態（選用模組的掛點 BBAccountHooks.decorateFooter 填）
+// 左邊是一整顆帳號膠囊按鈕。未登入：人形圖示＋「登入／註冊」，開跟歡迎頁同一張登入卡片的小視窗（BBCloud.openLogin）；
+// 登入後：圓形頭像（email 前兩個字元，底色 bbAvatarColor）＋「會員管理」＋小字的方案標籤（選用模組的掛點 BBAccountHooks.decorateFooter 填，
+// 顏色照 data-tone），開帳號視窗；不顯示 email（滑過看完整的）
 var accountLogin = false;
 var BROWSER_NAMES = { chrome: "Chrome", edge: "Edge", firefox: "Firefox", safari: "Safari" };
-document.getElementById("acctLoginBtn").textContent = t("loginOpen");
+document.getElementById("acctLoginText").textContent = t("loginOpen");
+document.getElementById("acctName").textContent = t("accountManage");
 document.getElementById("acctLoginBtn").addEventListener("click", function () { BBCloud.openLogin(); });
+document.getElementById("acctUser").addEventListener("click", function () {
+  chrome.runtime.sendMessage({ type: "CDN_SWITCHER_OPEN_ACCOUNT" }, function () { void chrome.runtime.lastError; });
+});
+var accountRender = 0;
 function showAccount() {
+  var render = ++accountRender;
   var row = document.getElementById("versionRow"), box = document.getElementById("acctBox");
   row.classList.toggle("acctOn", accountLogin);
   box.style.display = accountLogin ? "" : "none";
   if (!accountLogin || typeof BBCloud === "undefined") return;
   BBCloud.account().then(function (acc) {
+    if (render !== accountRender) return;
     var user = document.getElementById("acctUser");
     document.getElementById("acctLoginBtn").style.display = acc ? "none" : "";
     user.style.display = acc ? "" : "none";
+    var avatar = document.getElementById("acctAvatar");
+    avatar.style.display = acc ? "" : "none";
+    avatar.textContent = acc ? bbInitials(acc.email) : "";
+    avatar.style.background = acc ? bbAvatarColor(acc.email) : "";
+    var state = document.getElementById("acctState");
+    state.textContent = "";
+    state.removeAttribute("data-tone");
     if (!acc) return;
     var email = acc.email || "";
-    document.getElementById("acctEmail").textContent = "👤 " + email.split("@")[0].slice(0, 5) + "…";
     user.title = email;
-    var hooks = window.BBAccountHooks;
-    if (hooks && typeof hooks.decorateFooter === "function") try { hooks.decorateFooter(document.getElementById("acctState")); } catch (e) {}
+    user.setAttribute("aria-label", t("accountManage") + (email ? " · " + email : ""));
+    Promise.resolve(BBFeatures.optional ? BBFeatures.optional() : null).catch(function () {}).then(function () {
+      if (render !== accountRender) return;
+      var hooks = window.BBAccountHooks;
+      if (hooks && typeof hooks.decorateFooter === "function") return hooks.decorateFooter(state);
+    }).catch(function () {});
   });
 }
 // 被伺服器登出（cloud.js 記的 cloudSignedOut）：最上面提示一次就刪
@@ -729,11 +747,31 @@ var currentCdnHost = null; // 目前生效的 cdnHost，供测速页标示「目
 var videoOn = true; // 一般影片没选「关闭」；关闭时测速页不标示「目前使用」
 
 // 具名节点：「技术代号 (池类型)」；特殊选项（backup）用 nameKey + noteKey
+// 畫面上一律只顯示節點名稱，不顯示伺服器網址（host）；只有使用者自己輸入、清單裡沒有的自訂節點照他輸入的內容顯示。
+// 清單節點萬一沒有名稱：用「節點 N」（N＝在清單裡的順序）
 function cdnDisplayName(o) {
-  var name = o.nameKey ? t(o.nameKey) : o.name;
+  var idx = cdnList.indexOf(o);
+  var name = o.nameKey ? t(o.nameKey) : o.name || (o.unknown ? o.value : t("nodeFallbackName").replace("{n}", idx >= 0 ? idx + 1 : "?"));
   var note = o.noteKey ? t(o.noteKey) : o.pool ? localized(cdnPools[o.pool]) : (o.note || "");
   return name + (note ? " (" + note + ")" : "");
 }
+// 任何 host 要上畫面時的名稱：清單節點→名稱；B 站備援／原始→對應文字；使用者的自訂節點→他輸入的內容；
+// 直播線路的 host→線路名稱；其他（清單外、不是使用者輸入的）→「清單外的節點」，不露出 host
+var LIVE_LABEL_RE = /^(?:[a-z0-9]+--)?(ov|cn)-gotcha\d+(b?)\./i;
+function nodeLabel(h) {
+  if (!h) return h;
+  if (h === "backup") return t("mhCdnTargetBackup");
+  if (h === "base") return t("mhCdnTargetOriginal");
+  var o = findCdnOpt(h);
+  if (o) return cdnDisplayName(o);
+  if (customHosts.indexOf(h) >= 0) return h;
+  var m = LIVE_LABEL_RE.exec(h);
+  if (m) return t(LIVE_ROUTE_KEYS[m[1].toLowerCase() + (m[2] ? "b" : "")]);
+  return t("nodeUnlisted");
+}
+// 一段文字（例如錯誤訊息）裡的 CDN 網址換成名稱
+var CDN_HOST_TEXT_RE = /[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(?:bilivideo\.com|bilivideo\.cn|akamaized\.net|hdslb\.com)/gi;
+function maskHosts(s) { return s == null ? s : String(s).replace(CDN_HOST_TEXT_RE, function (h) { return nodeLabel(h.toLowerCase()); }); }
 
 // -------- 國家：節點下拉只列該國的建議節點（研究報告預先篩出的前 10 名），最後接 B 站備援；「全部」列出全部節點 --------
 var COUNTRY_ALL = "ALL";
@@ -887,36 +925,26 @@ function findCdnOpt(value) {
 }
 function renderCdnSelectTrigger() {
   var o = findCdnOpt(cdnSelectValue);
-  els.cdnSelectName.textContent = o ? cdnDisplayName(o) : cdnSelectValue;
-  var isHost = !!o && o.value !== "base" && o.value !== "backup";
-  els.cdnSelectHost.textContent = isHost ? o.value : "";
-  els.cdnSelectHost.style.display = isHost ? "" : "none";
+  els.cdnSelectName.textContent = o ? cdnDisplayName(o) : nodeLabel(cdnSelectValue);
 }
 function closeCdnSelect() { els.cdnSelect.classList.remove("open"); }
 function selectCdnValue(value) {
   cdnSelectValue = value;
   renderCdnSelectTrigger();
   var rows = els.cdnSelectList.children;
-  for (var i = 0; i < rows.length; i++) rows[i].classList.toggle("selected", rows[i].dataset.value === value);
+  for (var i = 0; i < rows.length; i++) rows[i].classList.toggle("selected", rows[i].bbValue === value);
 }
 function buildCdnSelectList(options) {
   els.cdnSelectList.textContent = "";
   var custom = cdnMode === "custom";
   options.forEach(function (o) {
-    var isHost = o.value !== "base" && o.value !== "backup" && !o.unknown; // 不在清单内的自订节点名称就是 host，不再重复显示
     var row = document.createElement("div");
     row.className = "cdnOptRow" + (custom ? " hasDel" : "");
-    row.dataset.value = o.value;
+    row.bbValue = o.value; // 存在元素的 JS 屬性上，不放進 DOM 屬性（畫面與屬性都不出現 host）
     var nameEl = document.createElement("span");
     nameEl.className = "cdnOptName";
     nameEl.textContent = o.unknown ? o.value : cdnDisplayName(o);
     row.appendChild(nameEl);
-    if (isHost) {
-      var hostEl = document.createElement("span");
-      hostEl.className = "cdnOptHost";
-      hostEl.textContent = o.value;
-      row.appendChild(hostEl);
-    }
     if (custom) {
       var del = document.createElement("button");
       del.type = "button";
@@ -983,7 +1011,6 @@ function syncModeUI() {
   els.cdnSelectTrigger.disabled = empty;
   if (empty) {
     els.cdnSelectName.textContent = t("customListEmpty");
-    els.cdnSelectHost.style.display = "none";
   } else {
     renderCdnSelectTrigger();
   }
@@ -1055,8 +1082,8 @@ Promise.all([
   countrySel = validCountry(cfg.cdnCountry) ? cfg.cdnCountry : COUNTRY_FALLBACK;
   detectedCountry = findCountry(cfg.detectedCountry) ? cfg.detectedCountry : "";
   if (addFakeCountry.active) { countrySel = detectedCountry = FAKE_COUNTRY.code; cfg.countryAutoDone = true; }
-  els.enabled.checked = !!cfg.enabled;
-  syncMasterBody();
+  masterEnabled = !!cfg.enabled;
+  renderMaster();
   els.autoFallback.checked = !!cfg.autoFallback;
   savedAutoSpeedHosts = (cfg.autoSpeedHosts || []).join("|");
   els.showDebug.checked = !!cfg.showDebug;
@@ -1077,6 +1104,7 @@ Promise.all([
   currentCdnHost = cfg.cdnHost;
   videoOn = cfg.videoEnabled !== false;
   buildOptions(cfg.cdnHost, videoOn);
+  if (tabAutoHost) setTabAutoHost(tabAutoHost); // 分頁的回報比清單先到：名稱要等清單（與自訂節點）讀進來才查得到
   saveAutoSpeedHosts();
   liveOn = cfg.liveEnabled !== false;
   liveRouteSel = LIVE_ROUTES.indexOf(cfg.liveRoute) >= 0 ? cfg.liveRoute : DEFAULTS.liveRoute;
@@ -1131,10 +1159,69 @@ function maybeAutoSpeedtest() {
   });
 }
 
-// 节点清单载入失败（第一次安装就连不上伺服器）：关不掉的遮罩，「重试」＋每 10 秒自动重试（交给 background 拿，拿到它会接着依 IP 选国家）。
-// 拿到就重新载入 popup，照常显示
-var LIST_RETRY_S = 10;
+// 没有节点清单：关不掉的遮罩。伺服器回过 node_access_required（cdn-list.js 记的 cdnListDenied）→ showListDenied；
+// 其他（第一次安装就连不上伺服器）→ showListUnreachable
 function showListFail() {
+  chrome.storage.local.get("cdnListDenied", function (s) {
+    if (s && s.cdnListDenied) showListDenied(); else showListUnreachable();
+  });
+}
+
+// 伺服器没有提供清单：不自动重试（每次都会查伺服器），只留手动按钮——登入／帐号、重试。
+// 选用模组可以在 #lfExtra 补说明（BBAccountHooks.decorateListDenied）。清单出现（例如背景重拿到了）就重新载入 popup
+function showListDenied() {
+  var box = document.getElementById("listFail"), btn = document.getElementById("lfRetry"), acct = document.getElementById("lfAccount");
+  var extra = document.getElementById("lfExtra"), busy = false, signedIn = false;
+  document.getElementById("lfTitle").textContent = t("listDeniedTitle");
+  document.getElementById("lfBody").textContent = t("listDeniedBody");
+  document.getElementById("lfNext").textContent = "";
+  function render() {
+    btn.disabled = busy;
+    btn.textContent = t(busy ? "listRetrying" : "listRetryBtn");
+  }
+  function renderAccount() {
+    if (typeof BBCloud === "undefined") { acct.style.display = "none"; return Promise.resolve(); }
+    return BBCloud.account().then(function (acc) {
+      signedIn = !!acc;
+      acct.textContent = t(acc ? "accountTitle" : "loginOpen");
+      acct.style.display = "";
+    });
+  }
+  function decorate() {
+    Promise.resolve(BBFeatures.optional ? BBFeatures.optional() : null).catch(function () {}).then(function () {
+      var hooks = window.BBAccountHooks;
+      if (hooks && typeof hooks.decorateListDenied === "function") return hooks.decorateListDenied(extra);
+    }).catch(function () {});
+  }
+  acct.addEventListener("click", function () {
+    if (signedIn) chrome.runtime.sendMessage({ type: "CDN_SWITCHER_OPEN_ACCOUNT" }, function () { void chrome.runtime.lastError; });
+    else BBCloud.openLogin();
+  });
+  btn.addEventListener("click", function () {
+    if (busy) return;
+    busy = true;
+    render();
+    chrome.runtime.sendMessage({ type: "CDN_SWITCHER_CDN_LIST", force: true }, function (r) {
+      void chrome.runtime.lastError;
+      if (r && r.ok) { location.reload(); return; }
+      busy = false;
+      render();
+    });
+  });
+  chrome.storage.onChanged.addListener(function (ch, area) {
+    if (area !== "local") return;
+    if (ch.cdnList && ch.cdnList.newValue) { location.reload(); return; }
+    if (ch.cloudAccount) renderAccount().then(decorate);
+  });
+  render();
+  box.classList.add("show");
+  renderAccount().then(decorate);
+  btn.focus();
+}
+
+// 连不上伺服器：「重试」＋每 10 秒自动重试（交给 background 拿，拿到它会接着依 IP 选国家）。拿到就重新载入 popup，照常显示
+var LIST_RETRY_S = 10;
+function showListUnreachable() {
   var box = document.getElementById("listFail"), btn = document.getElementById("lfRetry"), next = document.getElementById("lfNext");
   var left = LIST_RETRY_S, busy = false;
   function render() {
@@ -1165,15 +1252,79 @@ function showListFail() {
 }
 
 // 總開關關著：收起分頁、國家、節點清單、直播線路、測速（設定照樣保留），只留公告、問題回報以下、底部與進階設定
+var masterEnabled = !!DEFAULTS.enabled, masterResult, masterCheck = 0, accessHooks, masterGated = false;
+// 總開關被鎖住（不能打開）時，選用模組有說明區塊（BBLock.renderPanel）就在 #masterBody 的位置顯示 #lockPanel：
+// 開關只灰掉、說明與按鈕都在區塊裡（不另外掛滑過的小卡）；沒有說明區塊時照舊用 BBFeatures.mark
+function lockPanelHook() {
+  return window.BBLock && typeof window.BBLock.renderPanel === "function" ? window.BBLock : null;
+}
+function renderMaster() {
+  var canEnable = !masterResult || masterResult.ok;
+  masterLocked = !canEnable;
+  els.enabled.checked = masterEnabled && canEnable;
+  els.enabled.disabled = masterLocked;
+  var row = document.getElementById("masterRow"), hook = lockPanelHook();
+  if (hook) {
+    row.classList.toggle("masterLocked", masterLocked);
+    hook.renderPanel(document.getElementById("lockPanelBody"), masterLocked ? masterResult.reason : null);
+  } else {
+    BBFeatures.mark(row, masterResult);
+  }
+  syncMasterBody();
+  syncRateRow();
+}
+function refreshMaster(signedOut) {
+  var check = ++masterCheck;
+  // 登出時先鎖住、不等檢查：只在上一次檢查時鎖是生效的才這樣做，否則（鎖沒開、登入流程關著）會閃一下登入的說明
+  if (signedOut && masterGated) {
+    masterResult = { ok: false, reason: "anon" };
+    renderMaster();
+  }
+  Promise.all([BBFeatures.load(), BBFeatures.optional()]).then(function (result) {
+    var hooks = result[1];
+    if (check === masterCheck) masterGated = !!(hooks && hooks.gateIsOn && hooks.gateIsOn(result[0]));
+    return hooks && hooks.masterAccess ? hooks.masterAccess(result[0]) : null;
+  }).then(function (result) {
+    if (check !== masterCheck) return;
+    masterResult = result;
+    renderMaster();
+  });
+}
+refreshMaster();
+chrome.storage.onChanged.addListener(function (changes, area) {
+  if (area !== "local") return;
+  if (changes.enabled) {
+    masterEnabled = changes.enabled.newValue !== false;
+    renderMaster();
+  }
+  var accessChanged = accessHooks && accessHooks.isAccessChange(changes);
+  if (changes.cloudAccount || changes.featureFlags || accessChanged) {
+    refreshMaster(changes.cloudAccount && !changes.cloudAccount.newValue);
+  }
+  if (accessChanged) {
+    BBFeatures.load().then(function (flags) {
+      if (accountLogin) return accessHooks.check(flags, "cloud_sync").then(function (result) {
+        if (accountLogin) setCloudVisible(result);
+      });
+    });
+  }
+});
 function syncMasterBody() {
   var on = els.enabled.checked;
   document.getElementById("masterBody").style.display = on ? "" : "none";
-  document.getElementById("masterOffHint").style.display = on ? "none" : "";
+  document.getElementById("masterOffHint").style.display = on || masterLocked ? "none" : "";
+  document.getElementById("lockPanel").style.display = masterLocked && lockPanelHook() ? "" : "none";
 }
 els.enabled.addEventListener("change", function () {
+  if (masterResult && !masterResult.ok) { renderMaster(); return; }
+  masterEnabled = els.enabled.checked;
   syncMasterBody();
   showHomeVersionNote(els.enabled.checked ? null : "hvNoteMasterOff");
   save({ enabled: els.enabled.checked });
+});
+BBFeatures.optional().then(function (hooks) {
+  accessHooks = hooks;
+  if (hooks && hooks.refresh) hooks.refresh();
 });
 els.autoFallback.addEventListener("change", function () { save({ autoFallback: els.autoFallback.checked }); }); // 「速度不佳時自動優化節點」
 // Debug（目前分頁）的文字只在開啟 debug 疊層時才顯示，跟該開關放在同一區
@@ -1430,16 +1581,13 @@ function liveNameInto(el, route, missing) {
     row.className = "cdnOptRow";
     var name = document.createElement("span");
     name.className = "cdnOptName";
-    var host = document.createElement("span");
-    host.className = "cdnOptHost";
     row.appendChild(name);
-    row.appendChild(host);
     row.addEventListener("click", function () {
       els.liveSelect.classList.remove("open");
       applyLiveRoute(route);
     });
     els.liveSelectList.appendChild(row);
-    liveRowEls[route] = { row: row, name: name, host: host };
+    liveRowEls[route] = { row: row, name: name };
   });
 })();
 els.liveSelectTrigger.addEventListener("click", function (ev) {
@@ -1447,7 +1595,6 @@ els.liveSelectTrigger.addEventListener("click", function (ev) {
   els.liveSelect.classList.toggle("open");
 });
 
-function liveHostOf(route) { return (liveSnap && liveSnap.hosts && liveSnap.hosts[route]) || ""; }
 
 function renderLiveRows() {
   LIVE_ROUTES.forEach(function (route) {
@@ -1455,17 +1602,11 @@ function renderLiveRows() {
     var missing = liveRouteAvail(route) === false;
     e.row.classList.toggle("selected", route === liveRouteSel);
     e.row.classList.toggle("missing", missing); // 變淡但仍可點選：不禁止使用者選
-    liveNameInto(e.name, route, missing);
-    var h = liveHostOf(route);
-    e.host.textContent = h;
-    e.host.style.display = h ? "" : "none"; // 不在直播間播放時不顯示具體網址
+    liveNameInto(e.name, route, missing); // 只顯示線路名稱，不顯示實際的伺服器網址
   });
   var selMissing = liveRouteAvail(liveRouteSel) === false;
   els.liveSelectTrigger.classList.toggle("missing", selMissing);
   liveNameInto(els.liveSelectName, liveRouteSel, selMissing);
-  var sh = liveHostOf(liveRouteSel);
-  els.liveSelectHost.textContent = sh;
-  els.liveSelectHost.style.display = sh ? "" : "none";
 }
 
 function syncLiveUI() {
@@ -1511,23 +1652,24 @@ function renderDebug(d) {
     lines = ["mode=" + (d.enabled && liveOn ? "on" : "off") + "  target=" + disp(L.route)];
     if (L.auto) lines.push("auto-fallback -> " + disp(L.auto));
     cdnLineIdx = lines.length;
+    // 伺服器一律顯示名稱（nodeLabel），不顯示網址
     lines.push(
-      "cdn=" + disp(L.activeHost),
+      "cdn=" + disp(nodeLabel(L.activeHost)),
       "proto=" + disp(L.protocol) + "  cluster=" + disp(L.cluster) + "  orig=" + disp(L.origRoute) + "  seg=" + disp(d.segRewriteCount) + "  pin=" + disp(L.pinned)
     );
   } else {
     lines = [
-      "mode=" + (d.enabled && videoOn ? "on" : "off") + "  target=" + disp(d.cdnTarget)
+      "mode=" + (d.enabled && videoOn ? "on" : "off") + "  target=" + disp(nodeLabel(d.cdnHost))
     ];
-    if (d.autoHost) lines.push("auto-fallback -> " + disp(d.autoHost));
+    if (d.autoHost) lines.push("auto-fallback -> " + disp(nodeLabel(d.autoHost)));
     cdnLineIdx = lines.length; // "cdn=" 这行的高亮不能写死 index：前面可能多插了 auto-fallback 那行
     lines.push(
-      "cdn=" + disp(d.currentCdn),
-      "v=" + disp(d.pickVideoHost) + "  a=" + disp(d.pickAudioHost),
+      "cdn=" + disp(nodeLabel(d.currentCdn)),
+      "v=" + disp(nodeLabel(d.pickVideoHost)) + "  a=" + disp(nodeLabel(d.pickAudioHost)),
       "src=" + disp(d.lastSource) + "  rw=" + disp(d.rewriteCount) + "  seg=" + disp(d.segRewriteCount) + "  qn=" + qnText(d.lastQn) + "  spd=" + spdText(d.speedBps, d.speedIdle)
     );
   }
-  if (d.lastError) lines.push("err=" + disp(d.lastError));
+  if (d.lastError) lines.push("err=" + disp(maskHosts(d.lastError)));
   els.debug.textContent = "";
   var frag = document.createDocumentFragment();
   lines.forEach(function (l, i) {
@@ -1589,7 +1731,7 @@ function setTabAutoHost(h) {
   var el = document.getElementById("autoHostHint");
   if (!el) return;
   if (!tabAutoHost) { el.style.display = "none"; el.textContent = ""; return; }
-  var name = tabAutoHost === "backup" ? t("mhCdnTargetBackup") : String(tabAutoHost).replace(/\.bilivideo\.(com|cn)$/i, "");
+  var name = nodeLabel(String(tabAutoHost));
   el.textContent = t("autoHostHint").replace("{host}", name);
   el.style.display = "block";
 }
@@ -1693,7 +1835,7 @@ function applyDropdownOrder() {
   (sortOn ? withSaved("video", vKeys) : vKeys).forEach(function (v) {
     for (var i = 0; i < els.cdnSelectList.children.length; i++) {
       var row = els.cdnSelectList.children[i];
-      if (row.dataset.value === v) { els.cdnSelectList.appendChild(row); break; }
+      if (row.bbValue === v) { els.cdnSelectList.appendChild(row); break; }
     }
   });
   (sortOn ? withSaved("live", LIVE_ROUTES) : LIVE_ROUTES).forEach(function (r) { els.liveSelectList.appendChild(liveRowEls[r].row); });
@@ -1702,13 +1844,13 @@ function applyDropdownOrder() {
 function flipRender(build) {
   var old = {};
   Array.prototype.forEach.call(els.stList.children, function (el) {
-    var k = el.dataset.host || el.dataset.route;
+    var k = el.bbHost || el.dataset.route;
     if (k) old[k] = el.getBoundingClientRect().top;
   });
   build();
   if (!sortOn) return;
   Array.prototype.forEach.call(els.stList.children, function (el) {
-    var k = el.dataset.host || el.dataset.route;
+    var k = el.bbHost || el.dataset.route;
     if (!k || !(k in old)) return;
     var dy = old[k] - el.getBoundingClientRect().top;
     if (Math.abs(dy) < 1) return;
@@ -2147,14 +2289,7 @@ function renderLiveSpeedtest(st) {
         note.textContent = t("liveRouteMissing");
         titleSpan.appendChild(note);
       }
-      main.appendChild(titleSpan);
-      var h = (byRoute[route] && byRoute[route].host) || (liveSnap && liveSnap.hosts && liveSnap.hosts[route]) || "";
-      if (h) {
-        var hostSpan = document.createElement("span");
-        hostSpan.className = "stRowHost";
-        hostSpan.textContent = h;
-        main.appendChild(hostSpan);
-      }
+      main.appendChild(titleSpan); // 只顯示線路名稱，不顯示實際的伺服器網址
       row.appendChild(main);
       if (!missing) row.appendChild(liveMetrics(st, byRoute[route], route === testingRoute));
       frag.appendChild(row);
@@ -2231,9 +2366,7 @@ function renderSpeedtest(st) {
     els.stList.textContent = "";
     var frag = document.createDocumentFragment();
     order.forEach(function (host) {
-      var o = null;
-      for (var j = 0; j < cdnList.length; j++) if (cdnList[j].value === host) { o = cdnList[j]; break; }
-      var title = o ? cdnDisplayName(o) : host;
+      var title = nodeLabel(host);
       var isCurHost = videoOn && host === currentCdnHost;
       if (isCurHost) title = "✓ " + title; // 打勾标示目前生效的节点
       var r = byHost[host];
@@ -2252,18 +2385,14 @@ function renderSpeedtest(st) {
 
       var row = document.createElement("div");
       row.className = cls;
-      row.dataset.host = host;
+      row.bbHost = host; // JS 屬性，不放進 DOM（畫面只顯示節點名稱）
 
       var main = document.createElement("span");
       main.className = "stRowMain";
       var titleSpan = document.createElement("span");
       titleSpan.className = "stRowTitle";
       titleSpan.textContent = title;
-      var hostSpan = document.createElement("span");
-      hostSpan.className = "stRowHost";
-      hostSpan.textContent = host;
       main.appendChild(titleSpan);
-      main.appendChild(hostSpan);
 
       var speedSpan = document.createElement("span");
       speedSpan.className = "stSpeed";
@@ -2305,7 +2434,7 @@ els.stList.addEventListener("click", function (ev) {
   var row = ev.target.closest(".stRow");
   if (!row) return;
   if (row.dataset.route) applyLiveRoute(row.dataset.route);
-  else if (row.dataset.host) applySpeedtestHost(row.dataset.host);
+  else if (row.bbHost) applySpeedtestHost(row.bbHost);
 });
 
 function pollSpeedtest() {
@@ -2792,7 +2921,7 @@ if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "func
     showListFail: showListFail, findCountry: findCountry, validCountry: validCountry, countryHosts: countryHosts, activeHosts: activeHosts, visibleCdnOptions: visibleCdnOptions,
     detectCountry: detectCountry, countryByDial: countryByDial, refreshZoneIfStale: refreshZoneIfStale, autoSelectCountry: autoSelectCountry,
     withSaved: withSaved, sortedKeys: sortedKeys, qualityTier: qualityTier, QUALITY_TIERS: QUALITY_TIERS, durationText: durationText, withUtm: withUtm, detectBrowser: detectBrowser,
-    setRichText: setRichText, save: save,
+    setRichText: setRichText, save: save, nodeLabel: nodeLabel, maskHosts: maskHosts, renderSpeedtest: renderSpeedtest, renderDebug: renderDebug,
     state: function () {
       return { cdnMode: cdnMode, customHosts: customHosts, countrySel: countrySel, detectedCountry: detectedCountry, currentCdnHost: currentCdnHost, cdnSelectValue: cdnSelectValue,
         videoOn: videoOn, liveOn: liveOn, liveRouteSel: liveRouteSel, sortOn: sortOn, speedOrder: speedOrder, limits: limits, presets: presets, cdnList: cdnList, cdnCountries: cdnCountries, globalDefaultHost: globalDefaultHost };

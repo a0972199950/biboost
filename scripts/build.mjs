@@ -75,13 +75,14 @@ async function buildTarget(name, manifestFile) {
     console.warn(`找不到 ${ICONS_PROD}，zip 內会是 src/icons/ 目前的图示（可能是开发版）。请先执行 npm run gen-icons。`);
   }
 
-  // 收集要打包的檔案：src/ 底下除了兩份 manifest、private/ 以外的全部（manifest 換成 manifest.json 放最上層）；
+  // 收集 src/ 底下的執行期檔案（manifest 換成 manifest.json 放最上層）；
   // icons/ 有正式版（assets/icons-prod/）的話整批換成正式版
   const entries = new Map(); // zip 內的 posix 相對路徑 -> 來源絕對路徑
   for (const abs of listFilesRecursive(SRC)) {
     const rel = path.relative(SRC, abs).split(path.sep).join("/");
     if (rel === "manifest.json" || rel === "manifest.firefox.json") continue;
-    if (rel.startsWith("private/")) continue; // 私人模組（只在私人 repo），不打包
+    if (rel.startsWith("private/") && !/\.(?:js|css)$/.test(rel)) continue;
+    if (rel.startsWith("private/test/")) continue;
     if (rel.startsWith("icons/") && iconsProdFiles.length) continue;
     if (rel === "changelog.json") continue; // 下面另外處理：打包時要拿掉尚未上架的 unreleased
     entries.set(rel, abs);
@@ -94,9 +95,17 @@ async function buildTarget(name, manifestFile) {
   const changelogBuf = Buffer.from(JSON.stringify({ unreleased: [], releases: changelog.releases }, null, 2) + "\n");
 
   // 內容要改寫的檔案（其他照 src/ 原樣）：環境設定換成上架版（只有正式環境）、manifest 拿掉測試環境網域（scripts/lib/prod-env.mjs）
+  // Firefox 的背景是 event page：鬧鐘等事件的 listener 要在背景頁一開始就同步註冊，閒置後才叫得醒。
+  // 有私人模組時把它列進 background.scripts（background.js 之前）；沒有就照原樣
+  const packed = prodManifest(manifest);
+  const bgScripts = packed.background && packed.background.scripts;
+  if (Array.isArray(bgScripts) && entries.has("private/membership.js") && !bgScripts.includes("private/membership.js")) {
+    const at = bgScripts.indexOf("background.js");
+    bgScripts.splice(at < 0 ? bgScripts.length : at, 0, "private/membership.js");
+  }
   const override = new Map([
     ["changelog.json", changelogBuf],
-    ["manifest.json", Buffer.from(JSON.stringify(prodManifest(manifest), null, 2) + "\n")],
+    ["manifest.json", Buffer.from(JSON.stringify(packed, null, 2) + "\n")],
     ["common.js", Buffer.from(prodCommonJs(fs.readFileSync(path.join(SRC, "common.js"), "utf8")))],
   ]);
   const contentOf = (relName) => override.get(relName) || fs.readFileSync(entries.get(relName));

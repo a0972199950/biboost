@@ -551,6 +551,12 @@
   "listRetryIn": {
     "message": "{n} 秒後に自動で再試行します"
   },
+  "listDeniedTitle": {
+    "message": "現在 bilibili のサーバーリストを取得できません"
+  },
+  "listDeniedBody": {
+    "message": "サーバーからこのブラウザーにリストが提供されなかったため、拡張機能はいったん無効になり、bilibili は通常どおり再生されます。"
+  },
   "reportTitle": {
     "message": "問題の報告／機能リクエスト"
   },
@@ -585,7 +591,7 @@
     "message": "閉じる"
   },
   "reportDiagNote": {
-    "message": "診断データには IP アドレス、ISP、直近 10 分間の操作記録、視聴した動画 ID が含まれます。開発者のみ閲覧でき、調査後に削除します。"
+    "message": "診断データには IP アドレス、ISP、直近 10 分間の操作記録、視聴した動画 ID が含まれます。プレビューにはサーバー名のみが表示されますが、送信するデータにはサーバーのアドレスも含まれます。開発者のみ閲覧でき、調査後に削除します。"
   },
   "reportPrivacyLink": {
     "message": "プライバシーポリシー"
@@ -1085,6 +1091,123 @@
   "loginFirst": {
     "message": "先にログインしてください"
   },
+  "accountTitle": {
+    "message": "BiBoost アカウント"
+  },
+  "accountMethods": {
+    "message": "ログイン方法"
+  },
+  "accountTabLinks": {
+    "message": "アカウント連携"
+  },
+  "accountKeepOne": {
+    "message": "少なくとも1つのログイン方法を残してください。"
+  },
+  "accountSessionLimit": {
+    "message": "{browser} で同時にログインできるのは最大{n}か所です。上限を超えると、最も古いログインが解除されます。"
+  },
+  "accountAdd": {
+    "message": "連携する"
+  },
+  "accountLinked": {
+    "message": "{provider} を連携しました。"
+  },
+  "accountUnlink": {
+    "message": "連携を解除"
+  },
+  "accountUnlinkConfirm": {
+    "message": "{provider} の連携を解除しますか？ 次に、この {provider} アカウントでもう一度ログインして確認していただきます。戻ると自動的に解除されます。"
+  },
+  "accountUnlinked": {
+    "message": "{provider} の連携を解除しました。"
+  },
+  "accountEmailLabel": {
+    "message": "メールアドレス"
+  },
+  "accountBound": {
+    "message": "連携済み"
+  },
+  "accountUnlinkTitle": {
+    "message": "ログイン方法の連携を解除"
+  },
+  "accountUnlinkYes": {
+    "message": "連携を解除する"
+  },
+  "accountFailTitle": {
+    "message": "完了できませんでした"
+  },
+  "accountDeleteOpen": {
+    "message": "アカウントを削除する"
+  },
+  "accountMethodMissing": {
+    "message": "このログイン方法はすでに連携が解除されています。"
+  },
+  "accountNotSignedIn": {
+    "message": "ログインしていません。"
+  },
+  "accountLogoutAll": {
+    "message": "すべての端末からログアウト"
+  },
+  "accountLogoutAllConfirm": {
+    "message": "この端末を含むすべての端末からログアウトしますか？"
+  },
+  "accountDelete": {
+    "message": "アカウントを削除"
+  },
+  "accountDeleteWarning": {
+    "message": "BiBoost アカウントを完全に削除します。この端末の拡張機能の設定は残ります。"
+  },
+  "accountDeletePermanent": {
+    "message": "完全に削除する"
+  },
+  "accountIrreversible": {
+    "message": "削除したアカウントは元に戻せないことを理解しました。"
+  },
+  "accountAppleAck": {
+    "message": "Apple 側で別途手続きが必要になる場合があることを理解しました。"
+  },
+  "accountReauthPrompt": {
+    "message": "連携済みのログイン方法で本人確認を行ってください。"
+  },
+  "accountVerifyWith": {
+    "message": "{provider} で本人確認"
+  },
+  "accountReauthAgain": {
+    "message": "もう一度、本人確認を行ってください。"
+  },
+  "accountConfirmRequired": {
+    "message": "削除内容を確認し、必須項目すべてにチェックを入れてください。"
+  },
+  "accountDeletionRunning": {
+    "message": "アカウントを削除しています。しばらくしてからご確認ください。"
+  },
+  "accountDeletionFailed": {
+    "message": "現在アカウントを削除できません。時間をおいてお試しください。"
+  },
+  "accountCancelDeletion": {
+    "message": "削除リクエストを取り消す"
+  },
+  "accountCannotCancel": {
+    "message": "この削除リクエストは取り消せません。"
+  },
+  "accountCancellationDone": {
+    "message": "削除リクエストを取り消しました。"
+  },
+  "accountDeleted": {
+    "message": "アカウントを削除しました。"
+  },
+  "accountRetry": {
+    "message": "再試行"
+  },
+  "nodeFallbackName": {
+    "message": "サーバー {n}"
+  },
+  "nodeUnlisted": {
+    "message": "リスト外のサーバー"
+  },
+  "accountManage": {
+    "message": "メンバーシップ管理"
+  },
   "loginOpen": {
     "message": "ログイン／新規登録"
   },
@@ -1113,19 +1236,16 @@
     "message": "このアカウントに連携済みのログイン方法で確認してください"
   },
   "authNotRegistered": {
-    "message": "このアカウントはまだ登録されていません"
-  },
-  "authRegisterAsk": {
-    "message": "新しく会員登録しますか？"
+    "message": "この {provider} アカウントの BiBoost アカウントはまだありません"
   },
   "authRegisterHint": {
-    "message": "以前に別の方法で登録した場合は「別の方法でログイン」を選んでください。同じメールアドレスを入力すると、このログイン方法を既存のアカウントに追加するか確認できます。"
+    "message": "以前に別の方法で登録した場合は「別のログイン方法を使う」を選んでください。同じメールアドレスを入力すると、このログイン方法を元のアカウントに追加するか確認します。"
   },
   "authRegister": {
-    "message": "会員登録"
+    "message": "アカウントを登録"
   },
   "authOtherWay": {
-    "message": "別の方法でログイン"
+    "message": "別のログイン方法を使う"
   },
   "authEmailHead": {
     "message": "メールアドレスを入力"
@@ -1142,9 +1262,6 @@
   "authCodeLead": {
     "message": "{email} に 6 桁の認証コードを送りました。"
   },
-  "authVerify": {
-    "message": "確認"
-  },
   "authResend": {
     "message": "コードを再送信"
   },
@@ -1155,16 +1272,16 @@
     "message": "別のメールアドレスにする"
   },
   "authLinkHead": {
-    "message": "このメールアドレスは登録済みです"
+    "message": "このメールアドレスの BiBoost アカウントはすでにあります"
   },
   "authLinkLead": {
-    "message": "{email} にはすでに BiBoost アカウントがあります。この {provider} ログインをそのアカウントに追加しますか？"
+    "message": "この {provider} ログインを {email} のアカウントに追加しますか？"
   },
   "authLinkAccept": {
-    "message": "追加してログイン"
+    "message": "このアカウントに追加"
   },
   "authLinkDecline": {
-    "message": "別のメールアドレスで新規登録"
+    "message": "別のメールアドレスを使う"
   },
   "authRestart": {
     "message": "もう一度ログイン"
@@ -1177,9 +1294,6 @@
   },
   "authErrCodeWrongShort": {
     "message": "認証コードが違います。"
-  },
-  "authErrCodeFormat": {
-    "message": "6 桁の認証コードを入力してください。"
   },
   "authErrCodeExpired": {
     "message": "認証コードの有効期限が切れました。再送信してください。"

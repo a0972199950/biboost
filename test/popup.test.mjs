@@ -2,7 +2,7 @@ import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
-import { createEnv, readSrcJson, plain, closeAll, testKey, SRC, CDN_FIXTURE, CDN_DEFAULT_HOST } from "./helpers/load.mjs";
+import { createEnv, readSrc, readSrcJson, plain, closeAll, testKey, SRC, CDN_FIXTURE, CDN_DEFAULT_HOST } from "./helpers/load.mjs";
 import { signJws } from "../scripts/lib/jws.mjs";
 
 const CDN = CDN_FIXTURE; // 測試用假清單（test/fixtures/cdn-list.json），helpers 預設已經簽章放進 storage
@@ -343,7 +343,7 @@ describe("user actions", () => {
     const env = await boot({ cdnMode: "list", cdnHost: DEFAULT_HOST, cdnCountry: "TW" });
     const p = env.internals("popup");
     const target = nodesOf("TW")[1];
-    const row = Array.from(p.els.cdnSelectList.children).find((r) => r.dataset.value === target);
+    const row = Array.from(p.els.cdnSelectList.children).find((r) => r.bbValue === target);
     row.click();
     assert.equal(env.storage.cdnHost, target);
     assert.equal(env.storage.videoEnabled, true);
@@ -372,10 +372,13 @@ describe("user actions", () => {
   test("removing the current custom host moves to the next; removing the last one returns to the country list", async () => {
     const env = await boot({ cdnMode: "custom", customHosts: ["a.example.com", "b.example.com"], cdnHost: "a.example.com", cdnCountry: "TW" });
     const p = env.internals("popup");
-    p.els.cdnSelectList.querySelector('[data-value="a.example.com"] .cdnOptDel').click();
+    const rowOf = (h) => Array.from(p.els.cdnSelectList.children).find((r) => r.bbValue === h);
+    // 使用者自己輸入的節點沒有名稱：照輸入的內容顯示
+    assert.equal(rowOf("a.example.com").querySelector(".cdnOptName").textContent, "a.example.com");
+    rowOf("a.example.com").querySelector(".cdnOptDel").click();
     assert.deepEqual(env.storage.customHosts, ["b.example.com"]);
     assert.equal(env.storage.cdnHost, "b.example.com");
-    p.els.cdnSelectList.querySelector('[data-value="b.example.com"] .cdnOptDel').click();
+    rowOf("b.example.com").querySelector(".cdnOptDel").click();
     assert.deepEqual(env.storage.customHosts, []);
     assert.equal(env.storage.cdnMode, "list");
     assert.equal(env.storage.cdnHost, nodesOf("TW")[0]);
@@ -678,6 +681,88 @@ describe("node list overlay", () => {
     clearInterval(env.internals("popup").showListFail.timer);
     env.close();
   });
+  // 伺服器回過 node_access_required（cdnListDenied）：responder 同上；account：已登入的 cloudAccount
+  async function bootDenied({ account = null, responder = () => ({ ok: false }) } = {}) {
+    const storage = { zoneCheckedAt: Date.now(), countryAutoDone: true, cdnListDenied: Date.now() };
+    if (account) storage.cloudAccount = account;
+    const env = createEnv({ htmlFile: "popup.html", storage, cdnList: false });
+    env.fetchHandler = () => { throw new TypeError("Failed to fetch"); };
+    const calls = { list: 0, login: 0, decorated: [] };
+    env.chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      if (msg.type === "CDN_SWITCHER_CDN_LIST") { calls.list++; sendResponse(responder(msg)); return true; }
+    });
+    ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "cloud.js"].forEach((f) => env.load(f));
+    env.window.BBFeatures.optional = () => {
+      env.window.BBAccountHooks = { decorateListDenied: (el) => { calls.decorated.push(el.id); el.textContent = "extra"; } };
+      return Promise.resolve(env.window.BBAccountHooks);
+    };
+    env.window.BBCloud.openLogin = () => { calls.login++; return Promise.resolve(); };
+    env.load("popup.js");
+    await env.settle(40);
+    return { env, calls };
+  }
+  const ACCOUNT = { api: "https://api.biboost.app", token: "tok", email: "someone@example.com" };
+  test("declined by the server: neutral wording, no automatic retry, hook decorates the overlay", async () => {
+    const { env, calls } = await bootDenied();
+    const doc = env.document;
+    assert.ok(doc.getElementById("listFail").classList.contains("show"));
+    assert.equal(doc.getElementById("lfTitle").textContent, "The bilibili server list isn't available right now");
+    assert.match(doc.getElementById("lfBody").textContent, /didn't provide the list/);
+    assert.doesNotMatch(doc.getElementById("lfBody").textContent, /connection/);
+    assert.equal(doc.getElementById("lfNext").textContent, "");
+    assert.equal(calls.list, 0, "no request on open");
+    assert.equal(env.internals("popup").showListFail.timer, undefined, "no countdown");
+    await env.settle(30);
+    assert.equal(calls.list, 0);
+    assert.deepEqual(calls.decorated, ["lfExtra"]);
+    assert.equal(doc.getElementById("lfExtra").textContent, "extra");
+    // 手動重試：沒拿到就停在原畫面
+    const retry = doc.getElementById("lfRetry");
+    assert.equal(retry.textContent, "Retry");
+    retry.click();
+    await env.settle(10);
+    assert.equal(calls.list, 1);
+    assert.equal(retry.disabled, false);
+    assert.ok(doc.getElementById("listFail").classList.contains("show"));
+    env.close();
+  });
+  test("declined, signed out: the button opens sign-in", async () => {
+    const { env, calls } = await bootDenied();
+    const btn = env.document.getElementById("lfAccount");
+    assert.equal(btn.style.display, "");
+    assert.equal(btn.textContent, "Sign in / Sign up");
+    btn.click();
+    assert.equal(calls.login, 1);
+    env.close();
+  });
+  test("declined, signed in: the button opens the account window", async () => {
+    const { env, calls } = await bootDenied({ account: ACCOUNT });
+    const btn = env.document.getElementById("lfAccount");
+    assert.equal(btn.textContent, env.window.t("accountTitle"));
+    btn.click();
+    await env.settle(10);
+    assert.equal(calls.login, 0);
+    assert.ok(env.runtimeMessages.some((m) => m.type === "CDN_SWITCHER_OPEN_ACCOUNT"));
+    env.close();
+  });
+  test("declined: a successful manual retry reloads", async () => {
+    const { env } = await bootDenied({ responder: () => ({ ok: true }) });
+    const btn = env.document.getElementById("lfRetry");
+    btn.click();
+    await env.settle(10);
+    assert.equal(btn.disabled, true, "stays busy while reloading");
+    env.close();
+  });
+  test("not declined: the unreachable overlay keeps its wording and auto retry; no account button", async () => {
+    let calls = 0;
+    const env = await bootNoList(() => { calls++; return { ok: false }; });
+    assert.equal(env.document.getElementById("lfTitle").textContent, "Sorry, the bilibili server list couldn't be loaded");
+    assert.equal(calls, 1);
+    assert.equal(env.document.getElementById("lfAccount").style.display, "none");
+    assert.ok(env.internals("popup").showListFail.timer);
+    clearInterval(env.internals("popup").showListFail.timer);
+    env.close();
+  });
   test("with a list: no overlay, never-chosen node shows the list's global default without writing it", async () => {
     const env = await boot({ cdnMode: "list", cdnCountry: "OTHER" });
     assert.equal(env.document.getElementById("listFail").classList.contains("show"), false);
@@ -780,7 +865,7 @@ describe("account footer and signed-out notice", () => {
   const ACC = { cloudAccount: { api: "https://api.biboost.app", token: "t", email: "johnny.h@example.com" } };
   let key;
   before(async () => { key = await testKey(); });
-  async function bootFlags(features, extra) {
+  async function bootFlags(features, extra, optional) {
     const jws = features && await signJws({ iat: 1, features }, key.priv, "t1");
     const env = createEnv({ htmlFile: "popup.html", storage: { zoneCheckedAt: Date.now(), countryAutoDone: true, ...(extra || {}) } });
     env.fetchHandler = (url) => {
@@ -789,6 +874,7 @@ describe("account footer and signed-out notice", () => {
     };
     ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "cloud.js", "cloud-ui.js"].forEach((f) => env.load(f));
     env.window.BBFeatures.PUBLIC_KEYS.t1 = key.pub;
+    if (optional) env.window.BBFeatures.optional = () => optional(env.window);
     env.load("popup.js");
     await env.settle(40);
     return env;
@@ -808,22 +894,53 @@ describe("account footer and signed-out notice", () => {
     const env = await bootFlags(LOGIN);
     assert.equal($(env, "versionRow").classList.contains("acctOn"), true);
     assert.equal($(env, "acctBox").style.display, "");
-    assert.equal($(env, "acctLoginBtn").textContent, "Sign in / Sign up");
+    assert.equal($(env, "acctLoginBtn").textContent.trim(), "Sign in / Sign up");
+    assert.ok($(env, "acctLoginBtn").classList.contains("acctPill"), "the same pill as the signed-in button");
+    assert.ok($(env, "acctLoginBtn").querySelector(".acctGuest"), "a person icon instead of initials");
     assert.equal($(env, "acctUser").style.display, "none");
+    assert.equal($(env, "acctState").textContent, "", "no status badge while signed out");
     $(env, "acctLoginBtn").click();
     await env.settle(10);
     assert.equal(env.createdTabs[0].url, "chrome-extension://bcs-test/welcome.html?login=1");
     env.close();
   });
-  test("sign-in on, signed in: the first 5 letters before @, full email on hover; follows sign-in / sign-out", async () => {
+  test("sign-in on, signed in: one pill with the avatar, 'Manage membership · status' and a chevron (no email shown, full email on hover); follows sign-in / sign-out", async () => {
     const env = await bootFlags(LOGIN, ACC);
-    assert.equal($(env, "acctEmail").textContent, "👤 johnn…");
-    assert.equal($(env, "acctUser").title, "johnny.h@example.com");
+    const user = $(env, "acctUser");
+    assert.equal($(env, "acctName").textContent, "Manage membership");
+    assert.ok(user.classList.contains("acctPill"));
+    assert.ok(user.querySelector(".acctChevron"));
+    assert.equal($(env, "acctAvatar").style.display, "");
+    assert.equal($(env, "acctAvatar").textContent, Array.from(user.title).slice(0, 2).join(""));
+    assert.match($(env, "acctAvatar").style.background, /hsl|rgb/, "the avatar colour comes from the email");
+    assert.doesNotMatch($(env, "versionRow").textContent, /johnny/, "the email is not printed in the footer");
+    assert.equal(user.title, "johnny.h@example.com");
+    assert.equal($(env, "acctEmail"), null);
+    // 狀態在膠囊裡、名字後面
+    assert.ok(user.contains($(env, "acctState")));
+    assert.ok($(env, "acctState").classList.contains("acctBadge"));
+    assert.equal($(env, "acctState").previousElementSibling, $(env, "acctName"));
     assert.equal($(env, "acctLoginBtn").style.display, "none");
+    $(env, "acctUser").click();
+    assert.ok(env.runtimeMessages.some((msg) => msg.type === "CDN_SWITCHER_OPEN_ACCOUNT"));
     env.chrome.storage.local.remove("cloudAccount");
     await env.settle(20);
     assert.equal($(env, "acctLoginBtn").style.display, "");
     assert.equal($(env, "acctUser").style.display, "none");
+    env.close();
+  });
+  test("the first signed-in render waits for the optional footer decoration", async () => {
+    let finish;
+    const env = await bootFlags(LOGIN, ACC, (win) => new Promise((resolve) => {
+      finish = () => {
+        win.BBAccountHooks = { decorateFooter: (node) => { node.textContent = "Optional status"; } };
+        resolve();
+      };
+    }));
+    assert.equal($(env, "acctState").textContent, "");
+    finish();
+    await env.settle(20);
+    assert.equal($(env, "acctState").textContent, "Optional status");
     env.close();
   });
   for (const [reason, text, relogin] of [
@@ -859,6 +976,131 @@ describe("account footer and signed-out notice", () => {
     await env.settle(20);
     assert.equal($(env, "signedOutBanner").style.display, "");
     env.close();
+  });
+  test("'Manage membership' is in every language", () => {
+    for (const lang of ["zh_TW", "zh_HK", "zh_CN", "en", "ja", "ko"]) {
+      assert.ok(readSrcJson(`_locales/${lang}/messages.json`).accountManage?.message, lang);
+    }
+  });
+});
+
+// 總開關被鎖住（選用模組的 masterAccess 回 ok:false）：評分與贊助收起來；有說明區塊（BBLock.renderPanel）時在 #masterBody 的位置顯示
+describe("locked master switch", () => {
+  const CHROME_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36";
+  // access：masterAccess 的結果（可以在測試中途換）；panel：要不要提供 BBLock.renderPanel
+  async function bootLocked({ access, panel = true, account, gated = true } = {}) {
+    const env = createEnv({ htmlFile: "popup.html", storage: {
+      zoneCheckedAt: Date.now(), countryAutoDone: true, ...(account ? { cloudAccount: account } : {}),
+    } });
+    Object.defineProperty(env.window.navigator, "userAgent", { value: CHROME_UA, configurable: true });
+    env.fetchHandler = () => { throw new TypeError("Failed to fetch"); };
+    ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "cloud.js"].forEach((f) => env.load(f));
+    const state = { access, panels: [], marks: [] };
+    const guard = {
+      masterAccess: () => Promise.resolve(state.access),
+      gateIsOn: () => gated,
+      isAccessChange: (ch) => !!ch.membership,
+      check: () => Promise.resolve({ ok: true, reason: "" }),
+      mark: (el, r) => state.marks.push([el.id, r && r.reason])
+    };
+    env.window.BBGuard = guard;
+    if (panel) env.window.BBLock = { renderPanel: (el, reason) => { state.panels.push([el.id, reason]); el.textContent = reason ? "panel:" + reason : ""; } };
+    env.window.BBFeatures.optional = () => Promise.resolve(guard);
+    env.load("popup.js");
+    await env.settle(40);
+    return { env, state, $: (id) => env.document.getElementById(id) };
+  }
+  const rateRow = ($) => $("rateBtn").parentNode.style.display;
+
+  test("not locked (gate off, or the check passes): rating and donate show, no panel", async () => {
+    const { env, $ } = await bootLocked({ access: null });
+    assert.equal($("rateBtn").style.display, "");
+    assert.equal($("donateBtn").style.display, "");
+    assert.equal(rateRow($), "");
+    assert.equal($("lockPanel").style.display, "none");
+    assert.equal($("enabled").disabled, false);
+    env.close();
+  });
+  test("locked: rating and donate hide, the panel replaces the switch's section with the reason, the switch is only greyed", async () => {
+    const { env, state, $ } = await bootLocked({ access: { ok: false, reason: "anon" } });
+    assert.equal(rateRow($), "none");
+    assert.equal($("feedbackBtn").style.display, "", "the report button stays");
+    assert.equal($("lockPanel").style.display, "");
+    assert.equal($("masterBody").style.display, "none");
+    assert.equal($("masterOffHint").style.display, "none");
+    assert.deepEqual(state.panels.at(-1), ["lockPanelBody", "anon"]);
+    assert.equal($("lockPanelBody").textContent, "panel:anon");
+    assert.equal($("enabled").checked, false);
+    assert.equal($("enabled").disabled, true);
+    assert.ok($("masterRow").classList.contains("masterLocked"));
+    assert.equal(state.marks.length, 0, "no hover card on the switch: one set of buttons, in the panel");
+    env.close();
+  });
+  test("access comes back: the panel goes away, the switch works, rating and donate return", async () => {
+    const { env, state, $ } = await bootLocked({ access: { ok: false, reason: "free" } });
+    assert.equal(rateRow($), "none");
+    state.access = { ok: true, reason: "" };
+    env.chrome.storage.local.set({ membership: { at: 1 } });
+    await env.settle(40);
+    assert.equal(rateRow($), "");
+    assert.equal($("lockPanel").style.display, "none");
+    assert.deepEqual(state.panels.at(-1), ["lockPanelBody", null]);
+    assert.equal($("enabled").disabled, false);
+    assert.equal($("masterRow").classList.contains("masterLocked"), false);
+    assert.equal($("masterBody").style.display, "");
+    env.close();
+  });
+  test("account removal locks the open popup even while the access check is pending", async () => {
+    const account = { api: "https://api.biboost.app", token: "test-token" };
+    const { env, state, $ } = await bootLocked({ access: { ok: true }, account });
+    assert.equal($("enabled").checked, true);
+    let reply;
+    state.access = new Promise(resolve => { reply = resolve; });
+    await env.chrome.storage.local.remove("cloudAccount");
+    await env.settle();
+    assert.equal($("enabled").checked, false);
+    assert.equal($("enabled").disabled, true);
+    assert.equal($("lockPanelBody").textContent, "panel:anon");
+    assert.equal(env.storage.enabled, undefined);
+    reply({ ok: false, reason: "anon" });
+    await env.settle();
+    env.close();
+  });
+  test("account removal while the lock is not in effect (gateIsOn false, or no module): never shows the sign-in panel", async () => {
+    const account = { api: "https://api.biboost.app", token: "test-token" };
+    const { env, state, $ } = await bootLocked({ access: { ok: true }, account, gated: false });
+    let reply;
+    state.access = new Promise(resolve => { reply = resolve; });
+    await env.chrome.storage.local.remove("cloudAccount");
+    await env.settle();
+    assert.equal($("enabled").checked, true);
+    assert.equal($("enabled").disabled, false);
+    assert.equal($("lockPanel").style.display, "none");
+    assert.ok(!state.panels.some(([, reason]) => reason), "no lock reason was drawn");
+    reply({ ok: true });
+    await env.settle();
+    assert.equal($("enabled").disabled, false);
+    env.close();
+  });
+  test("the reason changes (signed in, now no access): the panel is drawn again with the new reason", async () => {
+    const { env, state } = await bootLocked({ access: { ok: false, reason: "anon" } });
+    state.access = { ok: false, reason: "free" };
+    env.chrome.storage.local.set({ membership: { at: 2 } });
+    await env.settle(40);
+    assert.deepEqual(state.panels.at(-1), ["lockPanelBody", "free"]);
+    env.close();
+  });
+  test("locked without the panel module: rating and donate still hide, the switch keeps the old lock mark", async () => {
+    const { env, state, $ } = await bootLocked({ access: { ok: false, reason: "anon" }, panel: false });
+    assert.equal(rateRow($), "none");
+    assert.equal($("lockPanel").style.display, "none");
+    assert.deepEqual(state.marks.at(-1), ["masterRow", "anon"]);
+    env.close();
+  });
+  test("the panel area is neutral in the public popup (text comes from the optional module)", () => {
+    const html = readSrc("popup.html");
+    const block = html.slice(html.indexOf('id="lockPanel"'), html.indexOf("</div>", html.indexOf('id="lockPanelBody"')));
+    assert.doesNotMatch(block, /訂閱|試用|會員|subscri|trial|member/i);
   });
 });
 
@@ -1013,7 +1255,7 @@ describe("advanced settings: old / new homepage switch", () => {
 
 // 救援只在卡住的分頁覆寫節點、不改設定：popup 要說明這個分頁暫用哪個節點，點使用者自己的節點可以換回來
 describe("a tab using a rescue-picked node (per-tab override)", () => {
-  const HW = "upos-sz-mirrorhw.bilivideo.com";
+  const HW = "upos-sz-mirror08ct.bilivideo.com"; // 清單裡的節點，名稱 08ct
   async function bootWithTab(autoHost) {
     const env = createEnv({ htmlFile: "popup.html", storage: { zoneCheckedAt: Date.now(), countryAutoDone: true, cdnMode: "list", cdnHost: DEFAULT_HOST },
       tabs: [{ id: 7, url: "https://www.bilibili.com/video/BV1xx411c7mD", status: "complete" }],
@@ -1027,10 +1269,10 @@ describe("a tab using a rescue-picked node (per-tab override)", () => {
     const env = await bootWithTab(HW);
     const hint = env.window.document.getElementById("autoHostHint");
     assert.equal(hint.style.display, "block");
-    assert.ok(hint.textContent.includes("upos-sz-mirrorhw"), hint.textContent);
-    assert.ok(!hint.textContent.includes(".bilivideo.com"));
+    assert.ok(hint.textContent.includes("08ct"), hint.textContent);
+    assert.ok(!hint.textContent.includes("upos-sz-mirror"), "only the node's name, not its address");
     const p = env.internals("popup");
-    const own = Array.from(p.els.cdnSelectList.children).find((r) => r.dataset.value === DEFAULT_HOST);
+    const own = Array.from(p.els.cdnSelectList.children).find((r) => r.bbValue === DEFAULT_HOST);
     own.click();
     assert.ok(env.tabMessages.some((m) => m.msg.type === "CDN_SWITCHER_CLEAR_AUTO"), "asks the tab to drop its override");
     assert.equal(env.storage.cdnHost, DEFAULT_HOST);
@@ -1041,8 +1283,95 @@ describe("a tab using a rescue-picked node (per-tab override)", () => {
     const env = await bootWithTab(null);
     assert.equal(env.window.document.getElementById("autoHostHint").style.display, "none");
     const p = env.internals("popup");
-    Array.from(p.els.cdnSelectList.children).find((r) => r.dataset.value === DEFAULT_HOST).click();
+    Array.from(p.els.cdnSelectList.children).find((r) => r.bbValue === DEFAULT_HOST).click();
     assert.equal(env.tabMessages.some((m) => m.msg.type === "CDN_SWITCHER_CLEAR_AUTO"), false);
+    env.close();
+  });
+  test("a node that isn't in the list (and isn't one the user typed) shows a neutral name, never its address", async () => {
+    const env = await bootWithTab("upos-sz-mirrorhw.bilivideo.com");
+    const hint = env.window.document.getElementById("autoHostHint");
+    assert.match(hint.textContent, /Unlisted server/);
+    assert.doesNotMatch(hint.textContent, /mirrorhw/);
+    env.close();
+  });
+});
+
+// 畫面上一律只顯示節點名稱，不顯示伺服器網址（含 title、aria-label、data-* 屬性）；使用者自己輸入的自訂節點照輸入的內容
+describe("server addresses never appear on screen", () => {
+  const LIST_HOSTS = CDN_FIXTURE.options.map((o) => o.value).filter((v) => v !== "backup");
+  const leaks = (env) => LIST_HOSTS.filter((h) => env.window.document.documentElement.outerHTML.includes(h));
+  async function bootTab(storage, tabResponder = () => ({ ok: true })) {
+    const env = createEnv({ htmlFile: "popup.html", storage: { zoneCheckedAt: Date.now(), countryAutoDone: true, ...storage },
+      tabs: [{ id: 7, url: "https://www.bilibili.com/video/BV1xx411c7mD", status: "complete" }], tabResponder });
+    env.chrome.tabs.get = (id, cb) => cb({ id, url: "https://www.bilibili.com/video/BV1xx411c7mD", status: "complete" });
+    env.fetchHandler = () => { throw new TypeError("Failed to fetch"); };
+    ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "popup.js"].forEach((f) => env.load(f));
+    await env.settle(30);
+    return env;
+  }
+
+  test("main screen: the node dropdown (closed and open) shows names only", async () => {
+    for (const country of ["TW", "ALL"]) {
+      const env = await bootTab({ cdnMode: "list", cdnCountry: country, cdnHost: "upos-sz-mirror08ct.bilivideo.com" });
+      const p = env.internals("popup");
+      assert.equal(p.els.cdnSelectName.textContent.startsWith("08ct"), true, p.els.cdnSelectName.textContent);
+      p.els.cdnSelectTrigger.click();
+      assert.ok(p.els.cdnSelectList.children.length > 1);
+      assert.deepEqual(leaks(env), [], country);
+      env.close();
+    }
+  });
+
+  test("custom list: the user's own typed hosts show as typed; list nodes in it show their names", async () => {
+    const env = await bootTab({ cdnMode: "custom", customHosts: ["upos-sz-mirror08ct.bilivideo.com", "mine.example.com"], cdnHost: "mine.example.com" });
+    const p = env.internals("popup");
+    const names = Array.from(p.els.cdnSelectList.querySelectorAll(".cdnOptName")).map((n) => n.textContent);
+    assert.ok(names[0].startsWith("08ct"));
+    assert.equal(names[1], "mine.example.com");
+    assert.equal(p.els.cdnSelectName.textContent, "mine.example.com");
+    assert.deepEqual(leaks(env), []);
+    env.close();
+  });
+
+  test("a list node without a name falls back to 'Server N'; anything else unknown is 'Unlisted server'", async () => {
+    const env = await bootTab({ cdnMode: "list", cdnCountry: "TW" });
+    const p = env.internals("popup");
+    assert.equal(p.cdnDisplayName({ value: "nameless.bilivideo.com" }), "Server ?");
+    assert.equal(p.nodeLabel("upos-sz-mirrorhw.bilivideo.com"), "Unlisted server");
+    assert.equal(p.nodeLabel("backup"), p.t("mhCdnTargetBackup"));
+    assert.equal(p.nodeLabel("ov-gotcha05b.bilivideo.com"), p.t("liveRouteOvB"));
+    assert.equal(p.maskHosts("auto-fallback(x): upos-sz-mirror08ct.bilivideo.com -> upos-sz-mirrorhw.bilivideo.com"), "auto-fallback(x): 08ct (" + p.localized(CDN_FIXTURE.pools["hw-biliv6"]) + ") -> Unlisted server");
+    env.close();
+  });
+
+  test("speed-test results: names only; clicking a row still switches to that node", async () => {
+    const env = await bootTab({ cdnMode: "list", cdnCountry: "TW", cdnHost: DEFAULT_HOST, speedtestOnPopup: { at: Date.now(), tabId: 7 } });
+    const run = env.tabMessages.find((m) => m.msg.type === "CDN_SWITCHER_RUN_SPEEDTEST");
+    const hosts = run.msg.hosts;
+    const p = env.internals("popup");
+    p.renderSpeedtest({ running: false, results: [{ host: hosts[0], bps: 4e6 }, { host: hosts[1], error: "timeout" }], total: hosts.length });
+    const list = env.window.document.getElementById("stList");
+    assert.ok(list.querySelectorAll(".stRow").length >= 2);
+    assert.equal(list.querySelector(".stRowHost"), null);
+    assert.deepEqual(leaks(env), []);
+    const row = Array.from(list.querySelectorAll(".stRow")).find((r) => r.bbHost === hosts[1]);
+    row.click();
+    assert.equal(env.storage.cdnHost, hosts[1]);
+    env.close();
+  });
+
+  test("debug section and live routes: names, not addresses (errors are masked too)", async () => {
+    const env = await bootTab({ cdnMode: "list", cdnCountry: "TW", cdnHost: DEFAULT_HOST, showDebug: true });
+    const p = env.internals("popup");
+    p.renderDebug({ enabled: true, cdnHost: "upos-sz-mirror08ct.bilivideo.com", autoHost: "test-tw-01.bilivideo.com", currentCdn: "upos-sz-mirror08ct.bilivideo.com",
+      pickVideoHost: "upos-sz-mirrorhw.bilivideo.com", pickAudioHost: null, lastError: "auto-fallback(stall): upos-sz-mirror08ct.bilivideo.com -> test-tw-01.bilivideo.com" });
+    const text = p.els.debug.textContent;
+    assert.match(text, /target=08ct/);
+    assert.match(text, /v=Unlisted server/);
+    assert.doesNotMatch(text, /bilivideo|mirror08ct|mirrorhw/);
+    p.renderDebug({ enabled: true, live: { route: "ov", activeHost: "ov-gotcha05.bilivideo.com", hosts: { ov: "ov-gotcha05.bilivideo.com", cn: "cn-gotcha01.bilivideo.com" } } });
+    assert.doesNotMatch(env.window.document.documentElement.outerHTML, /gotcha/);
+    assert.match(p.els.debug.textContent, new RegExp("cdn=" + p.t("liveRouteOv").replace(/[()]/g, "\\$&")));
     env.close();
   });
 });

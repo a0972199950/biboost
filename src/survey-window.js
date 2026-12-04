@@ -85,6 +85,7 @@ window.addEventListener("pagehide", function () { sendBg({ type: "BB_SURVEY_FLUS
 document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") sendBg({ type: "BB_SURVEY_FLUSH" }); });
 
 var SURVEY_WINDOW_PARAM = new URLSearchParams(location.search).get("id") || "";
+bbFitWindow({ width: 488 });
 startSurveyWindow(SURVEY_WINDOW_PARAM);
 
 // Test seam: only the unit-test harness (test/helpers/load.mjs) defines __BCS_TEST__.

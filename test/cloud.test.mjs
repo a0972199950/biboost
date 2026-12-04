@@ -222,11 +222,35 @@ describe("login (PKCE)", () => {
     assert.deepEqual(seen, ["logout"]);
     env.close();
   });
+
+  test("clears the local session while the server logout is still pending", async () => {
+    const { env, C } = boot({ storage: ACCOUNT });
+    let serverReply;
+    env.fetchHandler = () => new Promise(resolve => { serverReply = resolve; });
+    const logout = C.logout(TOKEN);
+    await env.settle();
+    assert.equal(typeof serverReply, "function");
+    assert.equal(await C.account(), null);
+    serverReply({ ok: true, json: async () => ({ ok: true }) });
+    await logout;
+    env.close();
+  });
 });
 
 // 401：只有伺服器確定撤銷的四種代碼清掉登入（記 cloudSignedOut），其他當成這次連不上
 describe("401 handling", () => {
   const SETTINGS = { cloudSync: { auto: true, rev: { extension: 2 }, snap: { a: "1" }, dirty: [], lastUp: 7 } };
+  test("an expected token pins the request to the account the user acted on", async () => {
+    const { env, C, srv } = boot({ storage: ACCOUNT });
+    await C.authed("GET", "/me/settings", undefined, TOKEN);
+    env.chrome.storage.local.set({ cloudAccount: { ...ACCOUNT.cloudAccount, token: "new-token" } });
+    await assert.rejects(C.authed("POST", "/auth/logout", {}, TOKEN), { code: "not_logged_in" });
+    assert.equal(srv.calls.length, 1);
+    srv.authReply = () => [200, {}];
+    await C.authed("GET", "/me/settings");
+    assert.equal(srv.calls.at(-1).auth, "Bearer new-token");
+    env.close();
+  });
   for (const [code, reason] of [["account_deleted", "deleted"], ["session_displaced", "displaced"], ["session_expired", "expired"], ["session_revoked", "revoked"]]) {
     test(`${code}: signs out here, remembers why (${reason}), tells the listeners`, async () => {
       const { env, C, srv } = boot({ storage: { ...ACCOUNT, ...SETTINGS, cloudAuthFlow: { flow: "x" }, cloudAfter: { kind: "delete" }, customHosts: ["a.bilivideo.com"] } });
@@ -256,7 +280,68 @@ describe("401 handling", () => {
       assert.equal("cloudSignedOut" in env.storage, false);
       env.close();
     });
+    test(`${code}: remembers that the server rejected this login, and only once`, async () => {
+      const { env, C, srv } = boot({ storage: { ...ACCOUNT, ...SETTINGS } });
+      srv.authReply = (p) => p === "/me/settings" ? [401, { error: code }] : null;
+      assert.equal(await C.sessionRejected(), false);
+      await assert.rejects(C.backup());
+      const mark = env.storage.cloudSessionRejected;
+      assert.equal(mark.api, API);
+      assert.equal(mark.code, code);
+      assert.match(mark.session, /^[0-9a-f]{64}$/);
+      assert.notEqual(mark.session, TOKEN, "only the hash is stored");
+      assert.equal(await C.sessionRejected(), true);
+      let writes = 0;
+      env.window.chrome.storage.onChanged.addListener((ch) => { if (ch.cloudSessionRejected) writes++; });
+      await assert.rejects(C.backup());
+      await env.settle(10);
+      assert.equal(writes, 0, "an existing mark is not rewritten");
+      env.close();
+    });
   }
+  test("a 401 for a token that isn't the current login is not a rejected login", async () => {
+    const { env, C } = boot({ storage: ACCOUNT });
+    await assert.rejects(C.requestWithToken("GET", "/ext/state", undefined, "x.y.z"), { code: "bad_token" });
+    assert.equal("cloudSessionRejected" in env.storage, false);
+    assert.equal(await C.sessionRejected(), false);
+    env.close();
+  });
+  test("5xx and network errors don't count as a rejected login", async () => {
+    const { env, C, srv } = boot({ storage: ACCOUNT });
+    srv.authReply = (p) => p === "/me" ? [503, { error: "unavailable" }] : null;
+    await assert.rejects(C.authed("GET", "/me"), { code: "unavailable" });
+    srv.down = true;
+    await assert.rejects(C.authed("GET", "/me"), { code: "network" });
+    assert.equal("cloudSessionRejected" in env.storage, false);
+    env.close();
+  });
+  test("a new login no longer counts as rejected; logging out clears the mark", async () => {
+    const { env, C, srv } = boot({ storage: ACCOUNT });
+    srv.authReply = (p) => p === "/me" ? [401, { error: "bad_token" }] : null;
+    await assert.rejects(C.authed("GET", "/me"));
+    assert.equal(await C.sessionRejected(), true);
+    env.storage.cloudAccount = { api: API, token: "c".repeat(64), email: "me@example.com" };
+    assert.equal(await C.sessionRejected(), false);
+    await C.logout();
+    assert.equal("cloudSessionRejected" in env.storage, false);
+    env.close();
+  });
+  test("relogin clears the local login without waiting for the server, then opens the sign-in window", async () => {
+    const { env, C, srv } = boot({ storage: { ...ACCOUNT, cloudSessionRejected: { api: API, session: "x", code: "bad_token", at: 1 } } });
+    let release, logoutCalls = 0;
+    const handle = srv.handle;
+    env.fetchHandler = (url, init) => new URL(url).pathname === "/auth/logout" ? (logoutCalls++, new Promise((r) => { release = () => r(handle(url, init)); })) : handle(url, init);
+    const opened = [];
+    env.window.chrome.windows = { create: (o, cb) => { opened.push(o.url); cb && cb({ id: 1 }); } };
+    assert.match(await C.relogin(), /welcome\.html\?login=1$/);
+    assert.equal("cloudAccount" in env.storage, false);
+    assert.equal("cloudSessionRejected" in env.storage, false);
+    await env.settle(10);
+    assert.equal(logoutCalls, 1, "the server is still told to revoke the session");
+    assert.ok(opened.some((u) => /welcome\.html\?login=1/.test(u)), JSON.stringify(opened));
+    release();
+    env.close();
+  });
   test("a late answer for an old token doesn't sign out the new login", async () => {
     const { env, C, srv } = boot({ storage: ACCOUNT });
     srv.authReply = (p) => {
@@ -295,9 +380,40 @@ describe("email verification steps", () => {
     assert.equal(no.status, "email_required");
     assert.deepEqual(srv.calls.at(-1).body, { flow: FLOW, accept: false });
     const done = await C.flowVerify(FLOW, "123456", API);
-    assert.deepEqual(plain(done), { status: "signed_in", email: "me@example.com" });
+    assert.deepEqual(plain(done), { status: "signed_in", email: "me@example.com", isNewAccount: false });
     assert.deepEqual(srv.calls.at(-1).body, { flow: FLOW, code: "123456" });
     assert.deepEqual(env.storage.cloudAccount, { api: API, token: TOKEN, email: "me@example.com" });
+    env.close();
+  });
+  test("signing in over another account logs the old session out, resets auto sync and notifies the private modules", async () => {
+    const OLD = "o".repeat(64);
+    const { env, C, srv } = boot({ storage: {
+      cloudAccount: { api: API, token: OLD, email: "old@example.com" },
+      cloudSync: { auto: true, rev: { extension: 3 }, snap: { x: "1" }, dirty: ["x"], lastUp: 5, lastDown: 6 }
+    } });
+    const reasons = [];
+    C.onSignedOut((r) => { reasons.push(r); });
+    srv.flowReply = () => [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } }];
+    await C.flowVerify(FLOW, "123456", API);
+    await env.settle();
+    assert.deepEqual(srv.calls.filter((c) => c.path === "/auth/logout").map((c) => c.auth), ["Bearer " + OLD]);
+    assert.deepEqual(env.storage.cloudSync, { auto: false, rev: {}, snap: {}, dirty: [], lastUp: 5, lastDown: 6 });
+    assert.deepEqual(reasons, ["logout"]);
+    assert.equal(env.storage.cloudAccount.token, TOKEN);
+    env.close();
+  });
+  test("signing in again to the same account only logs the old session out and keeps sync settings", async () => {
+    const OLD = "o".repeat(64);
+    const sync = { auto: true, rev: { extension: 3 }, snap: { x: "1" }, dirty: [], lastUp: 5, lastDown: 6 };
+    const { env, C, srv } = boot({ storage: { cloudAccount: { api: API, token: OLD, email: "Me@Example.com" }, cloudSync: sync } });
+    const reasons = [];
+    C.onSignedOut((r) => { reasons.push(r); });
+    srv.flowReply = () => [200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } }];
+    await C.flowVerify(FLOW, "123456", API);
+    await env.settle();
+    assert.equal(srv.calls.filter((c) => c.path === "/auth/logout").length, 1);
+    assert.deepEqual(plain(env.storage.cloudSync), sync);
+    assert.deepEqual(reasons, []);
     env.close();
   });
   test("errors come back with the server's code and details", async () => {
@@ -483,6 +599,26 @@ describe("auto sync", () => {
     await C.setAuto(false);
     assert.equal(env.storage.cloudSync.auto, false);
     assert.deepEqual(env.storage.cloudSync.dirty, []);
+    env.close();
+  });
+  test("an upload finishing after sign-out cannot restore the cleared sync state", async () => {
+    const { env, C } = boot({ storage: { ...ACCOUNT, stVideoMb: 6, cloudSync: { auto: true, rev: {}, snap: {}, dirty: ["stVideoMb"] } } });
+    const handle = env.fetchHandler;
+    let release, started;
+    const uploading = new Promise((resolve) => { started = resolve; });
+    env.fetchHandler = (url, init) => {
+      if (init.method !== "PUT") return handle(url, init);
+      return new Promise((resolve) => {
+        release = () => resolve(handle(url, init));
+        started();
+      });
+    };
+    const push = C.push();
+    await uploading;
+    await C.logout();
+    release();
+    await push;
+    assert.deepEqual(env.storage.cloudSync, { auto: false, rev: {}, snap: {}, dirty: [], lastUp: 0, lastDown: 0 });
     env.close();
   });
 });
@@ -676,7 +812,10 @@ describe("welcome page: sign-in and cloud sync switches", () => {
 
   test("sign-in on, signed in: 'You're signed in' and 'Get started'; never asks the cloud", async () => {
     const { env, srv } = await bootWelcome({ features: { account_login: { enabled: true } }, storage: ACCOUNT, docs: BACKUP });
-    assert.equal($(env, "#welcomeHero").hidden, true);
+    assert.equal($(env, "#welcomeHero").hidden, false);
+    assert.ok($(env, "#hero svg.wh"), "the opening animation also plays on the 'Get started' step");
+    assert.equal($(env, "#welcomeTitle").hidden, true);
+    assert.equal($(env, "#welcomeBody").hidden, true);
     assert.equal($(env, "#cloudPanel .bbcTitle").textContent, "You're signed in");
     assert.match($(env, "#cloudPanel").textContent, /Signed in as me@example\.com/);
     assert.deepEqual(btnTexts(env), []);

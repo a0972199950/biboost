@@ -1,17 +1,22 @@
 // 節點清單（各國建議節點、全部節點、池類型、其他地區）：由伺服器下發，擴充不打包。background、popup 共用。
-//   來源：兩個互相獨立的靜態網站放同一份檔案，先問主要的，失敗（連不上、格式不對、驗章失敗）才問備援。
-//     <來源>/cdn-list/latest.json → { v, file }（快取 60 秒）
-//     <來源>/<file>（cdn-list/v/<v>.jws，內容永遠不變）→ compact JWS（ES256），
-//       payload = { typ: "cdn-list", v, iat（秒）, data: { countries, options, pools } }
-//   清單由 scripts/cdn-list.mjs 發布時在本機簽章（私鑰同 /v1/features 的 FEATURES_SIGNING_KEY，kid f1），伺服器只放檔案。
+//   來源：API（common.js 的 bbApiBase：商店版正式環境、開發版測試環境）
+//     GET <API>/me/cdn-list?product=ext → 200 { v, jws }
+//     jws：compact JWS（ES256，kid f1），payload = { typ: "cdn-list", v, iat（秒）, data: { countries, options, pools } }
+//   已登入（storage.local.cloudAccount 的 api 等於目前的 API）就帶 Authorization: Bearer <token>，沒登入不帶。
+//   清單由 scripts/cdn-list.mjs 發布時在本機簽章（私鑰同 /v1/features 的 FEATURES_SIGNING_KEY），伺服器只轉交簽好的原文。
+//   回應的處理：
+//     200：驗章、格式、網域白名單都通過才存；版本跟本機一樣（或比較舊）只更新 checkedAt。
+//     403 { error: "node_access_required" }：刪掉本機的清單副本（cdnList、cdnListMeta），回到「沒有清單」，並記下 cdnListDenied。
+//     401 而且是登入失效的代碼：交給 cloud.js（BBCloud.requestWithToken）清掉登入；清單照用本機那份，下一輪以沒登入的身分再拿。
+//     其他（連不上、逾時、5xx、內容不對）：照用本機那份，30 分鐘後再試（沒有清單時由 background 每分鐘重試）。
 // 本地快取：storage.local.cdnList = { v, jws } 只存簽章原文，每次讀都重新驗章、檢查網域白名單（不符合就整份不用）；
 //   storage.local.cdnListMeta = { v, defaultHost, checkedAt }：給 bridge.js 判斷「有沒有清單」與全域預設節點（OTHER 的第一個），
 //   以及 6 小時內不再發請求。
-// 拿過清單以後：超過 CHECK_MS 才抓版本檔；版本沒變就只記下檢查時間，不下載、不動本地快取。
 // 沒有清單＝擴充不啟用（bridge.js 推給頁面的 enabled 是 false），popup 蓋遮罩、background 每分鐘重試。
 var BBCdnList = (function () {
-  var SOURCES = ["https://static.biboost.app/", "https://dv1itfovv5waq.cloudfront.net/"];
-  var LATEST = "cdn-list/latest.json";
+  var PATH = "/me/cdn-list?product=ext";
+  var DENIED = "node_access_required";
+  var DENIED_KEY = "cdnListDenied"; // 伺服器回 node_access_required 的時間（毫秒）；popup 據此顯示「伺服器沒有提供清單」，下一次 200 時刪掉
   // kid → 公鑰（P-256），同 features.js。換金鑰時先在這裡加新的 kid、發版，再換發布用的私鑰
   var PUBLIC_KEYS = {
     f1: { kty: "EC", crv: "P-256", x: "UQMcBk_Bck5s3VFGPLBnNBnEg_dzz6q0Pm2k3RKcN0I", y: "YPwo2Nlyf1gp1vRwzYt3UjQ2iyjN1zoY7gkISL1MWt0" }
@@ -101,6 +106,7 @@ var BBCdnList = (function () {
 
   function get(keys) { return new Promise(function (r) { chrome.storage.local.get(keys, function (s) { r(s || {}); }); }); }
   function set(obj) { return new Promise(function (r) { chrome.storage.local.set(obj, function () { r(); }); }); }
+  function remove(keys) { return new Promise(function (r) { chrome.storage.local.remove(keys, function () { r(); }); }); }
 
   // 本地快取（重新驗章）→ { v, data } 或 null
   var memo = null; // { jws, value }：同一份簽章不重複驗
@@ -117,27 +123,33 @@ var BBCdnList = (function () {
     });
   }
 
-  function fetchWithTimeout(url, parse) {
-    var ctrl = typeof AbortController === "function" ? new AbortController() : null;
-    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, FETCH_TIMEOUT_MS) : null;
-    return fetch(url, { credentials: "omit", cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
-      .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return parse(r); })
-      .then(function (x) { if (timer) clearTimeout(timer); return x; }, function (e) { if (timer) clearTimeout(timer); throw e; });
-  }
-
-  // 問一個來源：curV＝本地版本（沒有＝0）→ { same: true } / { v, jws, data } ；失敗 throw
-  function askSource(base, curV) {
-    return fetchWithTimeout(base + LATEST, function (r) { return r.json(); }).then(function (latest) {
-      var v = latest && latest.v;
-      if (typeof v !== "number" || typeof latest.file !== "string" || !/^cdn-list\/v\/\d+\.jws$/.test(latest.file)) throw new Error("bad latest");
-      if (v <= curV) return { same: true };
-      return fetchWithTimeout(base + latest.file, function (r) { return r.text(); }).then(function (jws) {
-        jws = jws.trim();
-        return check(jws, v).then(function (p) {
-          if (!p) throw new Error("bad list");
-          return { v: v, jws: jws, data: p.data };
+  function ApiError(code, status) { var e = new Error(code); e.code = code; e.status = status || 0; return e; }
+  // 沒有 cloud.js 的頁面自己發請求（不處理登入失效）；失敗 throw ApiError
+  function plainRequest(url, token, signal) {
+    var headers = {};
+    if (token) headers.Authorization = "Bearer " + token;
+    return fetch(url, { method: "GET", headers: headers, credentials: "omit", cache: "no-store", signal: signal })
+      .catch(function () { throw ApiError("network"); })
+      .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) {
+          if (r.ok) return j;
+          throw ApiError((j && j.error) || "http_" + r.status, r.status);
         });
       });
+  }
+  // 問伺服器 → 回應的 JSON；失敗 throw（err.code、err.status）
+  function askServer() {
+    return Promise.all([bbApiBase(), get("cloudAccount")]).then(function (a) {
+      var api = a[0], acc = a[1].cloudAccount;
+      var token = acc && acc.token && acc.api === api ? acc.token : "";
+      var ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, FETCH_TIMEOUT_MS) : null;
+      var signal = ctrl ? ctrl.signal : undefined;
+      // cloud.js 有載入（background、popup）：用它發，帶 token 時登入失效的 401 由它清掉登入
+      var req = typeof BBCloud !== "undefined" && BBCloud && typeof BBCloud.requestWithToken === "function"
+        ? BBCloud.requestWithToken("GET", PATH, undefined, token || undefined, undefined, signal)
+        : plainRequest(api + PATH, token, signal);
+      return req.then(function (x) { if (timer) clearTimeout(timer); return x; }, function (e) { if (timer) clearTimeout(timer); throw e; });
     });
   }
 
@@ -153,28 +165,36 @@ var BBCdnList = (function () {
         return { ok: true, changed: false, data: cur.data };
       }
       var curV = cur ? cur.v : 0;
-      var i = 0;
-      function next() {
-        if (i >= SOURCES.length) {
-          if (!cur) return { ok: false, changed: false, data: null };
-          // 兩邊都連不上但手上有清單：30 分鐘後再試，不要每開一個 B 站頁面就問一次
-          var b = {}; b[META_KEY] = { v: cur.v, defaultHost: defaultHost(cur.data), checkedAt: now - CHECK_MS + 30 * 60 * 1000 };
-          return set(b).then(function () { return { ok: true, changed: false, data: cur.data, failed: true }; });
-        }
-        var base = SOURCES[i++];
-        return askSource(base, curV).then(function (res) {
-          if (res.same) {
-            var o = {}; o[META_KEY] = { v: cur.v, defaultHost: defaultHost(cur.data), checkedAt: now };
-            return set(o).then(function () { return { ok: true, changed: false, data: cur.data }; });
-          }
-          var o2 = {};
-          o2[STORE_KEY] = { v: res.v, jws: res.jws };
-          o2[META_KEY] = { v: res.v, defaultHost: defaultHost(res.data), checkedAt: now };
-          memo = { jws: res.jws, value: { v: res.v, data: res.data } };
-          return set(o2).then(function () { return { ok: true, changed: true, data: res.data }; });
-        }).catch(next);
+      function failed() {
+        if (!cur) return { ok: false, changed: false, data: null };
+        // 拿不到但手上有清單：30 分鐘後再試，不要每開一個 B 站頁面就問一次
+        var b = {}; b[META_KEY] = { v: cur.v, defaultHost: defaultHost(cur.data), checkedAt: now - CHECK_MS + 30 * 60 * 1000 };
+        return set(b).then(function () { return { ok: true, changed: false, data: cur.data, failed: true }; });
       }
-      return next();
+      return askServer().then(function (res) {
+        var v = res && res.v, jws = res && typeof res.jws === "string" ? res.jws.trim() : "";
+        if (typeof v !== "number" || !jws) return failed();
+        if (cur && v <= curV) {
+          var o = {}; o[META_KEY] = { v: cur.v, defaultHost: defaultHost(cur.data), checkedAt: now };
+          return set(o).then(function () { return remove(DENIED_KEY); }).then(function () { return { ok: true, changed: false, data: cur.data }; });
+        }
+        return check(jws, v).then(function (p) {
+          if (!p) return failed();
+          var o2 = {};
+          o2[STORE_KEY] = { v: v, jws: jws };
+          o2[META_KEY] = { v: v, defaultHost: defaultHost(p.data), checkedAt: now };
+          memo = { jws: jws, value: { v: v, data: p.data } };
+          return set(o2).then(function () { return remove(DENIED_KEY); }).then(function () { return { ok: true, changed: true, data: p.data }; });
+        });
+      }, function (e) {
+        if (e && e.status === 403 && e.code === DENIED) {
+          memo = null;
+          var d = {}; d[DENIED_KEY] = Date.now();
+          return remove([STORE_KEY, META_KEY]).then(function () { return set(d); })
+            .then(function () { return { ok: false, changed: false, data: null, denied: true }; });
+        }
+        return failed();
+      });
     }).then(function (r) { inflight = null; return r; }, function () { inflight = null; return { ok: false, changed: false, data: null }; });
     return inflight;
   }
@@ -189,7 +209,7 @@ var BBCdnList = (function () {
 
   var api = {
     load: load, refresh: refresh, validate: validate, verifyJws: verifyJws, check: check, defaultHost: defaultHost, countryHosts: countryHosts, isHost: isHost,
-    SOURCES: SOURCES, PUBLIC_KEYS: PUBLIC_KEYS, STORE_KEY: STORE_KEY, META_KEY: META_KEY, CHECK_MS: CHECK_MS, FALLBACK: FALLBACK
+    PATH: PATH, PUBLIC_KEYS: PUBLIC_KEYS, STORE_KEY: STORE_KEY, META_KEY: META_KEY, DENIED_KEY: DENIED_KEY, CHECK_MS: CHECK_MS, FALLBACK: FALLBACK
   };
   // Test seam: only the unit-test harness (test/helpers/load.mjs) defines __BCS_TEST__.
   if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") globalThis.__BCS_TEST__.register("cdn-list", api);

@@ -29,7 +29,8 @@ const PRIVATE_PATHS = [
   "growth-report",
   "cdn-speedtest-results",
   "store",
-  "src/private", // 擴充的私人模組（不打包，見 scripts/build.mjs）
+  "src/private", // 選用模組
+  "src/checkout.html",
   // 公開前檢查的工具（pre-push 與 package.json 會呼叫；別人 clone 下來沒有也不影響建置）
   "scripts/sensitive-check.mjs",
   "scripts/gh-safe.mjs",

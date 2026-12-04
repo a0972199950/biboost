@@ -551,6 +551,12 @@
   "listRetryIn": {
     "message": "{n} 秒后自动重试"
   },
+  "listDeniedTitle": {
+    "message": "目前无法获取 B 站服务器列表"
+  },
+  "listDeniedBody": {
+    "message": "服务器没有向这个浏览器提供列表，扩展暂不启用，B 站会按原来的方式播放。"
+  },
   "reportTitle": {
     "message": "问题反馈／功能许愿"
   },
@@ -585,7 +591,7 @@
     "message": "收起"
   },
   "reportDiagNote": {
-    "message": "诊断数据包含你的 IP、ISP、最近 10 分钟的操作记录与观看的视频 ID，仅开发者可见，排查完即删除。"
+    "message": "诊断数据包含你的 IP、ISP、最近 10 分钟的操作记录与观看的视频 ID。预览只显示节点名称，发送的数据仍包含节点网址。仅开发者可见，排查完即删除。"
   },
   "reportPrivacyLink": {
     "message": "隐私政策"
@@ -1085,6 +1091,123 @@
   "loginFirst": {
     "message": "请先登录"
   },
+  "accountTitle": {
+    "message": "BiBoost 账号"
+  },
+  "accountMethods": {
+    "message": "登录方式"
+  },
+  "accountTabLinks": {
+    "message": "账号绑定"
+  },
+  "accountKeepOne": {
+    "message": "至少要保留一种登录方式。"
+  },
+  "accountSessionLimit": {
+    "message": "{browser} 最多同时登录 {n} 处，超出时会退出最早的一次登录。"
+  },
+  "accountAdd": {
+    "message": "绑定"
+  },
+  "accountLinked": {
+    "message": "已绑定 {provider} 登录方式。"
+  },
+  "accountUnlink": {
+    "message": "解除绑定"
+  },
+  "accountUnlinkConfirm": {
+    "message": "要解除 {provider} 吗？接下来会请你用这个 {provider} 账号登录一次确认，返回后会自动解除。"
+  },
+  "accountUnlinked": {
+    "message": "已解除绑定 {provider} 登录方式。"
+  },
+  "accountEmailLabel": {
+    "message": "Email"
+  },
+  "accountBound": {
+    "message": "已绑定"
+  },
+  "accountUnlinkTitle": {
+    "message": "解除绑定登录方式"
+  },
+  "accountUnlinkYes": {
+    "message": "确定解除绑定"
+  },
+  "accountFailTitle": {
+    "message": "没有完成"
+  },
+  "accountDeleteOpen": {
+    "message": "我要删除账号"
+  },
+  "accountMethodMissing": {
+    "message": "此登录方式已解绑。"
+  },
+  "accountNotSignedIn": {
+    "message": "你尚未登录。"
+  },
+  "accountLogoutAll": {
+    "message": "退出所有设备"
+  },
+  "accountLogoutAllConfirm": {
+    "message": "要退出所有设备（包括这台设备）上的登录吗？"
+  },
+  "accountDelete": {
+    "message": "删除账号"
+  },
+  "accountDeleteWarning": {
+    "message": "这会永久删除你的 BiBoost 账号。这台设备上的扩展设置会保留。"
+  },
+  "accountDeletePermanent": {
+    "message": "永久删除"
+  },
+  "accountIrreversible": {
+    "message": "我知道删除账号后无法恢复。"
+  },
+  "accountAppleAck": {
+    "message": "我知道可能需要另行前往 Apple 处理。"
+  },
+  "accountReauthPrompt": {
+    "message": "请先用任一种已绑定的登录方式确认身份。"
+  },
+  "accountVerifyWith": {
+    "message": "使用 {provider} 确认"
+  },
+  "accountReauthAgain": {
+    "message": "请重新确认身份。"
+  },
+  "accountConfirmRequired": {
+    "message": "请重新查看删除信息并勾选所有必填确认项。"
+  },
+  "accountDeletionRunning": {
+    "message": "正在删除账号，请稍后再查看。"
+  },
+  "accountDeletionFailed": {
+    "message": "暂时无法删除账号，请稍后再试。"
+  },
+  "accountCancelDeletion": {
+    "message": "取消本次删除"
+  },
+  "accountCannotCancel": {
+    "message": "本次删除已无法取消。"
+  },
+  "accountCancellationDone": {
+    "message": "已取消本次删除。"
+  },
+  "accountDeleted": {
+    "message": "账号已删除。"
+  },
+  "accountRetry": {
+    "message": "重试"
+  },
+  "nodeFallbackName": {
+    "message": "节点 {n}"
+  },
+  "nodeUnlisted": {
+    "message": "清单外的节点"
+  },
+  "accountManage": {
+    "message": "会员管理"
+  },
   "loginOpen": {
     "message": "登录／注册"
   },
@@ -1113,19 +1236,16 @@
     "message": "请用这个账号已绑定的登录方式确认"
   },
   "authNotRegistered": {
-    "message": "此账号尚未注册"
-  },
-  "authRegisterAsk": {
-    "message": "要注册新会员吗？"
+    "message": "这个 {provider} 账号还没有 BiBoost 账号"
   },
   "authRegisterHint": {
-    "message": "如果你之前用其他方式注册过，选「用别的方式登录」。你也可以输入同一个 email，我们会问你要不要把这个登录方式添加到原来的账号。"
+    "message": "如果你之前用别的方式注册过，请选“使用其他登录方式”。你也可以输入同一个 email，我们会问你要不要把这个登录方式添加到原来的账号。"
   },
   "authRegister": {
-    "message": "注册会员"
+    "message": "注册账号"
   },
   "authOtherWay": {
-    "message": "用别的方式登录"
+    "message": "使用其他登录方式"
   },
   "authEmailHead": {
     "message": "输入 email"
@@ -1142,9 +1262,6 @@
   "authCodeLead": {
     "message": "6 位验证码已发送到 {email}。"
   },
-  "authVerify": {
-    "message": "验证"
-  },
   "authResend": {
     "message": "重新发送验证码"
   },
@@ -1155,16 +1272,16 @@
     "message": "换一个 email"
   },
   "authLinkHead": {
-    "message": "这个 email 已经是会员"
+    "message": "这个 email 已经有 BiBoost 账号"
   },
   "authLinkLead": {
-    "message": "{email} 已经有 BiBoost 账号。要把这个 {provider} 登录添加到那个账号吗？"
+    "message": "要把这个 {provider} 登录方式添加到 {email} 的账号吗？"
   },
   "authLinkAccept": {
-    "message": "添加并登录"
+    "message": "添加到这个账号"
   },
   "authLinkDecline": {
-    "message": "用另一个 email 注册新账号"
+    "message": "改用其他 email"
   },
   "authRestart": {
     "message": "重新登录"
@@ -1177,9 +1294,6 @@
   },
   "authErrCodeWrongShort": {
     "message": "验证码不对。"
-  },
-  "authErrCodeFormat": {
-    "message": "请输入 6 位验证码。"
   },
   "authErrCodeExpired": {
     "message": "验证码已过期，请重新发送。"

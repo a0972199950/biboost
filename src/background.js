@@ -22,6 +22,33 @@
  */
 // Chrome／Safari 的 background 是 service worker，要自己載入；Firefox 在 manifest 的 background.scripts 裡已經先載入
 if (typeof BBCdnList === "undefined" && typeof importScripts === "function") importScripts("common.js", "cdn-list.js", "features.js", "cloud.js", "survey-core.js", "survey.js");
+var backgroundAccess;
+if (typeof importScripts === "function") {
+  try { importScripts("private/membership.js"); } catch (e) {}
+  if (globalThis.BBMembership) globalThis.BBMembership.attachBackground(hvAccessChanged);
+  backgroundAccess = Promise.resolve(globalThis.BBMembership);
+} else if (globalThis.BBMembership) {
+  // Firefox 打包版：manifest 的 background.scripts 已經同步載入私人模組，鬧鐘的 listener 要在這裡同步掛上
+  globalThis.BBMembership.attachBackground(hvAccessChanged);
+  backgroundAccess = Promise.resolve(globalThis.BBMembership);
+} else if (typeof document !== "undefined" && !globalThis.__BCS_TEST__) {
+  // Firefox 使用背景頁，沒有 importScripts（開發時直接載入 src/ 的情況）。
+  backgroundAccess = BBFeatures.loadOptionalScript(chrome.runtime.getURL("private/membership.js"))
+    .then(function () {
+      var access = globalThis.BBMembership;
+      if (access) access.attachBackground(hvAccessChanged);
+      return access;
+    });
+} else {
+  backgroundAccess = Promise.resolve(globalThis.BBMembership);
+}
+
+function interventionAllowed() {
+  return backgroundAccess.then(function (access) {
+    if (!access) return true;
+    return BBFeatures.load().then(access.masterAccess).then(function (result) { return result.ok; });
+  });
+}
 
 // 7) 雲端備份（cloud.js）：自動同步在這裡跑（監看設定變動、上傳到雲端）
 BBCloud.attachBackground();
@@ -31,12 +58,20 @@ function openWelcome() {
 }
 // 歡迎頁按「開始使用」：關掉歡迎視窗，在一般視窗打開擴充的 popup 一次。
 // action.openPopup：Chrome 127 起不用政策安裝也能呼叫；Firefox 要使用者手勢、其他環境沒有 → 打不開就算了
+// popup 已經開著時不再呼叫 openPopup：Chrome 在 popup 開著時呼叫 openPopup 會失敗（"Failed to open popup."），
+// 而且會把開著的那個 popup 關掉（2026-12-01 用 Chrome for Testing 實測）。登入小視窗完成（包括在選用模組的畫面按了任何按鈕）時
+// popup 已經開著（例如使用者自己點開、或停在側邊），就只關登入視窗，popup 自己會跟著登入狀態重畫
+function popupIsOpen() {
+  if (!chrome.runtime.getContexts) return Promise.resolve(false);
+  return Promise.resolve().then(function () { return chrome.runtime.getContexts({ contextTypes: ["POPUP"] }); })
+    .then(function (c) { return !!(c && c.length); }, function () { return false; });
+}
 function finishWelcome(tabId) {
   var close = tabId != null
     ? new Promise(function (r) { chrome.tabs.remove(tabId, function () { void chrome.runtime.lastError; r(); }); })
     : Promise.resolve();
-  return close.then(function () {
-    if (!chrome.action || typeof chrome.action.openPopup !== "function" || !chrome.windows) return;
+  return close.then(popupIsOpen).then(function (open) {
+    if (open || !chrome.action || typeof chrome.action.openPopup !== "function" || !chrome.windows) return;
     return new Promise(function (r) {
       chrome.windows.getLastFocused({ windowTypes: ["normal"] }, function (w) {
         void chrome.runtime.lastError;
@@ -57,10 +92,7 @@ function finishWelcome(tabId) {
 function loginDone(tabId) {
   function closeLoginTab() { if (tabId != null) chrome.tabs.remove(tabId, function () { void chrome.runtime.lastError; }); }
   if (!chrome.action || typeof chrome.action.openPopup !== "function" || !chrome.windows) return Promise.resolve(false);
-  var popupOpen = chrome.runtime.getContexts
-    ? Promise.resolve(chrome.runtime.getContexts({ contextTypes: ["POPUP"] })).then(function (c) { return !!(c && c.length); }, function () { return false; })
-    : Promise.resolve(false);
-  return popupOpen.then(function (open) {
+  return popupIsOpen().then(function (open) {
     if (open) { closeLoginTab(); return true; }
     return new Promise(function (r) { chrome.storage.local.set({ cloudOpenOnPopup: Date.now() }, r); }).then(function () {
       return new Promise(function (r) {
@@ -203,6 +235,7 @@ function selectCountry(reason) {
 //    service worker 中途被收掉、瀏覽器重開也不會忘
 var LIST_RETRY_ALARM = "cdnListRetry";
 var LIST_RETRY_MIN = 1; // 還沒拿到清單時每分鐘重試（Chrome 的 alarm 最短 30 秒，Safari／Firefox 保守用 1 分鐘）
+var LIST_DENIED_RETRY_MIN = 6 * 60; // 伺服器拒絕給清單時：同平常的檢查間隔（cdn-list.js 的 CHECK_MS）
 var retryTimer = null;
 function storageGet(keys) { return new Promise(function (r) { chrome.storage.local.get(keys, function (s) { r(s || {}); }); }); }
 function whenListReady(reason) {
@@ -211,7 +244,8 @@ function whenListReady(reason) {
 }
 function refreshList(force) {
   return BBCdnList.refresh(force).then(function (res) {
-    if (!res.ok) { startListRetry(); return res; }
+    // 伺服器拒絕給（node_access_required）：跟平常的檢查一樣 6 小時再問，不要每分鐘問；登入或憑證變了會馬上再問（下面的 onChanged）
+    if (!res.ok) { startListRetry(res.denied ? LIST_DENIED_RETRY_MIN : LIST_RETRY_MIN); return res; }
     stopListRetry();
     return afterList(res).then(function () { return res; });
   }).catch(function () { startListRetry(); return { ok: false, changed: false }; });
@@ -232,9 +266,18 @@ function syncAutoSpeedHosts(data) {
     return new Promise(function (r) { chrome.storage.local.set({ autoSpeedHosts: hosts }, r); });
   });
 }
-function startListRetry() {
-  if (chrome.alarms && chrome.alarms.create) { chrome.alarms.create(LIST_RETRY_ALARM, { delayInMinutes: LIST_RETRY_MIN, periodInMinutes: LIST_RETRY_MIN }); return; }
-  if (!retryTimer) retryTimer = setTimeout(function () { retryTimer = null; refreshList(true); }, LIST_RETRY_MIN * 60000);
+function startListRetry(minutes) {
+  minutes = minutes || LIST_RETRY_MIN;
+  if (chrome.alarms && chrome.alarms.create) { chrome.alarms.create(LIST_RETRY_ALARM, { delayInMinutes: minutes, periodInMinutes: minutes }); return; }
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = setTimeout(function () { retryTimer = null; refreshList(true); }, minutes * 60000);
+}
+// 登入、登出、換帳號、會員憑證更新：還沒有清單就馬上再問一次（被拒絕之後開始試用或訂閱，不用等 6 小時）
+if (chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener(function (ch, area) {
+    if (area !== "local" || !(ch.cloudAccount || ch.membership)) return;
+    BBCdnList.load().then(function (l) { if (!l) refreshList(true); }).catch(function () {});
+  });
 }
 function stopListRetry() {
   if (chrome.alarms && chrome.alarms.clear) chrome.alarms.clear(LIST_RETRY_ALARM, function () { void chrome.runtime.lastError; });
@@ -353,16 +396,43 @@ function openSurveyWindow(surveyId) {
   // 高度：7 個選項＋兩行題目的頁面不用在卡片裡捲動；更長的題目照樣可以捲
   openExtWindow(chrome.runtime.getURL("survey-window.html") + "?id=" + surveyId, 500, 880);
 }
-function openExtWindow(url, width, height) {
+// 帳號視窗只留一個：先關掉所有開著的帳號頁（包括結帳頁「查看帳號」開的分頁），再開新的。
+// 同時開兩個時，各自的重新驗證會互相蓋掉登入流程的 state。
+// 排隊執行：同時來兩個請求時，後一個等前一個的視窗開好再把它關掉，不會各開一個。
+var accountWindowQueue = Promise.resolve();
+// tab：打開時要顯示的分頁 id（account.html?tab=…）；格式不對就不帶，帳號視窗顯示預設分頁
+function openAccountWindow(tab) {
+  var url = chrome.runtime.getURL("account.html");
+  var target = typeof tab === "string" && /^[a-z]{1,20}$/.test(tab) ? url + "?tab=" + tab : url;
+  accountWindowQueue = accountWindowQueue.then(function () {
+    return new Promise(function (resolve) {
+      var timer = setTimeout(resolve, 2000); // 保底：瀏覽器沒回呼也不要卡住後面的請求
+      function done() { clearTimeout(timer); resolve(); }
+      chrome.tabs.query({}, function (tabs) {
+        void chrome.runtime.lastError;
+        // 剛建立還在載入的分頁網址在 pendingUrl
+        var ids = (tabs || []).filter(function (t) { var u = t.url || t.pendingUrl; return typeof u === "string" && u.indexOf(url) === 0; })
+          .map(function (t) { return t.id; });
+        // 寬度照網站 /account 的卡片（約 440px）；高度由帳號頁自己依內容調（common.js 的 bbFitWindow）
+        function open() { openExtWindow(target, 480, 680, done); }
+        if (!ids.length) return open();
+        chrome.tabs.remove(ids, function () { void chrome.runtime.lastError; open(); });
+      });
+    });
+  });
+}
+function openExtWindow(url, width, height, done) {
+  done = done || function () {};
   try {
     if (chrome.windows && chrome.windows.create) {
       chrome.windows.create({ url: url, type: "popup", width: width, height: height, focused: true }, function () {
-        if (chrome.runtime.lastError) chrome.tabs.create({ url: url }); // Firefox Android 等沒有視窗的環境
+        if (!chrome.runtime.lastError) return done();
+        chrome.tabs.create({ url: url }, function () { void chrome.runtime.lastError; done(); }); // Firefox Android 等沒有視窗的環境
       });
       return;
     }
   } catch (e) {}
-  chrome.tabs.create({ url: url });
+  chrome.tabs.create({ url: url }, function () { void chrome.runtime.lastError; done(); });
 }
 
 // 8) 公告裡的問卷連結（#bb-survey=<問卷 id>，沒有 id＝任一份還沒填完的）與 console 的 bbSurvey()：
@@ -471,7 +541,7 @@ function hvApply(version) {
     hvCookieSet("default_sites", encodeURIComponent(JSON.stringify(want.default_sites)))
   ]).then(function (r) { return r[0] && r[1]; });
 }
-function hvMasterOn(items) { return items.enabled !== false; }
+function hvMasterOn(items) { return items.enabled === false ? Promise.resolve(false) : interventionAllowed(); }
 function hvCookieRemove(name) {
   return new Promise(function (resolve) {
     try {
@@ -483,8 +553,24 @@ function hvCookieRemove(name) {
 function hvRelease() {
   return storageGet(["homeVersion", "enabled"]).then(function (items) {
     var pref = items.homeVersion;
-    if (hvMasterOn(items) || (pref !== "old" && pref !== "new") || !hvSupported()) return;
-    return Promise.all([hvCookieRemove("user_site"), hvCookieRemove("default_sites")]);
+    if ((pref !== "old" && pref !== "new") || !hvSupported()) return;
+    return hvMasterOn(items).then(function (on) {
+      if (!on) return Promise.all([hvCookieRemove("user_site"), hvCookieRemove("default_sites")]);
+    });
+  });
+}
+// 會員資格（gate）變了：被鎖住跟總開關關掉一樣不介入，照總開關的規則（第八節第 1 點的實測：清掉後 B 站會寫回帳號原本的值）
+// 從能介入變成不能 → 清 cookie；從不能變成能 → 照使用者的選擇補寫；沒變 → 照舊檢查要不要補寫。
+// 背景重新啟動後第一次（不知道之前的狀態）：被鎖住就清一次，能介入就檢查補寫
+var hvLastOn = null;
+function hvAccessChanged() {
+  return storageGet(["homeVersion", "enabled"]).then(function (items) {
+    return hvMasterOn(items).then(function (on) {
+      var was = hvLastOn;
+      hvLastOn = on;
+      if (!on) return was === false ? undefined : hvRelease();
+      return hvEnforce(was === false);
+    });
   });
 }
 // 使用者選過、總開關開著、而 cookie 對不上就補回去
@@ -492,24 +578,26 @@ function hvEnforce(reapply) {
   return storageGet(["homeVersion", "enabled"]).then(function (items) {
     var pref = items.homeVersion;
     if (pref !== "old" && pref !== "new") return;
-    if (!hvMasterOn(items)) return;
-    if (reapply === true) return hvApply(pref);
-    return hvState().then(function (state) { if (state !== pref) return hvEnforce(true); });
+    return hvMasterOn(items).then(function (on) {
+      if (!on) return;
+      if (reapply === true) return hvApply(pref);
+      return hvState().then(function (state) { if (state !== pref) return hvEnforce(true); });
+    });
   });
 }
 function hvInfo() {
-  return Promise.all([storageGet(["homeVersion", "enabled"]), hvState()]).then(function (r) {
+  return Promise.all([storageGet(["homeVersion", "enabled"]), hvState()]).then(async function (r) {
     var pref = r[0].homeVersion;
-    return { ok: true, supported: hvSupported(), pref: pref === "old" || pref === "new" ? pref : null, state: r[1], off: !hvMasterOn(r[0]) };
+    return { ok: true, supported: hvSupported(), pref: pref === "old" || pref === "new" ? pref : null, state: r[1], off: !await hvMasterOn(r[0]) };
   });
 }
 function hvSet(version) {
   if (version !== "old" && version !== "new") return Promise.resolve({ ok: false, err: "bad version" });
   if (!hvSupported()) return Promise.resolve({ ok: false, err: "unsupported" });
   function remember() { return new Promise(function (r) { chrome.storage.local.set({ homeVersion: version }, r); }); }
-  return storageGet("enabled").then(function (items) {
+  return storageGet("enabled").then(hvMasterOn).then(function (on) {
     // 總開關關著：只記下選擇，打開時才寫 cookie
-    if (!hvMasterOn(items)) return remember().then(hvState).then(function (state) { return { ok: true, pref: version, state: state, off: true }; });
+    if (!on) return remember().then(hvState).then(function (state) { return { ok: true, pref: version, state: state, off: true }; });
     return hvApply(version).then(function (ok) {
       if (!ok) return { ok: false, err: "cookie" };
       return remember().then(function () { return { ok: true, pref: version, state: version }; });
@@ -518,10 +606,11 @@ function hvSet(version) {
 }
 if (hvSupported() && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener(function (ch, area) {
-    if (area !== "local" || !ch.enabled) return;
-    var was = ch.enabled.oldValue !== false, now = ch.enabled.newValue !== false;
-    if (was === now) return;
-    if (now) hvEnforce(true); else hvRelease();
+    if (area !== "local") return;
+    if (ch.enabled && (ch.enabled.oldValue !== false) !== (ch.enabled.newValue !== false)) {
+      if (ch.enabled.newValue === false) hvRelease();
+      else hvEnforce(true);
+    }
   });
 }
 if (hvSupported() && chrome.cookies.onChanged) {
@@ -537,6 +626,10 @@ if (hvSupported() && chrome.cookies.onChanged) {
 
 chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (!msg || !msg.type) return;
+  if (msg.type === "CDN_SWITCHER_INTERVENTION_ALLOWED") {
+    interventionAllowed().then(sendResponse, function () { sendResponse(false); });
+    return true;
+  }
   var tabId = sender && sender.tab ? sender.tab.id : (msg.tab != null ? msg.tab : null);
   // popup 進階設定的「切換新舊版頁面」：GET 順便把被 B 站改掉的 cookie 補回去
   if (msg.type === "CDN_SWITCHER_HOME_VERSION_GET") { hvEnforce().then(hvInfo).then(sendResponse, function () { sendResponse({ ok: false }); }); return true; }
@@ -574,6 +667,12 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === "CDN_SWITCHER_OPEN_SURVEY_WINDOW") { openSurveyWindow(msg.surveyId); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_OPEN_HANDOFF_URL" && /^macappstore:/.test(msg.url || "")) { openHandoffUrl(msg.url); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_LOGIN_DONE") { loginDone(sender && sender.tab ? sender.tab.id : null).then(function (ok) { sendResponse({ popup: ok }); }); return true; }
+  // 只收擴充自己的頁面（B 站頁面上的 content script 不行）
+  if (msg.type === "CDN_SWITCHER_OPEN_ACCOUNT" && sender && String(sender.url || "").indexOf(chrome.runtime.getURL("")) === 0) {
+    openAccountWindow(msg.tab);
+    sendResponse({ ok: true });
+    return;
+  }
   if (msg.type === "CDN_SWITCHER_OPEN_SPEEDTEST") { openSpeedtestPopup(sender && sender.tab).then(sendResponse); return true; }
   if (msg.type === "CDN_SWITCHER_WELCOME_DONE") { finishWelcome(sender.tab && sender.tab.id); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_OPEN_REPORT_WINDOW") { openReportWindow(msg.tab != null ? msg.tab : tabId); sendResponse({ ok: true }); return true; }

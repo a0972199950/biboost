@@ -75,9 +75,40 @@
     liveRouteOv: "國際線路(ov)",
     liveRouteOvB: "國際備用線路(ov-b)",
     liveRouteCn: "中國線路(cn)",
-    liveRouteCnB: "中國備用線路(cn-b)"
+    liveRouteCnB: "中國備用線路(cn-b)",
+    nodeUnlisted: "清單外的節點"
   };
   var MSGS = readMsgs();
+  // 畫面上（toast、debug 疊層）一律只顯示節點名稱，不顯示伺服器網址。名稱對照（host → 名稱）由 bridge.js 從節點清單
+  // 與使用者的自訂節點算好推過來（作法同 MSGS）；只是顯示用，送給問題回報的日誌照舊是 host
+  var NAMES_KEY = "__CDN_SWITCHER_NAMES__";
+  var NODE_NAMES = readNames();
+  function readNames() {
+    try { var p = JSON.parse(window.localStorage.getItem(NAMES_KEY) || "null"); if (p && typeof p === "object" && !Array.isArray(p)) return p; } catch (e) {}
+    return {};
+  }
+  var LIVE_LABEL_KEYS = { ov: "liveRouteOv", ovb: "liveRouteOvB", cn: "liveRouteCn", cnb: "liveRouteCnB" };
+  // host（完整或 shortHost 過的）→ 畫面上的名稱；清單外、不是使用者輸入的 → 「清單外的節點」
+  function nodeLabel(h) {
+    if (!h) return h;
+    h = String(h);
+    if (h === "backup") return MSGS.mhCdnTargetBackup;
+    if (h === "base") return MSGS.mhCdnTargetOriginal;
+    if (Object.prototype.hasOwnProperty.call(NODE_NAMES, h) && typeof NODE_NAMES[h] === "string") return NODE_NAMES[h];
+    for (var k in NODE_NAMES) if (typeof NODE_NAMES[k] === "string" && shortHost(k) === h) return NODE_NAMES[k];
+    var m = /^(?:[a-z0-9]+--)?(ov|cn)-gotcha\d+(b?)\./i.exec(h);
+    if (m) return MSGS[LIVE_LABEL_KEYS[m[1].toLowerCase() + (m[2] ? "b" : "")]];
+    return MSGS.nodeUnlisted;
+  }
+  // 一段文字（錯誤訊息）裡的 CDN 網址換成名稱
+  var CDN_HOST_TEXT_RE = /[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(?:bilivideo\.com|bilivideo\.cn|akamaized\.net|hdslb\.com)/gi;
+  function maskHosts(s) { return s == null ? s : String(s).replace(CDN_HOST_TEXT_RE, function (h) { return nodeLabel(h.toLowerCase()); }); }
+  // 疊層「最近事件」裡帶 host 的欄位（值已經 shortHost 過）：顯示時換成名稱；不像 host 的值（線路代號、數字、原因）照舊
+  var EVENT_HOST_KEYS = { host: 1, orig: 1, to: 1, from: 1, pick: 1, best: 1, backups: 1, rejected: 1 };
+  function eventValueLabel(key, v) {
+    if (!EVENT_HOST_KEYS[key] || typeof v !== "string" || !/[-.@]/.test(v) || v === "backup") return v;
+    return nodeLabel(v);
+  }
   function readMsgs() {
     var m = {};
     for (var k in DEFAULT_MSGS) m[k] = DEFAULT_MSGS[k];
@@ -136,7 +167,11 @@
     d = d || {};
     try { window.postMessage({ __cdnSwitcher: 1, dir: "journal", payload: { t: Date.now(), k: k, d: d } }, "*"); } catch (e) {}
     var parts = [];
-    for (var key in d) if (d[key] != null && d[key] !== "") parts.push(key + "=" + (Array.isArray(d[key]) ? d[key].join("|") : d[key]));
+    for (var key in d) {
+      if (d[key] == null || d[key] === "") continue;
+      var shown = Array.isArray(d[key]) ? d[key].map(function (v) { return eventValueLabel(key, v); }).join("|") : eventValueLabel(key, d[key]);
+      parts.push(key + "=" + maskHosts(shown));
+    }
     recentEvents.push({ t: Date.now(), s: k + " " + parts.join(" ") });
     if (recentEvents.length > 3) recentEvents.shift();
   }
@@ -602,7 +637,7 @@
     jlog("fb.autoClear", { reason: by, host: autoHost === "backup" ? "backup" : shortHost(autoHost) });
     onUserSwitched(by);
     // 换回使用者自己的节点也是手动换节点：照样提示「切换到 xxx」
-    var toast = { t: MSGS.mhToastSwitched.replace("{host}", cfg.cdnHost === "backup" ? MSGS.mhCdnTargetBackup : cfg.cdnHost) };
+    var toast = { t: MSGS.mhToastSwitched.replace("{host}", nodeLabel(cfg.cdnHost)) };
     if (autoHost === "backup") { autoHost = null; onNodeSwitched(); toastAfterReload(toast.t); fullReload(); return; }
     switchWithToast(toast, function () { applyAutoHost(null); });
   }
@@ -618,7 +653,7 @@
     var fv = getMainVideo();
     jlog("fb.switch", { reason: reason, from: shortHost(from), to: shortHost(pick), buf: fv ? forwardBufferSec(fv).toFixed(1) : "-" });
     FALLBACK.autoN++;
-    var toast = { t: MSGS.mhToastAutoSwitched.replace("{host}", pick === "backup" ? MSGS.mhCdnTargetBackup : pick), n: FALLBACK.autoN, auto: 1 };
+    var toast = { t: MSGS.mhToastAutoSwitched.replace("{host}", nodeLabel(pick)), n: FALLBACK.autoN, auto: 1 };
     switchWithToast(toast, function () { applyAutoHost(pick === cfg.cdnHost ? null : pick); }); // onNodeSwitched 给 30 秒冷静期
   }
   // 换节点并显示换节点后的提示：播放器内重载就马上显示；整页重新整理才生效时，提示等重载后再显示（applyAutoHost 走 fullReload 前会先存）
@@ -1411,6 +1446,7 @@
   // ---------------- 分段请求失败（HTTP 错误／网路错误，目前节点的）：记下来给入口二用 ----------------
   // 使用者跳转造成的取消不算（呼叫端已过滤 AbortError），过期网址的 403 不算（shouldFallbackOnStatus）
   function onSegFailure(reason) {
+    if (!cfg.enabled) return;
     var now = Date.now();
     lastSegFailAt = now;
     checkVideoKey();
@@ -1895,7 +1931,7 @@
           Object.defineProperty(window, "__playinfo__", {
             configurable: true,
             get: function () { return store; },
-            set: function (v) { try { rewriteRoot(v, "playinfo"); } catch (e) {} store = v; }
+            set: function (v) { if (cfg.enabled) try { rewriteRoot(v, "playinfo"); } catch (e) {} store = v; }
           });
         }
       } catch (e) { debug.lastError = "playinfo hook: " + e; }
@@ -1906,6 +1942,7 @@
     var _fetch = window.fetch;
     if (typeof _fetch === "function") {
       window.fetch = function (input, init) {
+        if (!cfg.enabled) return _fetch.apply(this, arguments);
         var url = "";
         try { url = typeof input === "string" ? input : (input && input.url) || ""; } catch (e) {}
         if (IS_LIVE_PAGE) {
@@ -1927,6 +1964,7 @@
           if (PLAYURL_RE.test(url)) {
             return _fetch.call(this, input, init).then(function (resp) {
               return resp.clone().text().then(function (txt) {
+                if (!cfg.enabled) return resp;
                 var out = tryRewriteText(txt, "playurl");
                 if (out == null) return resp;
                 return new Response(out, { status: resp.status, statusText: resp.statusText, headers: new Headers(resp.headers) });
@@ -1978,7 +2016,7 @@
       var respDesc = Object.getOwnPropertyDescriptor(proto, "response");
       proto.open = function (method, url) {
         try {
-          if (IS_LIVE_PAGE && typeof url === "string") {
+          if (cfg.enabled && IS_LIVE_PAGE && typeof url === "string") {
             // XHR 没有就地重试的办法，只做 host 改写（直播流实测都走 fetch，这里是保险）
             var xli = liveInfo(url);
             if (xli) {
@@ -1987,13 +2025,14 @@
               if (xt) { url = replaceHost(xli.u.href, xt); debug.segRewriteCount++; }
             }
           }
-          if (ACTIVE && typeof url === "string" && isSwappableSeg(url)) { url = swapSegHost(url); debug.segRewriteCount++; noteSwap(url); }
+          if (cfg.enabled && ACTIVE && typeof url === "string" && isSwappableSeg(url)) { url = swapSegHost(url); debug.segRewriteCount++; noteSwap(url); }
           this.__cdnSwitcherUrl = url;
           this.__cdnSwitcherIsSeg = typeof url === "string" && isSegUrl(url);
         } catch (e) {}
         return open.call(this, method, url, arguments.length > 2 ? arguments[2] : true, arguments[3], arguments[4]);
       };
       proto.send = function () {
+        if (!cfg.enabled) return send.apply(this, arguments);
         var self = this, url = self.__cdnSwitcherUrl || "";
         if (self.__cdnSwitcherIsSeg) {
           var t0 = Date.now();
@@ -2026,7 +2065,7 @@
         if (ACTIVE && PLAYURL_RE.test(url) && textDesc && respDesc) {
           var cachedText = null, cachedObj = null, computed = false;
           var compute = function () {
-            if (computed) return; computed = true;
+            if (!cfg.enabled || computed) return; computed = true;
             try {
               var rt = self.responseType;
               if (rt === "json") { var obj = respDesc.get.call(self); rewriteRoot(obj, "playurl"); cachedObj = obj; }
@@ -2590,6 +2629,7 @@
     var d = ev.data;
     if (!d || d.__cdnSwitcher !== 1) return;
     if (d.dir === "speedtest-run") {
+      if (!cfg.enabled) return;
       // popup 按了手动测速（目前视窗的作用中分页）：中断这个分页的一切自动优化，直到测速页关掉（speedtest-closed）
       if (!IS_LIVE_PAGE) {
         if (!FALLBACK.manualPause) jlog("fb.pause", { by: "manual-test" });
@@ -2603,10 +2643,11 @@
     if (d.dir === "speedtest-closed") { if (FALLBACK.manualPause) { FALLBACK.manualPause = false; noteLift(); jlog("fb.pause", { phase: "end" }); } return; }
     // popup 在这个分页有救援覆写时点了使用者自己的节点：取消覆写、换回设定的节点
     if (d.dir === "auto-clear") { clearAutoHost("popup"); return; }
-    if (d.dir === "livetest-run") { runLiveSpeedTest(d.payload && d.payload.limits); return; }
+    if (d.dir === "livetest-run") { if (cfg.enabled) runLiveSpeedTest(d.payload && d.payload.limits); return; }
     if (d.dir === "debug-poll") { probeLiveAvail(); return; }
     if (d.dir === "debug-flush") { updateSpeed(); postDebug(); postSample(); return; } // 回報頁開啟：立刻給一份最新快照與採樣
     if (d.dir === "messages" && d.payload) { for (var mk in DEFAULT_MSGS) if (d.payload[mk]) MSGS[mk] = d.payload[mk]; return; }
+    if (d.dir === "names" && d.payload && typeof d.payload === "object" && !Array.isArray(d.payload)) { NODE_NAMES = d.payload; renderOverlay(); return; }
   });
 
   // ---------------- 切换 CDN 时的重载策略 ----------------
@@ -2697,7 +2738,11 @@
     if (!cfg.autoFallback) { abortRescue("off"); closeTerminal("off"); }
     renderOverlay();
     // 總開關也控制測速 hook；即使只看直播或影片選了「原始」，仍須重新載入。
-    if (!!cfg.enabled !== NET_HOOKS) { fullReload(); return; }
+    if (!!cfg.enabled !== NET_HOOKS) {
+      if (!cfg.enabled) { stopSpeedTest(); abortRescue("off"); closeTerminal("off"); }
+      fullReload();
+      return;
+    }
     if (IS_LIVE_PAGE) {
       // 直播页只看直播设定：开关/线路变了 → 自动回退的覆写作废，播放器内重载让新线路生效（不整页重载）
       if (beforeLiveSig !== liveSig(cfg)) {
@@ -2725,7 +2770,7 @@
     // 换节点（手动或自动测速）会闪一下黑画面：跟失败自动切换一样弹 toast 告知换到哪个节点；
     // 只开/关重排不算换节点，不弹
     var switchedText = (beforeActive && afterActive && WATCH_RE.test(location.pathname))
-      ? MSGS.mhToastSwitched.replace("{host}", cfg.cdnHost === "backup" ? MSGS.mhCdnTargetBackup : cfg.cdnHost) : "";
+      ? MSGS.mhToastSwitched.replace("{host}", nodeLabel(cfg.cdnHost)) : "";
     if (beforeActive !== afterActive) {
       fullReload(); // 需安装/移除 hook（开/关重排、切到/离开「原始」）
     } else if (cfg.cdnHost === "backup" || beforeEffHost === "backup") {
@@ -2791,7 +2836,7 @@
     ];
     if (live.autoRoute) lines.push("auto-fallback -> " + live.autoRoute);
     lines.push(
-      "cdn=" + (live.activeHost || "-"),
+      "cdn=" + (nodeLabel(live.activeHost) || "-"),
       "proto=" + (live.protocol || "-") + "  cluster=" + (live.cluster || "-") + "  orig=" + (live.origRoute || "-") + "  seg=" + debug.segRewriteCount + "  pin=" + debug.playInfoPinned
     );
     appendCommonDebugLines(lines);
@@ -2800,12 +2845,13 @@
   function buildDebugText() {
     if (IS_LIVE_PAGE) return buildLiveDebugText();
     var lines = [
-      "mode=" + (cfg.enabled ? "on" : "off") + "  target=" + cdnTargetLabel()
+      "mode=" + (cfg.enabled ? "on" : "off") + "  target=" + nodeLabel(cfg.cdnHost)
     ];
-    if (autoHost) lines.push("auto-fallback -> " + autoHost); // 静默覆写：独立一行、纯英文，避免跟上面的使用者设定混在一起
+    if (autoHost) lines.push("auto-fallback -> " + nodeLabel(autoHost)); // 静默覆写：独立一行、纯英文，避免跟上面的使用者设定混在一起
+    // 疊層只顯示節點名稱（nodeLabel），不顯示網址
     lines.push(
-      "cdn=" + (debug.currentCdn || "-"),
-      "v=" + (debug.pickVideoHost || "-") + "  a=" + (debug.pickAudioHost || "-"),
+      "cdn=" + (nodeLabel(debug.currentCdn) || "-"),
+      "v=" + (nodeLabel(debug.pickVideoHost) || "-") + "  a=" + (nodeLabel(debug.pickAudioHost) || "-"),
       "src=" + (debug.lastSource || "-") + "  rw=" + debug.rewriteCount + "  seg=" + debug.segRewriteCount + "  qn=" + qnText() + "  spd=" + speedText()
     );
     appendCommonDebugLines(lines);
@@ -2818,11 +2864,11 @@
     if (IS_LIVE_PAGE || UI.missing) st = stallState.stuckSince != null ? Math.round((now - stallState.stuckSince) / 1000) + "s/" + Math.round((stallState.limit || 8000) / 1000) + "s" + (UI.missing ? " legacy" : "") : "-";
     else { var es = e1Stats(now); st = es.n + "x/" + (es.ms / 1000).toFixed(1) + "s" + (e1.ep ? (e1.ep.estAt ? " stuck" : " pend") : "") + (BLACK.base ? " black=" + Math.max(0, Math.round((now - BLACK.base) / 1000)) + "s" : ""); }
     var cool = Math.max(0, FALLBACK.coolUntil - now);
-    var e2s = IS_LIVE_PAGE ? "" : "  cont=" + (e2.contSince != null ? Math.round((now - e2.contSince) / 1000) + "s" : "-") + (e2.locked ? " lock" : "") + (e2.standby ? " sb=" + shortHost(e2.standby.host) : "");
+    var e2s = IS_LIVE_PAGE ? "" : "  cont=" + (e2.contSince != null ? Math.round((now - e2.contSince) / 1000) + "s" : "-") + (e2.locked ? " lock" : "") + (e2.standby ? " sb=" + nodeLabel(e2.standby.host) : "");
     lines.push("buf=" + (v ? forwardBufferSec(v).toFixed(1) + "s" : "-") + "  rs=" + (v ? v.readyState : "-") + (v && v.paused ? " paused" : "") +
       "  stall=" + st + e2s + "  failed=" + failedHosts().length + (FALLBACK.noMore ? " nomore" : "") + (FALLBACK.exhausted ? " exh" : "") + (cool > 0 ? " cool=" + Math.round(cool / 1000) + "s" : "") +
       "  lat=" + (debug.lastSegMs ? debug.lastSegMs + "ms" : "-"));
-    if (debug.lastError) lines.push("err=" + debug.lastError + (debug.lastErrorAt ? " (" + Math.round((now - debug.lastErrorAt) / 1000) + "s ago)" : ""));
+    if (debug.lastError) lines.push("err=" + maskHosts(debug.lastError) + (debug.lastErrorAt ? " (" + Math.round((now - debug.lastErrorAt) / 1000) + "s ago)" : ""));
     for (var i = 0; i < recentEvents.length; i++) lines.push("-" + Math.round((now - recentEvents[i].t) / 1000) + "s  " + recentEvents[i].s);
   }
   function renderOverlay() {
@@ -2987,7 +3033,7 @@
   // Test seam: only the unit-test harness (test/helpers/load.mjs) defines __BCS_TEST__.
   if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") {
     globalThis.__BCS_TEST__.register("main-hook", {
-      cfg: function () { return cfg; }, debug: debug, isActive: isActive, effHost: effHost, isHostMode: isHostMode,
+      cfg: function () { return cfg; }, debug: debug, nodeLabel: nodeLabel, maskHosts: maskHosts, buildDebugText: buildDebugText, recentEvents: function () { return recentEvents; }, isActive: isActive, effHost: effHost, isHostMode: isHostMode,
       isExpiredUrl: isExpiredUrl, isSegUrl: isSegUrl, isSwappableSeg: isSwappableSeg, swapSegHost: swapSegHost, replaceHost: replaceHost, hostOf: hostOf,
       isFailureStatus: isFailureStatus, shouldFallbackOnStatus: shouldFallbackOnStatus,
       backupHosts: function () { return backupHosts; }, FALLBACK: FALLBACK,

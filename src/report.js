@@ -16,6 +16,7 @@ var DIAG_STORE = chrome.storage.session || chrome.storage.local;
 var DIAG_KEEP_MS = 10 * 60 * 1000;
 var TYPES = ["bug", "feature"];
 var TYPE_KEYS = { bug: "reportTypeBug", feature: "reportTypeFeature" };
+bbFitWindow({ width: 744 });
 
 var params = new URLSearchParams(location.search);
 var TAB_ID = /^\d+$/.test(params.get("tab") || "") ? Number(params.get("tab")) : null;
@@ -133,10 +134,39 @@ function kv(obj) {
   }
   return out.join("  ");
 }
-function fmtDetail(d) {
+var JOURNAL_NODE_FIELDS = new Set(["host", "orig", "to", "from", "pick", "best", "backups", "rejected"]);
+function fmtDetail(d, nodeName) {
   var parts = [];
-  for (var k in d) { var v = d[k]; if (v == null || v === "") continue; parts.push(k + "=" + (Array.isArray(v) ? v.join("|") : v)); }
+  for (var k in d) {
+    var v = d[k];
+    if (v == null || v === "") continue;
+    if (nodeName && JOURNAL_NODE_FIELDS.has(k)) {
+      var label = function (value) {
+        return typeof value === "string" && /[-.@]/.test(value) ? nodeName(value) : value;
+      };
+      v = Array.isArray(v) ? v.map(label) : label(v);
+    }
+    parts.push(k + "=" + (Array.isArray(v) ? v.join("|") : v));
+  }
   return parts.join(" ");
+}
+// 診斷預覽只顯示名稱；送出和失敗時複製的原始診斷資料照舊。
+function previewNodeNames(cfg, list) {
+  var names = new Map();
+  function add(host, name) {
+    names.set(host, name);
+    names.set(shortHost(host).replace(/\.akamaized\.net$/i, "@akam"), name);
+  }
+  (Array.isArray(cfg.customHosts) ? cfg.customHosts : []).forEach(function (host) { add(host, host); });
+  (list && list.options || []).forEach(function (o, i) {
+    add(o.value, o.nameKey ? t(o.nameKey) : o.name || t("nodeFallbackName").replace("{n}", i + 1));
+  });
+  names.set("backup", t("mhCdnTargetBackup"));
+  names.set("base", t("mhCdnTargetOriginal"));
+  return function (host) {
+    if (!host || host === "off" || host === "-") return host;
+    return names.get(host) || t("nodeUnlisted");
+  };
 }
 function rel(t, now) { return "-" + Math.max(0, Math.round((now - t) / 1000)) + "s"; }
 // Compact speed for the diagnostics text ("2.0M" / "350k"); not the UI's spdText from common.js
@@ -169,8 +199,10 @@ function detectPattern(snap, journal, samples, zone, cfg) {
   return "none";
 }
 
-function buildDiag(data) {
-  var now = Date.now(), cfg = data.cfg, snap = data.snap, p = (snap && snap.payload) || {}, dg = p.diag || {}, zone = data.zone;
+function buildDiag(data, nodeName, now = Date.now()) {
+  var cfg = data.cfg, snap = data.snap, p = (snap && snap.payload) || {}, dg = p.diag || {}, zone = data.zone;
+  var fullNode = nodeName || function (host) { return host; };
+  var compactNode = nodeName || shortHost;
   var manifest = chrome.runtime.getManifest();
   var tz = ""; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) {}
   var conn = navigator.connection || {};
@@ -185,22 +217,22 @@ function buildDiag(data) {
   lines.push("[env]  " + kv({ browser: browserVersion(), os: osName(), uiLang: uiLanguage(), tz: tz, connType: conn.effectiveType, downlink: conn.downlink, saveData: conn.saveData }));
   lines.push("[ua]   " + navigator.userAgent);
   lines.push("[cfg]  " + kv({ enabled: cfg.enabled, autoFallback: cfg.autoFallback, sortBySpeed: cfg.sortBySpeed, showDebug: cfg.showDebug,
-    country: cfg.cdnCountry, mode: cfg.cdnMode, video: cfg.videoEnabled === false ? "off" : cfg.cdnHost, customHosts: (cfg.customHosts || []).length,
+    country: cfg.cdnCountry, mode: cfg.cdnMode, video: cfg.videoEnabled === false ? "off" : fullNode(cfg.cdnHost), customHosts: (cfg.customHosts || []).length,
     live: cfg.liveEnabled === false ? "off" : cfg.liveRoute, stVideo: (cfg.stVideoMb || 8) + "MB/" + (cfg.stVideoSec || 5) + "s" }));
   lines.push("[net]  " + kv({ ip: zone.ip, isp: zone.isp, province: zone.province, ipCountry: zone.countryName, ipDial: zone.dial, detectedCountry: detectedCode, zoneAge: zone.at ? Math.round((now - zone.at) / 60000) + "m" : null, vpnSuspect: vpnSuspect ? 1 : 0 }));
-  lines.push("[node] " + kv({ configured: cfg.videoEnabled === false ? "off" : cfg.cdnHost, effective: dg.effective, autoHost: p.autoHost, playurlGiven: dg.playurlGiven, currentCdn: p.currentCdn, pickV: p.pickVideoHost, pickA: p.pickAudioHost, backups: (dg.backups || []).map(shortHost) }));
-  if (cfg.speedOrder && cfg.speedOrder.video && cfg.speedOrder.video.length) lines.push("[rank] lastSpeedOrder=" + cfg.speedOrder.video.slice(0, 12).map(shortHost).join(" > "));
+  lines.push("[node] " + kv({ configured: cfg.videoEnabled === false ? "off" : fullNode(cfg.cdnHost), effective: fullNode(dg.effective), autoHost: fullNode(p.autoHost), playurlGiven: fullNode(dg.playurlGiven), currentCdn: fullNode(p.currentCdn), pickV: fullNode(p.pickVideoHost), pickA: fullNode(p.pickAudioHost), backups: (dg.backups || []).map(compactNode) }));
+  if (cfg.speedOrder && cfg.speedOrder.video && cfg.speedOrder.video.length) lines.push("[rank] lastSpeedOrder=" + cfg.speedOrder.video.slice(0, 12).map(compactNode).join(" > "));
   if (snap) {
     lines.push("[page] " + kv({ snapshotAge: Math.round((now - snap.t) / 1000) + "s", fresh: snap.fresh ? 1 : 0, tab: snap.tab, url: snap.url, type: dg.page && dg.page.type, bvid: dg.page && dg.page.bvid, cid: dg.page && dg.page.cid, epid: dg.page && dg.page.epid, room: dg.page && dg.page.room, player: dg.page && dg.page.player, dash: dg.dash ? 1 : 0, spaNav: dg.spaNav, top: dg.page && dg.page.top }));
     lines.push("[play] " + kv({ src: p.lastSource, rw: p.rewriteCount, seg: p.segRewriteCount, qn: p.lastQn, spd: spdShort(p.speedBps) + (p.speedIdle ? "(idle)" : ""), buf: dg.buf, rs: dg.rs, paused: dg.paused, ct: dg.ct, lat: dg.lastSegMs, lastSegReqAgo: dg.lastSegReqAgo, lastSampleAgo: dg.lastSampleAgo }));
     var fb = dg.fb || {}, e2 = fb.e2 || {};
     lines.push("[fb]   " + kv({ stuck: dg.stuck, stalls3m: dg.e1 ? dg.e1.n : null, stallSec3m: dg.e1 ? Math.round(dg.e1.ms / 100) / 10 : null, uiMissing: dg.uiMissing ? 1 : 0,
       legacyStallSince: dg.stallSince ? Math.round((now - dg.stallSince) / 1000) + "s" : null, legacyLimit: dg.stallLimit,
-      coolLeft: fb.coolLeft, failed: fb.failed && fb.failed.map(shortHost), testing: fb.testing, noMore: fb.noMore ? 1 : 0, exhausted: fb.exhausted ? 1 : 0, manualPause: fb.manualPause ? 1 : 0, noIntervene: fb.noIntervene ? 1 : 0,
-      cont: e2.cont != null ? Math.round(e2.cont / 1000) + "s" : null, e2Locked: e2.locked ? 1 : 0, standby: e2.standby ? shortHost(e2.standby) : null,
+      coolLeft: fb.coolLeft, failed: fb.failed && fb.failed.map(compactNode), testing: fb.testing, noMore: fb.noMore ? 1 : 0, exhausted: fb.exhausted ? 1 : 0, manualPause: fb.manualPause ? 1 : 0, noIntervene: fb.noIntervene ? 1 : 0,
+      cont: e2.cont != null ? Math.round(e2.cont / 1000) + "s" : null, e2Locked: e2.locked ? 1 : 0, standby: e2.standby ? compactNode(e2.standby) : null,
       hookAt: dg.hookAt, playurlBeforeHook: dg.playurlBeforeHook ? 1 : 0, active: dg.active ? 1 : 0 }));
     if (p.lastError) lines.push("[err]  " + p.lastError + (dg.lastErrorAt ? "  (" + Math.round((now - dg.lastErrorAt) / 1000) + "s ago)" : ""));
-    if (p.live) lines.push("[live] " + kv({ route: p.live.route, eff: p.live.eff, auto: p.live.auto, cluster: p.live.cluster, protocol: p.live.protocol, orig: p.live.origRoute, active: p.live.activeHost, avail: p.live.avail, pinned: p.live.pinned }));
+    if (p.live) lines.push("[live] " + kv({ route: p.live.route, eff: p.live.eff, auto: p.live.auto, cluster: p.live.cluster, protocol: p.live.protocol, orig: p.live.origRoute, active: fullNode(p.live.activeHost), avail: p.live.avail, pinned: p.live.pinned }));
   } else {
     lines.push("[page] snapshot=none (no bilibili tab seen in the last 10 min)");
   }
@@ -212,14 +244,14 @@ function buildDiag(data) {
   data.journal.forEach(function (e) {
     var tag = e.tab != null ? "[t" + e.tab + "] " : "";
     var rep = e.n > 1 ? "  x" + e.n + (e.until ? " over " + Math.round((e.until - e.t) / 1000) + "s" : "") : "";
-    lines.push(rel(e.t, now).padStart(6) + "  " + tag + e.k.padEnd(14) + " " + fmtDetail(e.d || {}) + rep);
+    lines.push(rel(e.t, now).padStart(6) + "  " + tag + e.k.padEnd(14) + " " + fmtDetail(e.d || {}, nodeName) + rep);
   });
   lines.push("");
   lines.push("## samples (every 10s while media loaded)");
   lines.push("   t   spd    buf    qn  rs p  lat   host");
   if (!data.samples.length) lines.push("(empty)");
   data.samples.forEach(function (r) {
-    lines.push([rel(r.t, now).padStart(6), (spdShort(r.spd) + (r.idle ? "*" : "")).padStart(6), (r.buf != null ? r.buf + "s" : "-").padStart(6), String(r.qn == null ? "-" : r.qn).padStart(5), String(r.rs).padStart(3), r.paused ? "P" : "-", String(r.lat || 0).padStart(5), r.host || "-"].join(" "));
+    lines.push([rel(r.t, now).padStart(6), (spdShort(r.spd) + (r.idle ? "*" : "")).padStart(6), (r.buf != null ? r.buf + "s" : "-").padStart(6), String(r.qn == null ? "-" : r.qn).padStart(5), String(r.rs).padStart(3), r.paused ? "P" : "-", String(r.lat || 0).padStart(5), fullNode(r.host) || "-"].join(" "));
   });
   lines.push("");
   var summary = {
@@ -228,7 +260,13 @@ function buildDiag(data) {
     qn: p.lastQn, speed: p.speedBps ? spdShort(p.speedBps) + "B/s" : "", pattern: pattern,
     recentKinds: data.journal.slice(-5).map(function (e) { return e.k; })
   };
-  return { text: lines.join("\n"), summary: summary };
+  var text = lines.join("\n");
+  if (nodeName) {
+    // 自由格式的事件與錯誤訊息也可能含有完整網址。
+    text = text.replace(/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.(?:bilivideo\.com|bilivideo\.cn|akamaized\.net|hdslb\.com)\b/gi,
+      function (host) { return nodeName(host.toLowerCase()); });
+  }
+  return { text: text, summary: summary };
 }
 
 var diag = null; // { text, summary }
@@ -236,7 +274,8 @@ function collect() {
   return Promise.all([
     storageGet(chrome.storage.local, null),
     storageGet(DIAG_STORE, { journal: [], samples: [], snaps: {} }),
-    freshSnapshot()
+    freshSnapshot(),
+    BBCdnList.load().catch(function () { return null; })
   ]).then(function (arr) {
     var cfg = arr[0] || {}, store = arr[1] || {}, fresh = arr[2];
     var now = Date.now();
@@ -244,8 +283,10 @@ function collect() {
     var samples = (store.samples || []).filter(function (r) { return r && now - r.t < DIAG_KEEP_MS; });
     var snap = fresh || newestSnapshot(store.snaps);
     return zoneInfo(cfg).then(function (zone) {
-      diag = buildDiag({ cfg: cfg, journal: journal, samples: samples, snap: snap, zone: zone || {} });
-      $("diagPre").textContent = diag.text;
+      var data = { cfg: cfg, journal: journal, samples: samples, snap: snap, zone: zone || {} };
+      var capturedAt = Date.now();
+      diag = buildDiag(data, null, capturedAt);
+      $("diagPre").textContent = buildDiag(data, previewNodeNames(cfg, arr[3] && arr[3].data), capturedAt).text;
       var kb = Math.max(1, Math.round(new Blob([diag.text]).size / 1024));
       $("diagTitle").textContent = t("reportDiagTitle").replace("{kb}", String(kb));
     });

@@ -2,7 +2,7 @@
 // 功能開關 account_login 關著：完全照舊（歡迎詞＋「開始使用」）。
 // account_login 開著（只看開關本身，不經過 check 的其他判斷：那些判斷可能要先登入）：最下面的「開始使用」換成登入卡片（cloud-ui.js 的 fresh 模式）：
 //   未登入：「登入或註冊」＋Google／Apple／LINE 登入＋灰色的「取消」（關掉視窗、以未登入的狀態打開 popup）
-//   登入後（同一個視窗換頁回來）：不再顯示歡迎的部分，「登入成功／已登入：email」＋「開始使用」；
+//   登入後（同一個視窗換頁回來）：歡迎詞與賣點不再顯示（開場動畫照播），同一張卡片裡動畫下面是「登入成功／已登入：email」，卡片外是「開始使用」；
 //     雲端有備份（cloud_sync 開著才問）才多一顆主色的「恢復備份」，這時「開始使用」是灰色的。
 //     cloud_sync 開著但 BBFeatures.check 回「不能用」時「恢復備份」照樣出現，由 BBFeatures.mark 畫上鎖頭（登入按鈕不畫）。
 // welcome.html?login=1：popup 的「登入／註冊」開的小視窗，只有登入卡片（沒有開場動畫與賣點）；登入完不問恢復，直接關視窗、打開 popup。
@@ -48,8 +48,17 @@ function start() {
 }
 $("startBtn").addEventListener("click", start);
 
-// 已登入（登入完換回這頁）與登入小視窗：歡迎的部分收起來
-function showWelcome(signedIn) { $("welcomeHero").hidden = LOGIN_ONLY || !!signedIn; }
+// 已登入（登入完換回這頁）：歡迎詞與賣點收起來，只留開場動畫的圖示，「登入成功／已登入」搬進同一張卡片（未登入時登入卡片在下面另一張）。
+// 登入小視窗整塊不顯示
+function showWelcome(signedIn) {
+  var hero = $("welcomeHero"), box = $("cloudPanel"), inHero = !LOGIN_ONLY && !!signedIn;
+  hero.hidden = LOGIN_ONLY;
+  $("welcomeTitle").hidden = $("welcomeBody").hidden = !!signedIn;
+  if (inHero !== (box.parentNode === hero)) {
+    if (inHero) hero.appendChild(box);
+    else hero.after(box);
+  }
+}
 showWelcome(false);
 BBCloud.status().then(function (st) { showWelcome(st.account); });
 chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && ch.cloudAccount) showWelcome(ch.cloudAccount.newValue); });
@@ -76,32 +85,12 @@ function setCloud(on, sync) {
     cloudPanel = BBCloudUI.mount(box, { fresh: true, noSync: !sync || LOGIN_ONLY, back: BACK, onDone: start, onState: onCloudState, onLater: start, laterText: t("cloudCancel") });
   }
 }
-// 視窗高度跟著內容：background 先開 500×700，但瀏覽器的預設縮放（例如 110%）、語言的字數、雲端備份那塊有沒有出現都會改變內容高度，
-// 裝不下就要捲動才看得到「開始使用」（使用者的 Chrome 預設 110% 就發生過）。內容變了或視窗大小變了就重新對齊，最多連調幾次。
-// 視窗高度是螢幕單位、內容是 CSS 單位（差一個縮放倍率 k）：先當 1，調過一次後用實際變化量算出來
-var fit = { tries: 0, k: 1, lastH: 0, lastInner: 0, timer: 0 };
-function fitWindow() {
-  if (!chrome.windows || !chrome.windows.update) return;
-  chrome.windows.getCurrent(function (w) {
-    if (!w || w.type !== "popup" || w.state !== "normal" || location.pathname.indexOf("welcome.html") < 0) return;
-    var need = document.querySelector(".top").offsetHeight + document.querySelector("main").offsetHeight;
-    var diff = need - window.innerHeight;
-    if (Math.abs(diff) < 3 || fit.tries >= 4) return;
-    if (fit.lastH && w.height !== fit.lastH && window.innerHeight !== fit.lastInner) fit.k = (w.height - fit.lastH) / (window.innerHeight - fit.lastInner);
-    fit.lastH = w.height;
-    fit.lastInner = window.innerHeight;
-    fit.tries++;
-    var h = Math.round(w.height + diff * fit.k);
-    chrome.windows.update(w.id, { height: Math.max(360, Math.min(h, screen.availHeight)) }, function () { void chrome.runtime.lastError; });
-  });
-}
-function fitSoon(reset) {
-  if (reset) fit.tries = 0;
-  clearTimeout(fit.timer);
-  fit.timer = setTimeout(fitWindow, 120);
-}
-try { new ResizeObserver(function () { fitSoon(true); }).observe(document.querySelector("main")); } catch (e) {}
-window.addEventListener("resize", function () { fitSoon(false); });
+// 視窗大小跟著內容（common.js 的 bbFitWindow）：background 先開 500×700，但瀏覽器的預設縮放（例如 110%）、語言的字數、
+// 雲端備份那塊有沒有出現都會改變內容高度，裝不下就要捲動才看得到「開始使用」（使用者的 Chrome 預設 110% 就發生過）。
+// 以前這裡自己調高度：縮放倍率用前後兩次的變化量猜，內容一變（ResizeObserver）就把次數歸零重來；視窗變高 → 捲軸消失 →
+// 內容變寬、重新換行 → 高度又變 → 再調，登入成功畫面會一直慢慢變寬。現在寬度只定一次、縮放倍率直接讀，調完就停。
+// 登入小視窗（?login=1）會在同一個視窗換到 Google 等登入頁，所以不要太矮；寬度跟登入回來的 auth.html、帳號視窗一樣，換頁時不會忽寬忽窄
+bbFitWindow({ width: LOGIN_ONLY ? 440 : 472, minHeight: LOGIN_ONLY ? 560 : 0 });
 
 BBFeatures.watch(function (flags) {
   var login = BBFeatures.enabled(flags, "account_login");

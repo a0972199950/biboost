@@ -11,6 +11,7 @@ const VIDEO_URL = "https://www.bilibili.com/video/BV1xx411c7mD";
 const HOST = "upos-sz-mirror08ct.bilivideo.com";
 const HW = "upos-sz-mirrorhw.bilivideo.com";
 const COS = "upos-sz-mirrorcos.bilivideo.com";
+const NAMES = { [HOST]: "08ct", [HW]: "hw", [COS]: "cos" };
 const ALI = "upos-sz-mirrorali.bilivideo.com";
 const FUTURE = Math.floor(Date.now() / 1000) + 3600;
 
@@ -82,6 +83,7 @@ const journal = (posted, k) => posted.filter((m) => m.dir === "journal" && m.pay
 function boot(cfg = {}, { url = VIDEO_URL, session } = {}) {
   const env = createEnv({ url });
   env.window.localStorage.setItem("__CDN_SWITCHER_CFG__", JSON.stringify({ cdnHost: HOST, autoSpeedHosts: [HOST, HW, COS], ...cfg }));
+  env.window.localStorage.setItem("__CDN_SWITCHER_NAMES__", JSON.stringify(NAMES)); // bridge 推的節點名稱：提示只顯示名稱
   if (session) for (const [k, v] of Object.entries(session)) env.window.sessionStorage.setItem(k, v);
   let offset = 0;
   const realNow = Date.now;
@@ -1098,7 +1100,7 @@ describe("user decisions 2026-11-16 (cool-down, silent rescue)", () => {
     assert.deepEqual(of(b.posted, "autotest-progress"), []);
     // 没有 player.reload：整页重新整理，提示留到重载后再显示
     const saved = JSON.parse(b.env.window.sessionStorage.getItem("__CDN_SWITCHER_SWITCH_TOAST__"));
-    assert.deepEqual(saved, { t: "[伺服器網速不佳自動優化] 切換到 " + HW, n: 1, auto: 1 });
+    assert.deepEqual(saved, { t: "[伺服器網速不佳自動優化] 切換到 hw", n: 1, auto: 1 }, "the node's name, not its address");
     b.env.close();
   });
 });
@@ -1226,7 +1228,8 @@ describe("spec update after acceptance (2026-11-16)", () => {
     const b = bootPlaying();
     withPlayer(b);
     b.mh.applyRescuePick(HW, "test");
-    assert.match(toast(b).textContent, /^\[伺服器網速不佳自動優化\] 切換到 upos-sz-mirrorhw\.bilivideo\.com/);
+    assert.match(toast(b).textContent, /^\[伺服器網速不佳自動優化\] 切換到 hw/);
+    assert.doesNotMatch(toast(b).textContent, /bilivideo|mirrorhw/, "the node's name, not its address");
     assert.ok([...toast(b).querySelectorAll("button")].some((x) => x.textContent === "×"));
     assert.doesNotMatch(toast(b).textContent, /過於頻繁/);
     b.mh.applyRescuePick(COS, "test");
@@ -1252,7 +1255,7 @@ describe("spec update after acceptance (2026-11-16)", () => {
     withPlayer(b);
     b.mh.setLastSegReqAt(b.clk.now());
     b.env.postMessage({ __cdnSwitcher: 1, dir: "config", payload: { cdnHost: COS } });
-    assert.equal(toast(b).firstChild.textContent, "切換到 " + COS);
+    assert.equal(toast(b).firstChild.textContent, "切換到 cos");
     const x = [...toast(b).querySelectorAll("button")].find((e) => e.textContent === "×");
     x.dispatchEvent(new b.env.window.MouseEvent("click", { bubbles: true }));
     assert.equal(toast(b), null);
@@ -1317,7 +1320,7 @@ describe("spec update after acceptance (2026-11-16)", () => {
     b.mh.applyRescuePick(HW, "test");
     b.env.postMessage({ __cdnSwitcher: 1, dir: "auto-clear" });
     assert.equal(b.mh.autoHost(), null);
-    assert.equal(toast(b).firstChild.textContent, "切換到 " + HOST);
+    assert.equal(toast(b).firstChild.textContent, "切換到 08ct");
     b.env.close();
   });
   test("review: a notice saved before a full-page reload comes back after it (3rd+ with the turn-off button; old plain text too)", async () => {

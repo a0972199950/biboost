@@ -4,11 +4,13 @@
 //   npm run cdn-list:publish -- --note "…"    檢查 → 顯示差異 → 加 --yes 才真的發布（沒加只列差異就結束）
 //   npm run cdn-list:rollback -- <版本> --yes  把某一版重新發布成新的版本（退回）
 //   npm run cdn-list:history                  發布紀錄
-//   npm run cdn-list:status                   兩個來源目前各是第幾版
+//   npm run cdn-list:status                   兩個靜態網站目前各是第幾版
+//   npm run cdn-list:sync-kv -- --yes         把最新發布的那一版補寫進 API 的 KV（prod、staging 兩個 key）
 // 選項：--file <路徑> 改用別的工作檔
 import path from "node:path";
 import {
-  WORK_FILE, CdnListError, fetchLive, readWorkFile, writeWorkFile, validate, diff, publish, verifyLive, history, getVersion, extModule,
+  WORK_FILE, CdnListError, fetchLive, readWorkFile, writeWorkFile, validate, diff, publish, verifyLive, history, getVersion, syncKv,
+  STATIC_SOURCES, KV_KEYS,
 } from "./lib/cdn-list.mjs";
 
 const argv = process.argv.slice(2);
@@ -67,13 +69,18 @@ async function main() {
     return;
   }
   if (cmd === "status") {
-    for (const base of extModule().SOURCES) {
+    for (const base of STATIC_SOURCES) {
       try { const l = await fetchLive({ sources: [base] }); console.log(`${base}  第 ${l.v} 版`); }
       catch (e) { console.log(`${base}  ✗ ${e.message.split("\n").pop().trim()}`); }
     }
     return;
   }
-  console.log("用法：pull | diff | publish [--note …] [--yes] | rollback <版本> [--yes] | history | status（見檔案開頭）");
+  if (cmd === "sync-kv") {
+    if (!flag("yes")) { console.log(`會把資料庫裡最新發布的那一版寫進 API 的 KV（${KV_KEYS.join("、")}）。確認後加 --yes 再跑一次。`); return; }
+    await syncKv();
+    return;
+  }
+  console.log("用法：pull | diff | publish [--note …] [--yes] | rollback <版本> [--yes] | history | status | sync-kv [--yes]（見檔案開頭）");
   process.exitCode = 1;
 }
 

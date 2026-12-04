@@ -4,10 +4,17 @@ import { createEnv, plain, closeAll } from "./helpers/load.mjs";
 
 const A = "upos-sz-mirror08ct.bilivideo.com";
 const B = "upos-sz-mirrorcos.bilivideo.com";
-function boot(storage, url = "https://www.bilibili.com/video/BV1xx") {
-  const env = createEnv({ url, storage: { cdnHost: A, autoSpeedHosts: [A, B], ...storage } });
+function loadBridge(env, allowed = () => true) {
+  env.chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message.type !== "CDN_SWITCHER_INTERVENTION_ALLOWED") return;
+    reply(allowed());
+    return true;
+  });
   env.load("bridge.js");
   return env;
+}
+function boot(storage, url = "https://www.bilibili.com/video/BV1xx", allowed) {
+  return loadBridge(createEnv({ url, storage: { cdnHost: A, autoSpeedHosts: [A, B], ...storage } }), allowed);
 }
 function autotestDone(env, payload) {
   env.postMessage({ __cdnSwitcher: 1, dir: "autotest-done", payload });
@@ -27,6 +34,20 @@ describe("config sync to MAIN world", () => {
     const env = boot({});
     env.chrome.storage.local.set({ cdnHost: B });
     assert.equal(JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_CFG__")).cdnHost, B);
+    env.close();
+  });
+  test("only authorized intervention reaches the page and the saved switch is preserved", () => {
+    let permission;
+    const env = boot({ enabled: true }, undefined, () => permission);
+    function pageEnabled() { return JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_CFG__")).enabled; }
+    assert.equal(pageEnabled(), false);
+    permission = true;
+    env.chrome.storage.local.set({ cdnHost: B });
+    assert.equal(pageEnabled(), true);
+    permission = false;
+    env.chrome.storage.local.set({ cdnHost: A });
+    assert.equal(pageEnabled(), false);
+    assert.equal(env.storage.enabled, true);
     env.close();
   });
 });
@@ -382,7 +403,7 @@ describe("no node list yet", () => {
   });
   test("even a user who turned it on stays off until the list arrives, then switches on", () => {
     const env = createEnv({ url: "https://www.bilibili.com/video/BV1xx", storage: { enabled: true, cdnHost: A }, cdnList: false });
-    env.load("bridge.js");
+    loadBridge(env);
     assert.equal(JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_CFG__")).enabled, false);
     env.chrome.storage.local.set({ cdnListMeta: { v: 1, defaultHost: B, checkedAt: Date.now() } });
     const cfg = JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_CFG__"));
@@ -392,10 +413,38 @@ describe("no node list yet", () => {
   });
   test("never-chosen node → the list's global default", () => {
     const env = createEnv({ url: "https://www.bilibili.com/video/BV1xx", storage: {} });
-    env.load("bridge.js");
+    loadBridge(env);
     const cfg = JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_CFG__"));
     assert.equal(cfg.enabled, true);
     assert.equal(cfg.cdnHost, env.storage.cdnListMeta.defaultHost);
+    env.close();
+  });
+});
+
+// 頁面上的提示只顯示節點名稱：bridge 從清單與自訂節點算出 host → 名稱推給 MAIN
+describe("node names for the page", () => {
+  const names = (env) => JSON.parse(env.window.localStorage.getItem("__CDN_SWITCHER_NAMES__"));
+  test("list nodes map to their names; the user's typed custom hosts map to themselves; no 'backup' entry", () => {
+    const env = boot({ customHosts: ["mine.example.com", A] });
+    const n = names(env);
+    assert.equal(n[A], "08ct");
+    assert.equal(n["upos-hz-mirrorakam.akamaized.net"], "akam");
+    assert.equal(n["mine.example.com"], "mine.example.com");
+    assert.equal("backup" in n, false);
+    env.close();
+  });
+  test("pushed again when the custom list or the node list changes; no list → no names", () => {
+    const env = createEnv({ url: "https://www.bilibili.com/video/BV1xx", storage: {}, cdnList: false });
+    loadBridge(env);
+    assert.deepEqual(names(env), {});
+    env.chrome.storage.local.set({ customHosts: ["mine.example.com"] });
+    assert.deepEqual(names(env), { "mine.example.com": "mine.example.com" });
+    env.close();
+  });
+  test("a list node without a name gets a neutral 'Server N', never its address", () => {
+    const payload = Buffer.from(JSON.stringify({ typ: "cdn-list", v: 9, data: { options: [{ value: A, name: "08ct" }, { value: B }] } })).toString("base64url");
+    const env = boot({ cdnList: { v: 9, jws: "e30." + payload + ".sig" } });
+    assert.deepEqual(names(env), { [A]: "08ct", [B]: "Server 2" });
     env.close();
   });
 });

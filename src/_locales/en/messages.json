@@ -551,6 +551,12 @@
   "listRetryIn": {
     "message": "Retrying automatically in {n}s"
   },
+  "listDeniedTitle": {
+    "message": "The bilibili server list isn't available right now"
+  },
+  "listDeniedBody": {
+    "message": "The server didn't provide the list to this browser, so the extension stays off for now and bilibili plays videos as usual."
+  },
   "reportTitle": {
     "message": "Report a problem / Request a feature"
   },
@@ -585,7 +591,7 @@
     "message": "Hide"
   },
   "reportDiagNote": {
-    "message": "Diagnostics include your IP address, ISP, the last 10 minutes of extension activity and the IDs of videos watched. Only the developer can see them; they are deleted once the issue is resolved."
+    "message": "Diagnostics include your IP address, ISP, the last 10 minutes of extension activity and the IDs of videos watched. The preview shows server names; the submitted report also includes server addresses. Only the developer can see the diagnostics, and they are deleted after investigation."
   },
   "reportPrivacyLink": {
     "message": "Privacy policy"
@@ -1085,6 +1091,123 @@
   "loginFirst": {
     "message": "Sign in first"
   },
+  "accountTitle": {
+    "message": "BiBoost account"
+  },
+  "accountMethods": {
+    "message": "Sign-in methods"
+  },
+  "accountTabLinks": {
+    "message": "Linked accounts"
+  },
+  "accountKeepOne": {
+    "message": "Keep at least one sign-in method linked to your account."
+  },
+  "accountSessionLimit": {
+    "message": "You can sign in to {browser} in up to {n} places at once. Signing in again beyond the limit signs out the oldest session."
+  },
+  "accountAdd": {
+    "message": "Link"
+  },
+  "accountLinked": {
+    "message": "{provider} was linked as a sign-in method."
+  },
+  "accountUnlink": {
+    "message": "Unlink"
+  },
+  "accountUnlinkConfirm": {
+    "message": "Unlink {provider}? Next, you'll sign in once with this {provider} account to confirm. When you return, it's unlinked automatically."
+  },
+  "accountUnlinked": {
+    "message": "{provider} was unlinked."
+  },
+  "accountEmailLabel": {
+    "message": "Email"
+  },
+  "accountBound": {
+    "message": "Linked"
+  },
+  "accountUnlinkTitle": {
+    "message": "Unlink a sign-in method"
+  },
+  "accountUnlinkYes": {
+    "message": "Yes, unlink"
+  },
+  "accountFailTitle": {
+    "message": "Couldn't complete that"
+  },
+  "accountDeleteOpen": {
+    "message": "I want to delete my account"
+  },
+  "accountMethodMissing": {
+    "message": "This sign-in method is no longer linked."
+  },
+  "accountNotSignedIn": {
+    "message": "You're not signed in."
+  },
+  "accountLogoutAll": {
+    "message": "Sign out of all devices"
+  },
+  "accountLogoutAllConfirm": {
+    "message": "Sign out of all devices, including this one?"
+  },
+  "accountDelete": {
+    "message": "Delete account"
+  },
+  "accountDeleteWarning": {
+    "message": "Deleting your BiBoost account is permanent. Your local extension settings stay on this device."
+  },
+  "accountDeletePermanent": {
+    "message": "Permanently delete"
+  },
+  "accountIrreversible": {
+    "message": "I understand that account deletion cannot be undone."
+  },
+  "accountAppleAck": {
+    "message": "I understand that I may need to take separate action with Apple."
+  },
+  "accountReauthPrompt": {
+    "message": "Verify your identity with any linked sign-in method first."
+  },
+  "accountVerifyWith": {
+    "message": "Verify with {provider}"
+  },
+  "accountReauthAgain": {
+    "message": "Please verify your identity again."
+  },
+  "accountConfirmRequired": {
+    "message": "Review the deletion details and confirm all required items."
+  },
+  "accountDeletionRunning": {
+    "message": "Account deletion is in progress. Check again in a moment."
+  },
+  "accountDeletionFailed": {
+    "message": "We couldn't delete your account right now. Try again later."
+  },
+  "accountCancelDeletion": {
+    "message": "Cancel this deletion request"
+  },
+  "accountCannotCancel": {
+    "message": "This deletion request can no longer be cancelled."
+  },
+  "accountCancellationDone": {
+    "message": "Deletion request cancelled."
+  },
+  "accountDeleted": {
+    "message": "Account deleted."
+  },
+  "accountRetry": {
+    "message": "Retry"
+  },
+  "nodeFallbackName": {
+    "message": "Server {n}"
+  },
+  "nodeUnlisted": {
+    "message": "Unlisted server"
+  },
+  "accountManage": {
+    "message": "Manage membership"
+  },
   "loginOpen": {
     "message": "Sign in / Sign up"
   },
@@ -1113,19 +1236,16 @@
     "message": "Please confirm with a sign-in method already linked to this account"
   },
   "authNotRegistered": {
-    "message": "This account isn't registered yet"
-  },
-  "authRegisterAsk": {
-    "message": "Create a new account?"
+    "message": "This {provider} account doesn’t have a BiBoost account yet"
   },
   "authRegisterHint": {
-    "message": "If you signed up another way before, choose “Sign in another way.” You can also enter the same email address and we'll ask whether to add this sign-in method to your existing account."
+    "message": "If you signed up another way before, choose “Use another sign-in method”. You can also enter the same email address and we’ll ask whether to add this sign-in method to your existing account."
   },
   "authRegister": {
-    "message": "Sign up"
+    "message": "Create account"
   },
   "authOtherWay": {
-    "message": "Sign in another way"
+    "message": "Use another sign-in method"
   },
   "authEmailHead": {
     "message": "Enter your email"
@@ -1142,9 +1262,6 @@
   "authCodeLead": {
     "message": "We sent a 6-digit code to {email}."
   },
-  "authVerify": {
-    "message": "Verify"
-  },
   "authResend": {
     "message": "Resend code"
   },
@@ -1155,16 +1272,16 @@
     "message": "Use a different email"
   },
   "authLinkHead": {
-    "message": "This email already has an account"
+    "message": "This email already has a BiBoost account"
   },
   "authLinkLead": {
-    "message": "{email} already has a BiBoost account. Add this {provider} sign-in to that account?"
+    "message": "Add this {provider} sign-in method to the account for {email}?"
   },
   "authLinkAccept": {
-    "message": "Add and sign in"
+    "message": "Add to this account"
   },
   "authLinkDecline": {
-    "message": "Sign up with a different email"
+    "message": "Use a different email"
   },
   "authRestart": {
     "message": "Sign in again"
@@ -1177,9 +1294,6 @@
   },
   "authErrCodeWrongShort": {
     "message": "Wrong code."
-  },
-  "authErrCodeFormat": {
-    "message": "Enter the 6-digit code."
   },
   "authErrCodeExpired": {
     "message": "The code has expired. Please resend it."

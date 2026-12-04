@@ -102,8 +102,10 @@
     try { window.postMessage({ __cdnSwitcher: 1, dir: "config", payload: cfg }, "*"); } catch (e) {}
   }
 
+  var configSeq = 0;
   function loadAndPush() {
     try {
+      var seq = ++configSeq;
       var keys = {}; for (var k0 in DEFAULTS) keys[k0] = DEFAULTS[k0];
       keys.cdnListMeta = null;
       chrome.storage.local.get(keys, function (items) {
@@ -114,7 +116,20 @@
         // 沒有節點清單（第一次安裝還沒拿到、或更新後還沒拿到）＝擴充不啟用
         if (!meta || !meta.defaultHost || !cfg.cdnHost) cfg.enabled = false;
         if (!cfg.cdnHost) delete cfg.cdnHost; // main-hook 不收空的節點（會整份設定都不收），不送就沿用它的佔位值，反正 enabled 是 false
-        pushConfig(cfg);
+        function push(allowed) {
+          if (seq !== configSeq) return;
+          if (allowed !== true) cfg.enabled = false;
+          pushConfig(cfg);
+        }
+        if (!cfg.enabled) push(false);
+        else {
+          try {
+            chrome.runtime.sendMessage({ type: "CDN_SWITCHER_INTERVENTION_ALLOWED" }, function (allowed) {
+              void chrome.runtime.lastError;
+              push(allowed);
+            });
+          } catch (e) { push(false); }
+        }
       });
     } catch (e) {}
   }
@@ -127,7 +142,7 @@
     "mhTermText", "mhTermContinue", "mhTermDisable", "mhTermRetest",
     "mhCdnTargetOriginal", "mhCdnTargetBackup", "mhToastLiveFallback", "mhToastSwitched",
     "mhToastAutoSwitched", "mhToastTooFrequent", "mhToastDisableAuto",
-    "liveRouteOv", "liveRouteOvB", "liveRouteCn", "liveRouteCnB"
+    "liveRouteOv", "liveRouteOvB", "liveRouteCn", "liveRouteCnB", "nodeUnlisted"
   ];
   // 使用者在 popup 進階設定選了語言時，popup 會把該語系的整份文案存在 storage 的 uiMsgs，優先用它
   function localMsg(uiMsgs, k) { return (uiMsgs && uiMsgs[k]) || chrome.i18n.getMessage(k); }
@@ -141,9 +156,38 @@
     try { chrome.storage.local.get({ uiMsgs: null }, function (items) { push(items.uiMsgs); }); } catch (e) { push(null); }
   }
 
+  // 節點名稱對照（host → 名稱）：toast 與 debug 疊層只顯示名稱、不顯示伺服器網址。
+  // 清單節點用清單的名稱（沒有名稱用「節點 N」）；使用者的自訂節點不在清單裡的，照他輸入的內容。
+  // 只是顯示用：直接讀清單簽章裡的內容、不驗章（改寫網址用的設定照舊走 cdnListMeta 與 background）
+  var NAMES_KEY = "__CDN_SWITCHER_NAMES__";
+  function listOptions(stored) {
+    try {
+      var part = stored && typeof stored.jws === "string" ? stored.jws.split(".")[1] : "";
+      if (!part) return [];
+      var json = decodeURIComponent(escape(atob(part.replace(/-/g, "+").replace(/_/g, "/"))));
+      var p = JSON.parse(json);
+      return p && p.data && Array.isArray(p.data.options) ? p.data.options : [];
+    } catch (e) { return []; }
+  }
+  function pushNames() {
+    try {
+      chrome.storage.local.get({ cdnList: null, customHosts: [], uiMsgs: null }, function (items) {
+        var names = {};
+        listOptions(items.cdnList).forEach(function (o, i) {
+          if (!o || typeof o.value !== "string" || o.value === "backup") return;
+          names[o.value] = typeof o.name === "string" && o.name ? o.name : localMsg(items.uiMsgs, "nodeFallbackName").replace("{n}", i + 1);
+        });
+        (Array.isArray(items.customHosts) ? items.customHosts : []).forEach(function (h) { if (typeof h === "string" && !names[h]) names[h] = h; });
+        try { window.localStorage.setItem(NAMES_KEY, JSON.stringify(names)); } catch (e) {}
+        try { window.postMessage({ __cdnSwitcher: 1, dir: "names", payload: names }, "*"); } catch (e) {}
+      });
+    } catch (e) {}
+  }
+
   // 启动即同步一次
   loadAndPush();
   pushMessages();
+  pushNames();
 
   // 安装时没查到 IP（国家还没选、安装后的优化还没跑）：请 background 再查一次，第一支影片的优化就能用所在国家的清单
   // （查不到的话 background 安装时已经先放了「其他地区」的清单）
@@ -202,6 +246,7 @@
       if (area !== "local") return;
       loadAndPush();
       if (changes.uiMsgs) pushMessages();
+      if (changes.cdnList || changes.customHosts || changes.uiMsgs) pushNames();
     });
   } catch (e) {}
 

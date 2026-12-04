@@ -551,6 +551,12 @@
   "listRetryIn": {
     "message": "{n} 秒後自動重試"
   },
+  "listDeniedTitle": {
+    "message": "目前無法取得 B 站伺服器清單"
+  },
+  "listDeniedBody": {
+    "message": "伺服器沒有提供清單給這個瀏覽器，擴充先不啟用，B 站會照原本的方式播放。"
+  },
   "reportTitle": {
     "message": "問題回報／功能許願"
   },
@@ -585,7 +591,7 @@
     "message": "收起"
   },
   "reportDiagNote": {
-    "message": "診斷資料包含你的 IP、ISP、最近 10 分鐘的操作紀錄與觀看的影片 ID，僅開發者可見，排查完即刪除。"
+    "message": "診斷資料包含你的 IP、ISP、最近 10 分鐘的操作紀錄與觀看的影片 ID。預覽只顯示節點名稱，送出的資料仍包含節點網址。僅開發者可見，排查完即刪除。"
   },
   "reportPrivacyLink": {
     "message": "隱私權政策"
@@ -1085,6 +1091,123 @@
   "loginFirst": {
     "message": "請先登入"
   },
+  "accountTitle": {
+    "message": "BiBoost 帳號"
+  },
+  "accountMethods": {
+    "message": "登入方式"
+  },
+  "accountTabLinks": {
+    "message": "帳號綁定"
+  },
+  "accountKeepOne": {
+    "message": "至少要保留一種登入方式。"
+  },
+  "accountSessionLimit": {
+    "message": "{browser} 最多同時登入 {n} 處，超過時最早登入的會被登出。"
+  },
+  "accountAdd": {
+    "message": "綁定"
+  },
+  "accountLinked": {
+    "message": "已綁定 {provider} 登入方式。"
+  },
+  "accountUnlink": {
+    "message": "解除綁定"
+  },
+  "accountUnlinkConfirm": {
+    "message": "要解除 {provider} 嗎？接下來會請你用這個 {provider} 帳號登入一次確認，回來就自動解除。"
+  },
+  "accountUnlinked": {
+    "message": "已解除綁定 {provider} 登入方式。"
+  },
+  "accountEmailLabel": {
+    "message": "Email"
+  },
+  "accountBound": {
+    "message": "已綁定"
+  },
+  "accountUnlinkTitle": {
+    "message": "解除綁定登入方式"
+  },
+  "accountUnlinkYes": {
+    "message": "確定解除綁定"
+  },
+  "accountFailTitle": {
+    "message": "沒有完成"
+  },
+  "accountDeleteOpen": {
+    "message": "我要刪除帳號"
+  },
+  "accountMethodMissing": {
+    "message": "這個登入方式已解除。"
+  },
+  "accountNotSignedIn": {
+    "message": "你尚未登入。"
+  },
+  "accountLogoutAll": {
+    "message": "登出所有裝置"
+  },
+  "accountLogoutAllConfirm": {
+    "message": "要登出所有裝置（包含這一台）嗎？"
+  },
+  "accountDelete": {
+    "message": "刪除帳號"
+  },
+  "accountDeleteWarning": {
+    "message": "這會永久刪除你的 BiBoost 帳號。這台裝置上的擴充設定會保留。"
+  },
+  "accountDeletePermanent": {
+    "message": "永久刪除"
+  },
+  "accountIrreversible": {
+    "message": "我知道刪除帳號後無法復原。"
+  },
+  "accountAppleAck": {
+    "message": "我知道可能需要另外到 Apple 處理。"
+  },
+  "accountReauthPrompt": {
+    "message": "請先用任一個已加入的登入方式確認身分。"
+  },
+  "accountVerifyWith": {
+    "message": "用 {provider} 確認"
+  },
+  "accountReauthAgain": {
+    "message": "請重新確認身分。"
+  },
+  "accountConfirmRequired": {
+    "message": "請重新查看刪除資訊並勾選所有必填確認項目。"
+  },
+  "accountDeletionRunning": {
+    "message": "正在刪除帳號，請稍後再查看。"
+  },
+  "accountDeletionFailed": {
+    "message": "暫時無法刪除帳號，請稍後再試。"
+  },
+  "accountCancelDeletion": {
+    "message": "取消這次刪除"
+  },
+  "accountCannotCancel": {
+    "message": "這次刪除已無法取消。"
+  },
+  "accountCancellationDone": {
+    "message": "已取消這次刪除。"
+  },
+  "accountDeleted": {
+    "message": "帳號已刪除。"
+  },
+  "accountRetry": {
+    "message": "重試"
+  },
+  "nodeFallbackName": {
+    "message": "節點 {n}"
+  },
+  "nodeUnlisted": {
+    "message": "清單外的節點"
+  },
+  "accountManage": {
+    "message": "會員管理"
+  },
   "loginOpen": {
     "message": "登入／註冊"
   },
@@ -1113,19 +1236,16 @@
     "message": "請用這個帳號已綁定的登入方式確認"
   },
   "authNotRegistered": {
-    "message": "此帳號尚未註冊"
-  },
-  "authRegisterAsk": {
-    "message": "要註冊新會員嗎？"
+    "message": "這個 {provider} 帳號還沒有 BiBoost 帳號"
   },
   "authRegisterHint": {
-    "message": "如果你之前用其他方式註冊過，選「用別的方式登入」。你也可以輸入同一個 email，我們會問你要不要把這個登入方式加進原本的帳號。"
+    "message": "如果你之前用別的方式註冊過，選「使用其他登入方式」。你也可以輸入同一個 email，我們會問你要不要把這個登入方式加到原本的帳號。"
   },
   "authRegister": {
-    "message": "註冊會員"
+    "message": "註冊帳號"
   },
   "authOtherWay": {
-    "message": "用別的方式登入"
+    "message": "使用其他登入方式"
   },
   "authEmailHead": {
     "message": "輸入 email"
@@ -1142,9 +1262,6 @@
   "authCodeLead": {
     "message": "6 位數驗證碼已寄到 {email}。"
   },
-  "authVerify": {
-    "message": "驗證"
-  },
   "authResend": {
     "message": "重寄驗證碼"
   },
@@ -1155,16 +1272,16 @@
     "message": "換一個 email"
   },
   "authLinkHead": {
-    "message": "這個 email 已經是會員"
+    "message": "這個 email 已經有 BiBoost 帳號"
   },
   "authLinkLead": {
-    "message": "{email} 已經有 BiBoost 帳號。要把這個 {provider} 登入加進那個帳號嗎？"
+    "message": "要把這個 {provider} 登入方式加到 {email} 的帳號嗎？"
   },
   "authLinkAccept": {
-    "message": "加入並登入"
+    "message": "加入到這個帳號"
   },
   "authLinkDecline": {
-    "message": "用另一個 email 註冊新帳號"
+    "message": "改用其他 email"
   },
   "authRestart": {
     "message": "重新登入"
@@ -1177,9 +1294,6 @@
   },
   "authErrCodeWrongShort": {
     "message": "驗證碼不對。"
-  },
-  "authErrCodeFormat": {
-    "message": "請輸入 6 位數驗證碼。"
   },
   "authErrCodeExpired": {
     "message": "驗證碼已過期，請重寄一次。"

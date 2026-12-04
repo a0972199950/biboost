@@ -10,6 +10,8 @@ node_modules/
 
 # 本機密鑰：截圖用的 bilibili 登入 cookie（含 SESSDATA，等同帳號憑證，絕對不要 commit）
 .env.local
+# 本機實驗、測試用的瀏覽器設定檔與截圖
+/.local/
 
 # Safari / Xcode 暫存檔
 safari/*/build/
@@ -59,8 +61,9 @@ promotions/
 /.git-private/
 /.private-restore-backup/
 
-# 私人模組：只進私人 repo，也不打包
+# 選用模組的原始碼
 /src/private/
+/src/checkout.html
 
 # 本機工具，只進私人 repo
 /scripts/sensitive-check.mjs
