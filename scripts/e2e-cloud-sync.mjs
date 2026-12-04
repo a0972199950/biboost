@@ -299,7 +299,7 @@ async function scenarioOn() {
     await A.shot(pa, "4-settings-card");
     check("設定頁有雲端備份卡片，在 debug 疊層上面", card.shown && card.aboveDebug, JSON.stringify(card));
     check("卡片左邊是登入的帳號", card.who === EMAIL, card.who);
-    const foot = await pa.evaluate(() => { const u = document.getElementById("acctUser"); return { on: document.getElementById("versionRow").classList.contains("acctOn"), shown: u.style.display !== "none", label: u.textContent, title: u.title }; });
+    const foot = await pa.evaluate(() => { const u = document.getElementById("acctUser"); return { on: document.getElementById("versionRow").classList.contains("acctOn"), shown: u.style.display !== "none", label: document.getElementById("acctName").textContent, title: u.title }; });
     check("popup 底部是「會員管理」（不顯示 email，滑過看完整的）", foot.on && foot.shown && foot.label.length > 0 && !foot.label.includes("@") && foot.title === EMAIL, JSON.stringify(foot));
     check("卡片右邊是灰色的「自動同步」", !card.on && card.state.length > 0 && card.state.length <= 8, card.state);
     await pa.click("#cloudAdvBtn");

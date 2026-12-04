@@ -894,9 +894,9 @@ describe("account footer and signed-out notice", () => {
     const env = await bootFlags(LOGIN);
     assert.equal($(env, "versionRow").classList.contains("acctOn"), true);
     assert.equal($(env, "acctBox").style.display, "");
-    assert.equal($(env, "acctLoginBtn").textContent, "Sign in / Sign up");
-    assert.ok($(env, "acctLoginBtn").classList.contains("acctLink"), "underlined text button");
-    assert.equal($(env, "acctAvatar").style.display, "none");
+    assert.equal($(env, "acctLoginBtn").textContent.trim(), "Sign in / Sign up");
+    assert.ok($(env, "acctLoginBtn").classList.contains("acctPill"), "the same pill as the signed-in button");
+    assert.ok($(env, "acctLoginBtn").querySelector(".acctGuest"), "a person icon instead of initials");
     assert.equal($(env, "acctUser").style.display, "none");
     assert.equal($(env, "acctState").textContent, "", "no status badge while signed out");
     $(env, "acctLoginBtn").click();
@@ -904,20 +904,22 @@ describe("account footer and signed-out notice", () => {
     assert.equal(env.createdTabs[0].url, "chrome-extension://bcs-test/welcome.html?login=1");
     env.close();
   });
-  test("sign-in on, signed in: an underlined 'Manage membership' button (no email shown, full email on hover); follows sign-in / sign-out", async () => {
+  test("sign-in on, signed in: one pill with the avatar, 'Manage membership · status' and a chevron (no email shown, full email on hover); follows sign-in / sign-out", async () => {
     const env = await bootFlags(LOGIN, ACC);
     const user = $(env, "acctUser");
-    assert.equal(user.textContent, "Manage membership");
-    assert.ok(user.classList.contains("acctManage"), "a solid button, not an underlined link");
+    assert.equal($(env, "acctName").textContent, "Manage membership");
+    assert.ok(user.classList.contains("acctPill"));
+    assert.ok(user.querySelector(".acctChevron"));
     assert.equal($(env, "acctAvatar").style.display, "");
     assert.equal($(env, "acctAvatar").textContent, Array.from(user.title).slice(0, 2).join(""));
+    assert.match($(env, "acctAvatar").style.background, /hsl|rgb/, "the avatar colour comes from the email");
     assert.doesNotMatch($(env, "versionRow").textContent, /johnny/, "the email is not printed in the footer");
     assert.equal(user.title, "johnny.h@example.com");
     assert.equal($(env, "acctEmail"), null);
-    // 狀態標籤是另一個元素（不在按鈕裡）
-    assert.equal(user.contains($(env, "acctState")), false);
+    // 狀態在膠囊裡、名字後面
+    assert.ok(user.contains($(env, "acctState")));
     assert.ok($(env, "acctState").classList.contains("acctBadge"));
-    assert.equal($(env, "acctState").parentNode, $(env, "acctBox"));
+    assert.equal($(env, "acctState").previousElementSibling, $(env, "acctName"));
     assert.equal($(env, "acctLoginBtn").style.display, "none");
     $(env, "acctUser").click();
     assert.ok(env.runtimeMessages.some((msg) => msg.type === "CDN_SWITCHER_OPEN_ACCOUNT"));

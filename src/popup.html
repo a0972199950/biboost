@@ -709,12 +709,38 @@
     }
 
     .acctBox {
-      display: inline-flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px 8px;
+      display: flex;
+      flex: 0 1 auto;
       min-width: 0;
-      font-size: 13px;
+    }
+
+    /* 帳號膠囊（仿桌面 App 左下角的帳號按鈕）：一整顆圓角按鈕＝頭像（誰）＋方案（狀態，選用模組填）＋箭頭，點了開會員管理。
+       沒有選用模組（狀態是空的）時文字是「會員管理」。未登入時同一個樣子：人形圖示＋「登入／註冊」。不顯示 email（滑過看完整的） */
+    button.acctPill {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 100%;
+      min-width: 0;
+      padding: 4px 8px 4px 4px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--raised);
+      color: var(--text);
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
+      transition: border-color .15s;
+    }
+
+    button.acctPill:hover {
+      border-color: color-mix(in srgb, var(--link) 55%, var(--border));
+    }
+
+    button.acctPill:focus-visible {
+      border-color: var(--link);
+      outline: none;
+      box-shadow: 0 0 0 1px var(--link);
     }
 
     .acctAvatar {
@@ -722,83 +748,48 @@
       flex: none;
       align-items: center;
       justify-content: center;
-      /* 字級跟旁邊的「會員管理」按鈕一樣；圓比按鈕高一點，靠 .acctBox 的 align-items 上下置中 */
-      width: 32px;
-      height: 32px;
+      width: 26px;
+      height: 26px;
       border-radius: 50%;
-      background: var(--solid-bg);
-      color: var(--solid-text);
-      font-size: 12.5px;
+      /* 底色由 popup.js 依 email 算（同一個帳號永遠同一個顏色） */
+      background: var(--accent);
+      color: #fff;
+      font-size: 11.5px;
       font-weight: 600;
       line-height: 1;
     }
 
-    /* 登入後的帳號按鈕：透明底，框線與文字淺色主題黑色、深色主題白色 */
-    button.acctManage {
-      padding: 5px 11px;
-      border: 1px solid var(--solid-bg);
-      border-radius: 8px;
-      background: transparent;
-      color: var(--solid-bg);
-      font: inherit;
-      font-size: 12.5px;
-      font-weight: 600;
-      line-height: 1.3;
-      white-space: nowrap;
-      cursor: pointer;
+    /* 未登入：灰底人形圖示 */
+    .acctAvatar.acctGuest {
+      background: color-mix(in srgb, var(--muted) 22%, transparent);
+      color: var(--muted);
     }
 
-    button.acctManage:hover {
-      background: color-mix(in srgb, var(--solid-bg) 12%, transparent);
+    .acctAvatar.acctGuest svg {
+      width: 15px;
+      height: 15px;
     }
 
-    button.acctManage:focus-visible {
-      background: color-mix(in srgb, var(--solid-bg) 12%, transparent);
-      outline: 2px solid var(--solid-bg);
-      outline-offset: 2px;
-    }
-
-    /* 「登入／註冊」：帶底線的文字按鈕 */
-    .versionRow .acctBox button.acctLink {
-      color: var(--text);
+    .acctText {
+      min-width: 0;
+      overflow: hidden;
       font-size: 13px;
       font-weight: 600;
       white-space: nowrap;
-      text-decoration: underline;
-      text-decoration-color: var(--muted);
-      text-underline-offset: 3px;
+      text-overflow: ellipsis;
     }
 
-    .versionRow .acctBox button.acctLink:hover {
-      color: var(--link);
-      text-decoration-color: currentColor;
-    }
-
-    /* 狀態標籤（文字與顏色 data-tone 由選用模組填）：圓角矩形、沒有邊框，跟按鈕區分 */
-    .acctBadge {
-      display: inline-block;
-      padding: 2px 7px;
-      border-radius: 4px;
-      background: var(--tag-gray-bg);
-      color: var(--tag-gray-text);
-      font-size: 11.5px;
-      font-weight: 600;
-      line-height: 1.5;
-      cursor: default;
-    }
-
-    .acctBadge[data-tone="yellow"] {
-      background: var(--tag-yellow-bg);
-      color: var(--tag-yellow-text);
-    }
-
-    .acctBadge[data-tone="green"] {
-      background: var(--tag-green-bg);
-      color: var(--tag-green-text);
-    }
-
+    /* 有狀態就只顯示狀態；狀態是空的（沒有選用模組）才顯示「會員管理」 */
+    .acctText:has(.acctBadge:not(:empty)) .acctName,
     .acctBadge:empty {
       display: none;
+    }
+
+    .acctChevron {
+      flex: none;
+      width: 14px;
+      height: 14px;
+      color: var(--muted);
     }
 
     /* 總開關被鎖住時的說明區塊；文字與按鈕由選用模組填 */
@@ -3202,13 +3193,19 @@
     </div>
     <div id="reportHistory" class="reportHistory" style="display:none"></div>
 
-    <!-- account_login 開著時（.acctOn）固定在底部：左邊登入狀態（未登入「登入／註冊」、登入後「會員管理」＋狀態標籤），右邊版號 -->
+    <!-- account_login 開著時（.acctOn）固定在底部：左邊帳號膠囊（未登入「登入／註冊」、登入後頭像＋「會員管理 · 狀態」），右邊版號 -->
     <div class="versionRow" id="versionRow">
       <span class="acctBox" id="acctBox" style="display:none">
-        <button id="acctLoginBtn" type="button" class="linkBtn acctLink"></button>
-        <span class="acctAvatar" id="acctAvatar" aria-hidden="true" style="display:none"></span>
-        <button type="button" class="acctManage" id="acctUser" style="display:none"></button>
-        <span class="acctBadge" id="acctState"></span>
+        <button id="acctLoginBtn" type="button" class="acctPill">
+          <span class="acctAvatar acctGuest" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="5.2" r="2.9"/><path d="M2.6 14c.5-2.9 2.7-4.6 5.4-4.6s4.9 1.7 5.4 4.6z"/></svg></span>
+          <span class="acctText"><span class="acctName" id="acctLoginText"></span></span>
+          <svg class="acctChevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+        </button>
+        <button id="acctUser" type="button" class="acctPill" style="display:none">
+          <span class="acctAvatar" id="acctAvatar" aria-hidden="true"></span>
+          <span class="acctText"><span class="acctName" id="acctName"></span><span class="acctBadge" id="acctState"></span></span>
+          <svg class="acctChevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+        </button>
       </span>
       <button id="versionLink" type="button" class="linkBtn"></button>
     </div>
