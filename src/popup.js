@@ -615,8 +615,8 @@ showCloudState();
 try { chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && (ch.cloudAccount || ch.cloudSync)) showCloudState(); }); } catch (e) {}
 // 登入流程（功能開關 account_login）：底部固定一列（左邊登入狀態、右邊版號）、被伺服器登出的提示。關著時一切照舊
 // 左邊是一整顆帳號膠囊按鈕。未登入：人形圖示＋「登入／註冊」，開跟歡迎頁同一張登入卡片的小視窗（BBCloud.openLogin）；
-// 登入後：圓形頭像（email 前兩個字元，底色依 email 固定）＋「會員管理 · 狀態」（狀態由選用模組的掛點 BBAccountHooks.decorateFooter 填），
-// 開帳號視窗；不顯示 email（滑過看完整的）
+// 登入後：圓形頭像（email 前兩個字元，底色 bbAvatarColor）＋「會員管理」＋小字的方案標籤（選用模組的掛點 BBAccountHooks.decorateFooter 填，
+// 顏色照 data-tone），開帳號視窗；不顯示 email（滑過看完整的）
 var accountLogin = false;
 var BROWSER_NAMES = { chrome: "Chrome", edge: "Edge", firefox: "Firefox", safari: "Safari" };
 document.getElementById("acctLoginText").textContent = t("loginOpen");
@@ -625,12 +625,6 @@ document.getElementById("acctLoginBtn").addEventListener("click", function () { 
 document.getElementById("acctUser").addEventListener("click", function () {
   chrome.runtime.sendMessage({ type: "CDN_SWITCHER_OPEN_ACCOUNT" }, function () { void chrome.runtime.lastError; });
 });
-// 頭像底色：依 email 算一個固定的色相（同一個帳號永遠同一個顏色），飽和度、亮度固定，白字在淺色與深色主題都讀得清楚
-function avatarColor(email) {
-  var h = 0, str = String(email || "").toLowerCase();
-  for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
-  return "hsl(" + (h % 360) + " 55% 48%)";
-}
 var accountRender = 0;
 function showAccount() {
   var render = ++accountRender;
@@ -646,7 +640,7 @@ function showAccount() {
     var avatar = document.getElementById("acctAvatar");
     avatar.style.display = acc ? "" : "none";
     avatar.textContent = acc ? bbInitials(acc.email) : "";
-    avatar.style.background = acc ? avatarColor(acc.email) : "";
+    avatar.style.background = acc ? bbAvatarColor(acc.email) : "";
     var state = document.getElementById("acctState");
     state.textContent = "";
     state.removeAttribute("data-tone");

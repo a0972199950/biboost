@@ -714,8 +714,8 @@
       min-width: 0;
     }
 
-    /* 帳號膠囊（仿桌面 App 左下角的帳號按鈕）：一整顆圓角按鈕＝頭像（誰）＋方案（狀態，選用模組填）＋箭頭，點了開會員管理。
-       沒有選用模組（狀態是空的）時文字是「會員管理」。未登入時同一個樣子：人形圖示＋「登入／註冊」。不顯示 email（滑過看完整的） */
+    /* 帳號膠囊（仿桌面 App 左下角的帳號按鈕）：一整顆圓角按鈕＝頭像＋「會員管理」＋小字的方案標籤＋箭頭，點了開會員管理。
+       未登入時同一個樣子：人形圖示＋「登入／註冊」。不顯示 email（滑過看完整的） */
     button.acctPill {
       display: flex;
       align-items: center;
@@ -771,16 +771,43 @@
     }
 
     .acctText {
+      display: flex;
+      align-items: center;
+      gap: 7px;
       min-width: 0;
-      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    .acctName {
+      flex: none;
       font-size: 13px;
       font-weight: 600;
-      white-space: nowrap;
+    }
+
+    /* 方案標籤（文字與顏色 data-tone 由選用模組填）：名字後面的小字圓角標籤，太長就截斷 */
+    .acctBadge {
+      min-width: 0;
+      overflow: hidden;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: var(--tag-gray-bg);
+      color: var(--tag-gray-text);
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1.5;
       text-overflow: ellipsis;
     }
 
-    /* 有狀態就只顯示狀態；狀態是空的（沒有選用模組）才顯示「會員管理」 */
-    .acctText:has(.acctBadge:not(:empty)) .acctName,
+    .acctBadge[data-tone="yellow"] {
+      background: var(--tag-yellow-bg);
+      color: var(--tag-yellow-text);
+    }
+
+    .acctBadge[data-tone="green"] {
+      background: var(--tag-green-bg);
+      color: var(--tag-green-text);
+    }
+
     .acctBadge:empty {
       display: none;
     }
@@ -3193,7 +3220,7 @@
     </div>
     <div id="reportHistory" class="reportHistory" style="display:none"></div>
 
-    <!-- account_login 開著時（.acctOn）固定在底部：左邊帳號膠囊（未登入「登入／註冊」、登入後頭像＋「會員管理 · 狀態」），右邊版號 -->
+    <!-- account_login 開著時（.acctOn）固定在底部：左邊帳號膠囊（未登入「登入／註冊」、登入後頭像＋「會員管理」＋方案標籤），右邊版號 -->
     <div class="versionRow" id="versionRow">
       <span class="acctBox" id="acctBox" style="display:none">
         <button id="acctLoginBtn" type="button" class="acctPill">

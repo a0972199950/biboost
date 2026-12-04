@@ -303,6 +303,7 @@
     requireResponse(account && Array.isArray(account.identities));
     showEmail(account.email || session.email);
     $("accountAvatar").textContent = bbInitials(account.email || session.email);
+    $("accountAvatar").style.background = bbAvatarColor(account.email || session.email);
     var limit = $("accountLimit"), summary = account.session;
     limit.hidden = !(summary && Number.isInteger(summary.maxSessions) && summary.maxSessions > 0);
     if (!limit.hidden) limit.textContent = text("accountSessionLimit", { browser: browsers[summary.platform] || browsers[detectBrowser()] || "", n: summary.maxSessions });

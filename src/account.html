@@ -62,8 +62,9 @@
 
     /* 帳號資訊卡：頭像、email＋狀態標籤、右邊登出，三者上下置中 */
     .acctInfo { display: flex; align-items: center; gap: 12px; }
+    /* 頭像底色由 account.js 用 common.js 的 bbAvatarColor 依 email 設（跟 popup 底部同一個顏色） */
     .acctAvatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px;
-      border-radius: 50%; background: var(--solid-bg); color: var(--solid-text); font-size: 15px; font-weight: 700; line-height: 1; }
+      border-radius: 50%; background: var(--solid-bg); color: #fff; font-size: 15px; font-weight: 700; line-height: 1; }
     .acctWho { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; min-height: 44px; }
     .acctInfo .acctActions { flex: none; }
 

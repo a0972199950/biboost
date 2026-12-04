@@ -84,6 +84,13 @@ function setRichText(el, str) {
 }
 // 圓形頭像裡的字：email 的前兩個字元，大小寫照原樣
 function bbInitials(email) { return Array.from(String(email || "")).slice(0, 2).join(""); }
+// 帳號頭像的底色（popup 底部、帳號視窗共用）：email 轉小寫後算雜湊、取 0～359 的色相，飽和度 55%、亮度 48% 固定，
+// 同一個帳號在每台電腦、每個頁面都是同一個顏色；白字在淺色與深色主題都讀得清楚
+function bbAvatarColor(email) {
+  var h = 0, str = String(email || "").toLowerCase();
+  for (var i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) >>> 0;
+  return "hsl(" + (h % 360) + " 55% 48%)";
+}
 function openTab(url) { try { chrome.tabs.create({ url: url }); } catch (e) { window.open(url, "_blank"); } }
 
 // ---- 獨立視窗（chrome.windows.create 的 popup 型）跟著內容調整大小 ----

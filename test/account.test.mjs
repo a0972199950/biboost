@@ -66,6 +66,7 @@ test("opening requests /me; renders limits and linked providers and passes the u
   assert.deepEqual(result, data);
   assert.equal($(env, "#panel-extra").textContent, "extra content");
   assert.equal($(env, "#accountAvatar").textContent, "me", "the first two characters of the email, as typed");
+  assert.match($(env, "#accountAvatar").style.background, /hsl|rgb/, "the same colour as the popup footer (bbAvatarColor)");
   $(env, "[aria-label='Link LINE']").click();
   await env.settle(30);
   assert.equal(env.storage.cloudAuthPending.back, "account.html");
