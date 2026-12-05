@@ -14,7 +14,7 @@ This extension intercepts and rewrites the video-CDN network requests your brows
 
 **No personal data is collected or uploaded in normal use. Data is sent to the author only when you explicitly press "Send" in "Report a problem"** (see "Problem reports" below). All statistics are at country level, with no IP and no way to identify an individual: a daily per-country count of announcement downloads (see "Announcements"), the sampled playback heartbeat and "region-locked" counts (see "Anonymous usage statistics"), and how surveys are used (see "Surveys"). In addition, surveys you choose to fill in are sent to the author (see "Surveys"). Specifically:
 
-- We do not read, log, or upload your account information or cookie contents, with two exceptions. (1) When you use the "Old / new homepage" switch in Advanced settings, the extension reads and writes two site-preference cookies of bilibili (`user_site` and `default_sites`, which only record whether you want the old or the new homepage) inside your browser; these two values never leave your computer. (2) When the extension gets playback data from the BiBoost server, it reads your bilibili `SESSDATA` cookie and forwards it as described under "Playback data from the BiBoost server" below. No other cookie is read
+- We do not read, log, or upload your account information or cookie contents, with two exceptions. (1) When you use the "Old / new homepage" switch in Advanced settings, the extension reads and writes two site-preference cookies of bilibili (`user_site` and `default_sites`, which only record whether you want the old or the new homepage) inside your browser; these two values never leave your computer. (2) When the player gets playback data from the BiBoost server, your bilibili `SESSDATA` cookie is forwarded to bilibili, as described under "Playback data from the BiBoost server" below. No other cookie is read
 - No analytics, tracking, or advertising SDKs are used (no Google Analytics), and individual users are never tracked
 - Apart from problem reports and survey answers you choose to send, the playback-data requests described under "Playback data from the BiBoost server", the content-free count requests described under "Anonymous usage statistics", and the survey usage described under "Surveys", no data is ever sent to the extension author or any third party (the extension **downloads** announcements, the node list, feature settings and survey questions from the author's server, and the requests themselves carry no data, except that the node list request carries your sign-in token when you are signed in to a BiBoost account — see "Announcements", "Node list and feature settings" and "Surveys" below)
 - Your settings in the popup (e.g., selected CDN node, toggle states) are stored only via the browser's built-in `chrome.storage.local`, on **your own device**. They are never synced to any cloud service and never leave your computer
@@ -52,20 +52,17 @@ Data:
 
 ## Playback data from the BiBoost server
 
-When the bilibili player cannot get playback data for a video, you can have the extension get it from the BiBoost server instead (an item in the popup's Advanced settings, which you can turn off at any time). In that case:
+When the player cannot get playback data, it can get it from the BiBoost server instead. In that case your SESSDATA (your bilibili sign-in cookie) is forwarded to bilibili, so that bilibili can answer whether you are allowed to watch that video. Your SESSDATA is only forwarded, hidden from view: we do not handle, store, log or read it.
 
-- The extension sends the player's request parameters for that episode, a signed token identifying your BiBoost account, and your bilibili `SESSDATA` cookie (if you are signed in to bilibili) over HTTPS to `https://api.biboost.app/unlock/playurl`. The server forwards the request and your `SESSDATA` to bilibili through one of our relays, so that bilibili can answer whether you may watch that video, and passes bilibili's answer back unchanged. The video itself never goes through our servers.
-- Your `SESSDATA` is only forwarded. We do not store it, log it, or use it for anything else, and it never appears in any log, error message or statistic. The only thing derived from it is a one-way hash, used together with a hash of the request as a short-lived cache key (kept for at most 2 hours) so the same request is not sent to bilibili twice; the hash cannot be turned back into your `SESSDATA`.
-- To limit abuse, the server counts requests per BiBoost account over the last hour. It also keeps per-relay success and failure counts, with no account, `SESSDATA` or video ID.
-- When the option is off, or not available to you, none of this happens and no request is sent.
+You can turn this off at any time in the popup's Advanced settings. When it is off, nothing is sent.
 
 ## Permissions used
 
 | Permission | Purpose |
 |---|---|
 | `storage` | Save your popup settings locally so they persist across browser restarts |
-| `cookies` | When you use the "Old / new homepage" switch in Advanced settings: reads and writes two site-preference cookies of bilibili.com (`user_site`, `default_sites`). When the extension gets playback data from the BiBoost server: reads bilibili's `SESSDATA` cookie for that request only (see "Playback data from the BiBoost server"). No other cookie is read |
-| `scripting` | Registers, at runtime, a script that is packaged in the extension on bilibili episode pages, only when "Playback data from the BiBoost server" is available to you. No code is downloaded |
+| `cookies` | When you use the "Old / new homepage" switch in Advanced settings: reads and writes two site-preference cookies of bilibili.com (`user_site`, `default_sites`). When the player gets playback data from the BiBoost server: forwards bilibili's `SESSDATA` cookie for that request only (see "Playback data from the BiBoost server"). No other cookie is read |
+| `scripting` | Only when "Playback data from the BiBoost server" is available to you: turns on that feature on bilibili video pages. The feature is already inside the extension; nothing is downloaded |
 | `alarms` | When downloading the node list fails (for example right after boot, before the network is up), retry periodically in the background until the list is obtained |
 | `*://*.bilibili.com/*` (host permission) | Read and rewrite the host of video-CDN network requests to bilibili.com — the extension's sole core function |
 
