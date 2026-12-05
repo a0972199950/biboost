@@ -27,7 +27,6 @@ const PRIVATE_PATHS = [
   "research",
   "spec",
   "growth-report",
-  "cdn-speedtest-results",
   "store",
   "src/private", // 選用模組
   "src/checkout.html",
