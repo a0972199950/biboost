@@ -19,14 +19,7 @@
     "private:setup": "node scripts/private-repo.mjs setup",
     "private:push": "node scripts/private-repo.mjs push",
     "private:pull": "node scripts/private-repo.mjs pull",
-    "prepare": "node scripts/setup-hooks.mjs || exit 0",
-    "cdn-list:pull": "node scripts/cdn-list.mjs pull",
-    "cdn-list:diff": "node scripts/cdn-list.mjs diff",
-    "cdn-list:publish": "node scripts/cdn-list.mjs publish",
-    "cdn-list:rollback": "node scripts/cdn-list.mjs rollback",
-    "cdn-list:history": "node scripts/cdn-list.mjs history",
-    "cdn-list:status": "node scripts/cdn-list.mjs status",
-    "cdn-list:sync-kv": "node scripts/cdn-list.mjs sync-kv"
+    "prepare": "node scripts/setup-hooks.mjs || exit 0"
   },
   "devDependencies": {
     "jsdom": "^27.0.1",

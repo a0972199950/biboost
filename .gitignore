@@ -70,7 +70,3 @@ promotions/
 /scripts/gh-safe.mjs
 /scripts/setup-hooks.mjs
 
-# 節點清單（伺服器下發，scripts/cdn-list.mjs）：本機工作檔、每次發布重建的靜態網站內容
-/.cdn-list/
-tools/static-site/public/
-tools/static-site/.wrangler/

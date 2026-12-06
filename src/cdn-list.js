@@ -3,7 +3,7 @@
 //     GET <API>/me/cdn-list?product=ext → 200 { v, jws }
 //     jws：compact JWS（ES256，kid f1），payload = { typ: "cdn-list", v, iat（秒）, data: { countries, options, pools } }
 //   已登入（storage.local.cloudAccount 的 api 等於目前的 API）就帶 Authorization: Bearer <token>，沒登入不帶。
-//   清單由 scripts/cdn-list.mjs 發布時在本機簽章（私鑰同 /v1/features 的 FEATURES_SIGNING_KEY），伺服器只轉交簽好的原文。
+//   清單由發布工具（不在這個 repo）發布時在本機簽章（私鑰同 /v1/features 的 FEATURES_SIGNING_KEY），伺服器只轉交簽好的原文。
 //   回應的處理：
 //     200：驗章、格式、網域白名單都通過才存；版本跟本機一樣（或比較舊）只更新 checkedAt。
 //     403 { error: "node_access_required" }：刪掉本機的清單副本（cdnList、cdnListMeta），回到「沒有清單」，並記下 cdnListDenied。
@@ -60,7 +60,7 @@ var BBCdnList = (function () {
   }
 
   function isHost(h) { return typeof h === "string" && h.length <= 253 && HOST_RE.test(h); }
-  // 清單內容的檢查（發布腳本 scripts/cdn-list.mjs 也用這個）→ 錯誤訊息陣列，空的＝通過
+  // 清單內容的檢查（發布工具也執行這個函式）→ 錯誤訊息陣列，空的＝通過
   function validate(data) {
     var errs = [];
     if (!data || typeof data !== "object" || Array.isArray(data)) return ["清單不是物件"];

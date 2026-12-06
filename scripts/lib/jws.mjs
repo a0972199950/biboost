@@ -1,4 +1,4 @@
-// ES256 的 compact JWS 簽章（header { alg: "ES256", typ: "JWT", kid }）。節點清單發布（scripts/lib/cdn-list.mjs）與測試用。
+// ES256 的 compact JWS 簽章（header { alg: "ES256", typ: "JWT", kid }）。測試與 e2e 用（節點清單的發布工具已經移出這個 repo）。
 // 擴充用內建公鑰驗章（src/cdn-list.js、src/features.js）。私鑰是 P-256 的 JWK JSON（.env.local 的 FEATURES_SIGNING_KEY，kid f1）。
 export const KID = "f1";
 
