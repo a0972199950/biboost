@@ -445,6 +445,9 @@
   var backupHosts = []; // 最近一次 playurl 解析到的候选 host（base + backupUrl），依出现顺序：只用来找 akamai 样本的 bilivideo 网址，不当救援候选
   var pendingBackupHosts = null; // rewriteRoot 期间收集用；有解析到才整批取代 backupHosts
   var pcdnSeen = {}; // 日誌：同一個 PCDN host 只記一次
+  // 地区限制的页面：拿到可以播放的资料之前不算卡顿（载入画面可能一直挂着，不是节点的问题）。
+  // noteBlocked 判断到地区限制就设（每次都设）；rewriteRoot 拿到这支影片可以播放的资料就解除，计时从那一刻重新算；换影片清掉
+  var regionWait = false;
 
   // 测试用开关（无任何 UI 入口，不影响一般用户）：在 DevTools console（页面 context）执行
   //   __cdnSwitcherSimulateStall()       → 接下来 60 秒把播放器当成「缓冲中」（不看画面元素），走真实救援流程
@@ -543,6 +546,7 @@
     segFailAt = 0;
     e1.eps = []; e1.ep = null; blackReset();
     userPause = false; toggleOpAt = 0; toggleFromPlaying = false;
+    regionWait = false;
     e2Reset(true);
     // 卡住 class 可能從前一支一路掛到新影片（自动连播时载入画面先出现、新 cid 才进来）：
     // 清掉「已在卡」的记忆，下一次取样就会替新影片重新开始算，不然 class 一直在就永远不会再建立卡顿
@@ -733,6 +737,7 @@
     if (!vodFallbackOn()) return "off";
     if (tabHidden()) return "hidden";
     if (!WATCH_RE.test(location.pathname)) return "page";
+    if (regionWait) return "region"; // 地区限制的页面还没拿到可以播放的资料
     if (FALLBACK.manualPause || speedTestRunning) return "manual-test";
     if (FALLBACK.noMore) return "no-more";
     if (term) return "prompt";
@@ -1839,6 +1844,12 @@
         if (cur == null || cur === key) noteVideoKey(key, cur == null ? "playurl" : "player");
         else { foreign = true; if (autoHost && key !== mediaKey) { heldAutoHost = autoHost; autoHost = null; } }
       }
+      // 地区限制的页面拿到这支影片可以播放的资料：开始侦测卡顿，计时从现在算（见 regionWait）
+      if (regionWait && !foreign && d && (d.dash || Array.isArray(d.durl)) && !isRegionBlocked(root)) {
+        regionWait = false;
+        noteLift();
+        jlog("fb.region", { phase: "ready" });
+      }
       pendingBackupHosts = [];
       var givenBefore = debug.playurlGiven;
       var changed = rewriteContainer(d, foreign);
@@ -1900,6 +1911,7 @@
   function noteBlocked(j) {
     try {
       if (!isRegionBlocked(j)) return;
+      if (!regionWait) { regionWait = true; jlog("fb.region", { phase: "wait" }); } // 每次判断到都设（下面的只报一次是统计用的）
       var key = location.pathname;
       if (blockedSeen[key]) return;
       blockedSeen[key] = true;
@@ -3066,7 +3078,7 @@
       startRound: startRound, round: function () { return R; }, abortRescue: abortRescue, standbyOk: standbyOk,
       term: function () { return term; }, showTerminal: showTerminal, termChoose: termChoose, closeTerminal: closeTerminal, termTick: termTick,
       segFailAt: function () { return segFailAt; }, setSegFailAt: function (t) { segFailAt = t; }, nearEndE2: nearEndE2, bufSec: bufSec,
-      noIntervene: function () { return NO_INTERVENE; }, mediaKey: function () { return mediaKey; },
+      noIntervene: function () { return NO_INTERVENE; }, mediaKey: function () { return mediaKey; }, regionWait: function () { return regionWait; },
       setLastTickAt: function (t) { lastTickAt = t; },
       stopTick: function () { clearInterval(tickTimer); } // 測試自己呼叫 rescueTick，不要每秒的 interval 在背後亂跑
     });

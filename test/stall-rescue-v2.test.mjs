@@ -1516,3 +1516,71 @@ describe("regression check from Windows (2026-11-17)", () => {
     b.env.close();
   });
 });
+
+// 地區限制的頁面：拿到可以播放的資料之前，播放器的載入畫面可能一直掛著，那不是節點的問題，不算卡頓
+describe("region-restricted page: no stall counting before playable data arrives", () => {
+  const BANGUMI_URL = "https://www.bilibili.com/bangumi/play/ep398340";
+  const BLOCKED = { code: 0, result: { play_video_type: "none", plugins: [{ name: "AreaLimitPanel" }] } };
+  // 頁面寫入被地區限制擋住的資料，播放器還沒拿到能播的資料：載入畫面掛著、video 還沒有任何資料
+  function bootBlocked() {
+    const b = boot({}, { url: BANGUMI_URL });
+    b.mh.noteBlocked(BLOCKED);
+    b.p = addPlayer(b.env, { paused: true, currentTime: 0, readyState: 0, buffered: null, played: false });
+    b.p.load(true);
+    b.mh.trackVideoEvents();
+    b.mh.rescueTick();
+    return b;
+  }
+
+  test("waiting for playable data: 30+ s of the loading screen never starts a rescue, even with a test sample around", () => {
+    const b = bootBlocked();
+    const asked = speedFetch(b.env, { [HW]: "fast" });
+    b.mh.noteEarlySample(`https://${COS}/upgcxcode/1/2/3/v80.m4s?deadline=${FUTURE}&x=1`);
+    assert.equal(b.mh.rescueBlocked(b.clk.now()), "region");
+    b.clk.run(35000);
+    assert.equal(b.mh.round(), null);
+    assert.deepEqual(asked, []);
+    assert.deepEqual(journal(b.posted, "fb.hit"), []);
+    assert.equal(b.mh.e1Stats(b.clk.now()).ms, 0);
+    assert.equal(b.mh.isFailed(HOST), false);
+    b.env.close();
+  });
+
+  test("blocked data passed to rewriteRoot does not end the wait", () => {
+    const b = bootBlocked();
+    b.mh.rewriteRoot(BLOCKED, "playurl");
+    assert.equal(b.mh.regionWait(), true);
+    b.env.close();
+  });
+
+  test("playable data arrives: stall timing starts from that moment (4 s no, 5 s yes)", () => {
+    const b = bootBlocked();
+    speedFetch(b.env, {});
+    b.clk.run(32000); // 不是 5 秒的倍數：等待期間要是有在計時，拿到資料後不到 4 秒就會觸發
+    b.mh.rewriteRoot(playurl(), "module");
+    assert.equal(b.mh.regionWait(), false);
+    assert.equal(b.mh.rescueBlocked(b.clk.now()), "");
+    b.clk.run(4000);
+    assert.equal(b.mh.round(), null, "only 4 s since the playable data");
+    b.clk.run(1000);
+    assert.ok(b.mh.round(), "rescue started 5 s after the playable data");
+    assert.equal(b.mh.round().src, 1);
+    b.env.close();
+  });
+
+  test("ordinary video: a loading screen over 5 s at start-up still triggers the rescue as before", () => {
+    const b = boot();
+    speedFetch(b.env, {});
+    b.p = addPlayer(b.env, { paused: true, currentTime: 0, readyState: 0, buffered: null, played: false });
+    b.mh.rewriteRoot(playurl(), "playurl");
+    b.mh.trackVideoEvents();
+    b.p.load(true);
+    b.mh.uiSample(b.clk.now());
+    assert.equal(b.mh.regionWait(), false);
+    b.clk.run(4000);
+    assert.equal(b.mh.round(), null);
+    b.clk.run(1000);
+    assert.ok(b.mh.round(), "rescue started");
+    b.env.close();
+  });
+});
