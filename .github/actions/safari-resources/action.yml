@@ -41,7 +41,7 @@ runs:
       run: |
         set -euo pipefail
         mkdir -p src/private
-        for file in private/membership.js private/lock.js private/lock.css private/guard.js private/account-extras.js private/checkout.js checkout.html; do
+        for file in private/membership.js private/lock.js private/lock.css private/guard.js private/account-extras.js private/checkout.js private/advanced-extras.js private/background-extras.js private/page-extras.js private/page-relay.js checkout.html; do
           if [ ! -f ".safari-resources/src/$file" ]; then
             echo "::error::The configured resources revision is missing src/$file."
             exit 1

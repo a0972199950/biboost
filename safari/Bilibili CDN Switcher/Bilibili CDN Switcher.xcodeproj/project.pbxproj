@@ -16,6 +16,10 @@
 		2B5E00000000000000000017 /* guard.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000007 /* guard.js */; };
 		2B5E00000000000000000018 /* account-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000008 /* account-extras.js */; };
 		2B5E00000000000000000019 /* checkout.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000009 /* checkout.js */; };
+		2B5E0000000000000000001A /* advanced-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000A /* advanced-extras.js */; };
+		2B5E0000000000000000001B /* background-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000B /* background-extras.js */; };
+		2B5E0000000000000000001C /* page-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000C /* page-extras.js */; };
+		2B5E0000000000000000001D /* page-relay.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000D /* page-relay.js */; };
 		2B5E00000000000000000021 /* account.html in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000001 /* account.html */; };
 		2B5E00000000000000000022 /* account.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000002 /* account.js */; };
 		2B5E00000000000000000023 /* checkout.html in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000003 /* checkout.html */; };
@@ -25,6 +29,10 @@
 		2B5E00000000000000000027 /* guard.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000007 /* guard.js */; };
 		2B5E00000000000000000028 /* account-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000008 /* account-extras.js */; };
 		2B5E00000000000000000029 /* checkout.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000009 /* checkout.js */; };
+		2B5E0000000000000000002A /* advanced-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000A /* advanced-extras.js */; };
+		2B5E0000000000000000002B /* background-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000B /* background-extras.js */; };
+		2B5E0000000000000000002C /* page-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000C /* page-extras.js */; };
+		2B5E0000000000000000002D /* page-relay.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000D /* page-relay.js */; };
 		2B5DF5D43066315800949CE2 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B5DF5D33066315800949CE2 /* AppDelegate.swift */; };
 		2B5DF5D63066315800949CE2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B5DF5D53066315800949CE2 /* SceneDelegate.swift */; };
 		2B5DF5D93066315800949CE2 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 2B5DF5D73066315800949CE2 /* LaunchScreen.storyboard */; };
@@ -151,6 +159,10 @@
 				2B5E00000000000000000017 /* guard.js in Resources */,
 				2B5E00000000000000000018 /* account-extras.js in Resources */,
 				2B5E00000000000000000019 /* checkout.js in Resources */,
+				2B5E0000000000000000001A /* advanced-extras.js in Resources */,
+				2B5E0000000000000000001B /* background-extras.js in Resources */,
+				2B5E0000000000000000001C /* page-extras.js in Resources */,
+				2B5E0000000000000000001D /* page-relay.js in Resources */,
 			);
 			name = "Copy optional resources";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -167,6 +179,10 @@
 				2B5E00000000000000000027 /* guard.js in Resources */,
 				2B5E00000000000000000028 /* account-extras.js in Resources */,
 				2B5E00000000000000000029 /* checkout.js in Resources */,
+				2B5E0000000000000000002A /* advanced-extras.js in Resources */,
+				2B5E0000000000000000002B /* background-extras.js in Resources */,
+				2B5E0000000000000000002C /* page-extras.js in Resources */,
+				2B5E0000000000000000002D /* page-relay.js in Resources */,
 			);
 			name = "Copy optional resources";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -205,6 +221,10 @@
 		2B5E00000000000000000007 /* guard.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = guard.js; path = ../../../src/private/guard.js; sourceTree = "<group>"; };
 		2B5E00000000000000000008 /* account-extras.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "account-extras.js"; path = "../../../src/private/account-extras.js"; sourceTree = "<group>"; };
 		2B5E00000000000000000009 /* checkout.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = checkout.js; path = ../../../src/private/checkout.js; sourceTree = "<group>"; };
+		2B5E0000000000000000000A /* advanced-extras.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "advanced-extras.js"; path = "../../../src/private/advanced-extras.js"; sourceTree = "<group>"; };
+		2B5E0000000000000000000B /* background-extras.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "background-extras.js"; path = "../../../src/private/background-extras.js"; sourceTree = "<group>"; };
+		2B5E0000000000000000000C /* page-extras.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "page-extras.js"; path = "../../../src/private/page-extras.js"; sourceTree = "<group>"; };
+		2B5E0000000000000000000D /* page-relay.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "page-relay.js"; path = "../../../src/private/page-relay.js"; sourceTree = "<group>"; };
 		2B5DF5C43066315600949CE2 /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = Base; path = Base.lproj/Main.html; sourceTree = "<group>"; };
 		85B4DEF0F04BCB2926D4DB3A /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = "zh-Hant"; path = "zh-Hant.lproj/Main.html"; sourceTree = "<group>"; };
 		B7F97E8D2249A46F3D39A598 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = "zh-Hans"; path = "zh-Hans.lproj/Main.html"; sourceTree = "<group>"; };
@@ -435,6 +455,10 @@
 				2B5E00000000000000000007 /* guard.js */,
 				2B5E00000000000000000008 /* account-extras.js */,
 				2B5E00000000000000000009 /* checkout.js */,
+				2B5E0000000000000000000A /* advanced-extras.js */,
+				2B5E0000000000000000000B /* background-extras.js */,
+				2B5E0000000000000000000C /* page-extras.js */,
+				2B5E0000000000000000000D /* page-relay.js */,
 				2B5DF8163066315B00949CE2 /* html-sanitize.js */,
 				2B5DF8193066315B00949CE2 /* announcement.js */,
 				2B5DF81C3066315B00949CE2 /* announcement.html */,

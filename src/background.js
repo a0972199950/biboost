@@ -25,6 +25,7 @@ if (typeof BBCdnList === "undefined" && typeof importScripts === "function") imp
 var backgroundAccess;
 if (typeof importScripts === "function") {
   try { importScripts("private/membership.js"); } catch (e) {}
+  try { importScripts("private/background-extras.js"); } catch (e) {}
   if (globalThis.BBMembership) globalThis.BBMembership.attachBackground(hvAccessChanged);
   backgroundAccess = Promise.resolve(globalThis.BBMembership);
 } else if (globalThis.BBMembership) {
@@ -37,6 +38,7 @@ if (typeof importScripts === "function") {
     .then(function () {
       var access = globalThis.BBMembership;
       if (access) access.attachBackground(hvAccessChanged);
+      if (access) BBFeatures.loadOptionalScript(chrome.runtime.getURL("private/background-extras.js"));
       return access;
     });
 } else {

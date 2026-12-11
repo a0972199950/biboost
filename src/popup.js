@@ -682,6 +682,11 @@ try {
     if (ch.cloudSignedOut && ch.cloudSignedOut.newValue) showSignedOut();
   });
 } catch (e) {}
+// 選用模組可以在進階設定加項目（#advExtras）：BBAdvancedHooks.decorate(容器)
+Promise.resolve(BBFeatures.optional ? BBFeatures.optional() : null).catch(function () {}).then(function () {
+  var hooks = window.BBAdvancedHooks;
+  if (hooks && typeof hooks.decorate === "function") hooks.decorate(document.getElementById("advExtras"));
+}).catch(function () {});
 BBFeatures.watch(function (flags) {
   if (donateByFlag) setDonateVisible(BBFeatures.enabled(flags, "donate"));
   var login = BBFeatures.enabled(flags, "account_login");

@@ -25,7 +25,8 @@
   "permissions": [
     "storage",
     "alarms",
-    "cookies"
+    "cookies",
+    "scripting"
   ],
   "host_permissions": [
     "*://*.bilibili.com/*"
