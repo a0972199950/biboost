@@ -1164,7 +1164,7 @@ function maybeAutoSpeedtest() {
   });
 }
 
-// 没有节点清单：关不掉的遮罩。伺服器回过 node_access_required（cdn-list.js 记的 cdnListDenied）→ showListDenied；
+// 没有节点清单：关不掉的遮罩。伺服器不提供清单（cdn-list.js 记的 cdnListDenied：403 node_access_required，或没登入时的 401）→ showListDenied；
 // 其他（第一次安装就连不上伺服器）→ showListUnreachable
 function showListFail() {
   chrome.storage.local.get("cdnListDenied", function (s) {

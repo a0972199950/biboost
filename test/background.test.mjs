@@ -507,6 +507,28 @@ describe("node list from the server", () => {
     assert.equal(asked(), 2);
     env.close();
   });
+  test("401 without a token (not signed in) removes the local list like 403 and marks it denied", async () => {
+    const env = bootList(cdnListStorage({ checkedAt: 0 }), { listStatus: { status: 401, body: { error: "no_token" } } });
+    const r = await env.internals("background").refreshList(true);
+    const call = env.fetchCalls.find((c) => c.url === LIST_API);
+    assert.equal(call.init.headers.Authorization, undefined);
+    assert.equal(r.ok, false);
+    assert.equal(r.denied, true);
+    assert.equal("cdnList" in env.storage, false);
+    assert.equal("cdnListMeta" in env.storage, false);
+    assert.ok(env.storage.cdnListDenied);
+    assert.equal(env.alarms.cdnListRetry.periodInMinutes, 360);
+    env.close();
+  });
+  test("401 with a token keeps the list whatever the error code says", async () => {
+    const before = cdnListStorage({ checkedAt: 0 });
+    const env = bootList({ ...before, cloudAccount: { api: "https://api.biboost.app", token: "tok-bg", email: "someone@example.com" } }, { listStatus: { status: 401, body: { error: "no_token" } } });
+    const r = await env.internals("background").refreshList(true);
+    assert.equal(r.ok, true);
+    assert.deepEqual(env.storage.cdnList, before.cdnList);
+    assert.equal("cdnListDenied" in env.storage, false);
+    env.close();
+  });
   test("401 session_expired clears the sign-in but keeps the list", async () => {
     const before = cdnListStorage({ checkedAt: 0 });
     const env = bootList({ ...before, cloudAccount: { api: "https://api.biboost.app", token: "tok-bg", email: "someone@example.com" } }, { listStatus: { status: 401, body: { error: "session_expired" } } });
