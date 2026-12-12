@@ -6,8 +6,11 @@
 //   清單由發布工具（不在這個 repo）發布時在本機簽章（私鑰同 /v1/features 的 FEATURES_SIGNING_KEY），伺服器只轉交簽好的原文。
 //   回應的處理：
 //     200：驗章、格式、網域白名單都通過才存；版本跟本機一樣（或比較舊）只更新 checkedAt。
-//     403 { error: "node_access_required" }：刪掉本機的清單副本（cdnList、cdnListMeta），回到「沒有清單」，並記下 cdnListDenied。
-//     401 而且是登入失效的代碼：交給 cloud.js（BBCloud.requestWithToken）清掉登入；清單照用本機那份，下一輪以沒登入的身分再拿。
+//     伺服器不提供清單 → 刪掉本機的清單副本（cdnList、cdnListMeta），回到「沒有清單」，並記下 cdnListDenied：
+//       403 { error: "node_access_required" }；
+//       這次請求沒帶 Authorization（沒登入）而收到 401（伺服器要求登入才給清單）。看的是「這次有沒有帶 token」，不看錯誤碼。
+//     帶了 token 而收到 401（登入失效）：交給 cloud.js（BBCloud.requestWithToken）處理登入；這一輪清單照用本機那份，
+//       下一輪以沒登入的身分再拿（那時再收到 401 就照上一條刪掉清單）。
 //     其他（連不上、逾時、5xx、內容不對）：照用本機那份，30 分鐘後再試（沒有清單時由 background 每分鐘重試）。
 // 本地快取：storage.local.cdnList = { v, jws } 只存簽章原文，每次讀都重新驗章、檢查網域白名單（不符合就整份不用）；
 //   storage.local.cdnListMeta = { v, defaultHost, checkedAt }：給 bridge.js 判斷「有沒有清單」與全域預設節點（OTHER 的第一個），
@@ -16,7 +19,7 @@
 var BBCdnList = (function () {
   var PATH = "/me/cdn-list?product=ext";
   var DENIED = "node_access_required";
-  var DENIED_KEY = "cdnListDenied"; // 伺服器回 node_access_required 的時間（毫秒）；popup 據此顯示「伺服器沒有提供清單」，下一次 200 時刪掉
+  var DENIED_KEY = "cdnListDenied"; // 伺服器不提供清單（403 node_access_required、沒帶 token 的 401）的時間（毫秒）；popup 據此顯示「伺服器沒有提供清單」，下一次 200 時刪掉
   // kid → 公鑰（P-256），同 features.js。換金鑰時先在這裡加新的 kid、發版，再換發布用的私鑰
   var PUBLIC_KEYS = {
     f1: { kty: "EC", crv: "P-256", x: "UQMcBk_Bck5s3VFGPLBnNBnEg_dzz6q0Pm2k3RKcN0I", y: "YPwo2Nlyf1gp1vRwzYt3UjQ2iyjN1zoY7gkISL1MWt0" }
@@ -137,7 +140,7 @@ var BBCdnList = (function () {
         });
       });
   }
-  // 問伺服器 → 回應的 JSON；失敗 throw（err.code、err.status）
+  // 問伺服器 → 回應的 JSON；失敗 throw（err.code、err.status、err.sentToken：這次請求有沒有帶 token）
   function askServer() {
     return Promise.all([bbApiBase(), get("cloudAccount")]).then(function (a) {
       var api = a[0], acc = a[1].cloudAccount;
@@ -149,7 +152,10 @@ var BBCdnList = (function () {
       var req = typeof BBCloud !== "undefined" && BBCloud && typeof BBCloud.requestWithToken === "function"
         ? BBCloud.requestWithToken("GET", PATH, undefined, token || undefined, undefined, signal)
         : plainRequest(api + PATH, token, signal);
-      return req.then(function (x) { if (timer) clearTimeout(timer); return x; }, function (e) { if (timer) clearTimeout(timer); throw e; });
+      return req.then(function (x) { if (timer) clearTimeout(timer); return x; }, function (e) {
+        if (timer) clearTimeout(timer);
+        throw e && typeof e === "object" ? Object.assign(e, { sentToken: !!token }) : ApiError("unknown");
+      });
     });
   }
 
@@ -187,7 +193,8 @@ var BBCdnList = (function () {
           return set(o2).then(function () { return remove(DENIED_KEY); }).then(function () { return { ok: true, changed: true, data: p.data }; });
         });
       }, function (e) {
-        if (e && e.status === 403 && e.code === DENIED) {
+        // 伺服器不提供清單：403 node_access_required，或沒帶 token 而收到 401（帶 token 的 401 是登入失效，見開頭註解）
+        if (e && ((e.status === 403 && e.code === DENIED) || (e.status === 401 && e.sentToken === false))) {
           memo = null;
           var d = {}; d[DENIED_KEY] = Date.now();
           return remove([STORE_KEY, META_KEY]).then(function () { return set(d); })
