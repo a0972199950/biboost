@@ -10,7 +10,8 @@
  *  - 選項順序照 opts.order（隨機排序的題目由背景第一次顯示時決定、存在草稿）
  *  - 離開每一頁時回報停留時間（onPage）；關閉時告訴呼叫端是不是使用者按 × 或 Esc（onClose）
  *  - 送出成功：打勾動畫＋「謝謝」約 1.4 秒後自動關。問卷畫面上按 × 或 Esc：立刻 onClose，再顯示「不會再出現、可以從公告找回」8 秒後自動關
- *  - 只認真人的操作：B 站頁面上的程式找得到 open shadow root，可以對按鈕 .click() 或送假的 Esc，所以所有按鈕、選項與 Esc 都忽略 isTrusted 為 false 的事件
+ *  - 只認真人的操作：B 站頁面上的程式找得到 open shadow root，可以對按鈕 .click() 或送假的 Esc，所以所有按鈕、選項、同意勾選與 Esc 都忽略 isTrusted 為 false 的事件
+ *    （勾選框被程式點了會還原）
  *    （鍵盤的 Enter／空白鍵、螢幕閱讀器產生的點擊是 trusted，照常可用）
  *  - 題目、選項、說明文字全部用 textContent 放（內容來自伺服器，不當成 HTML）。
  *    唯一的例外是題目的 description（長說明）：用 html-sanitize.js 的白名單重建（不跑 script、不載圖片、只留 https 連結），{endsAt} 換成結束日
@@ -674,7 +675,15 @@ var BBSurveyUI = (function () {
         var consent = document.createElement("input");
         consent.type = "checkbox";
         consent.checked = consentChecked;
-        consent.addEventListener("change", function () { consentChecked = consent.checked; });
+        // 程式 .click() 勾選框（或點外層 label）時，瀏覽器接著送的 change 是 trusted，所以要在 click 這一步擋：
+        // preventDefault 會把勾選還原、也不送 change。change 本身另外擋直接改 checked 再送的假事件
+        function guard(e) { if (!trusted(e)) e.preventDefault(); }
+        consent.addEventListener("click", guard);
+        row.addEventListener("click", guard);
+        consent.addEventListener("change", function (e) {
+          if (!trusted(e)) { consent.checked = consentChecked; return; }
+          consentChecked = consent.checked;
+        });
         row.appendChild(consent);
         row.appendChild(el("span", "", ui.consent));
         box.appendChild(row);

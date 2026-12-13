@@ -2049,7 +2049,7 @@ describe("survey-ui.js：題目說明、說明頁、按鈕", () => {
       t.env.close();
     }
   });
-  test("只認真人的操作：程式對按鈕、選項 .click() 或送假的 Esc 都不會作答、往下走、關掉或執行動作", () => {
+  test("只認真人的操作：程式對按鈕、選項、同意勾選 .click() 或送假的 Esc 都不會作答、勾選、往下走、關掉或執行動作", () => {
     const t = bootUi();
     t.env.internals("survey-ui").setRequireTrusted(true);
     const acts = [];
@@ -2070,6 +2070,17 @@ describe("survey-ui.js：題目說明、說明頁、按鈕", () => {
     assert.equal(t.qa(".opt.on").length, 0, "選項沒被選");
     assert.deepEqual(t.log.answers, []);
     t.env.close();
+    const c = bootUi();
+    c.env.internals("survey-ui").setRequireTrusted(true);
+    c.open({ answers: { q_devices: ["pc"], q_freq: "rarely" }, showConsent: true });
+    const cb = c.q("input[type=checkbox]");
+    cb.click();
+    c.q(".consent").click();
+    assert.equal(cb.checked, false, "程式點勾選框或外層 label 都不會勾起來");
+    cb.checked = true;
+    cb.dispatchEvent(new c.env.window.Event("change"));
+    assert.equal(cb.checked, false, "直接改 checked 再送假的 change 會還原");
+    c.env.close();
   });
   test("沒載入 html-sanitize.js：說明只放純文字；伺服器沒帶 endsAt 時 {endsAt} 原樣留下", () => {
     const t = bootUi();
