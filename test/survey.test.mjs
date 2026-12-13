@@ -1914,3 +1914,148 @@ describe("announcement.js：公告裡的問卷連結", () => {
     env.close();
   });
 });
+
+// ---------------------------------------------------------------------------------------------
+// 說明頁、題目說明、按鈕樣式的單選與動作、只給還沒登記的人（下發格式同 /v2/surveys）
+// ---------------------------------------------------------------------------------------------
+const DEF_REG = {
+  id: "reg-a", title: L("REG"), weight: 1, minExtVersion: "2.13.0", unregisteredOnly: true, endsAt: Date.UTC(2027, 0, 1, 16),
+  prompt: { invite: L("INVITE R") }, triggers: { invite: true, events: [] },
+  questions: [
+    { id: "intro", type: "info", text: L("intro?"),
+      description: L('<p>until {endsAt}</p><table><tr><th>H</th></tr><tr><td>C</td></tr></table><script>window.__pwned=1</script>' +
+        '<img src="x" onerror="window.__pwned=1"><p onclick="window.__pwned=1">p</p><a href="javascript:window.__pwned=1">js</a><a href="https://example.com/">ok</a>') },
+    { id: "choose", type: "single", display: "buttons", required: true, text: L("choose?"),
+      options: [{ id: "learn", text: L("learn") }, { id: "reg", text: L("reg"), action: "open_registration" }, { id: "cancel", text: L("cancel"), action: "close" },
+        { id: "weird", text: L("weird"), action: "run_js" }],
+      next: { rules: [{ in: ["learn"], to: "detail" }], else: "end" } },
+    { id: "detail", type: "single", display: "buttons", required: true, text: L("detail?"), options: [{ id: "reg2", text: L("reg2"), action: "open_registration" }] }
+  ]
+};
+
+describe("問卷：只給還沒登記的人（unregisteredOnly）", () => {
+  const login = { cloudAccount: { api: API, token: "tok", email: "a@b.c" } };
+  test("自動出現：沒登入、登入但沒有登記紀錄、登入的是別的 API → 出現；登入而且登記過 → 不出現（none）", async () => {
+    for (const storage of [{}, login, { ...login, freeRegistration: { status: "pending" } },
+      { cloudAccount: { api: "https://api-staging.biboost.app", token: "tok" }, freeRegistration: { status: "claimed", at: 1 } }]) {
+      const t = bootBg({ surveys: [DEF_REG], storage });
+      assert.equal((await t.begin("invite")).ok, true, JSON.stringify(storage));
+      t.env.close();
+    }
+    const t = bootBg({ surveys: [DEF_REG, DEF_B], storage: { ...login, freeRegistration: { status: "claimed", at: 1 } } });
+    const r = await t.begin("invite");
+    assert.equal(r.def.id, "sample-b", "登記過：只剩其他問卷");
+    t.env.close();
+    const t2 = bootBg({ surveys: [DEF_REG], storage: { ...login, freeRegistration: { status: "claimed", at: 1 } } });
+    assert.equal((await t2.begin("invite")).reason, "none");
+    await t2.env.settle(20);
+    assert.deepEqual(plain(t2.posted("/v2/surveys/triggers")), [{ trigger: "invite", result: "none" }]);
+    assert.equal((await t2.begin("announcement", { surveyId: "reg-a" })).ok, true, "公告照樣能開");
+    t2.env.close();
+  });
+});
+
+describe("問卷：按鈕的動作（act，BB_SURVEY_ACTION）", () => {
+  test("確認是這份問卷選到的按鈕 → 跟按 × 一樣記下關掉，答案當草稿送出，回 ok 與動作", async () => {
+    const t = bootBg({ surveys: [DEF_REG] });
+    const b = await t.begin("invite");
+    const r = plain(await t.S.act({ surveyId: "reg-a", entry: "invite", lang: "en", page: 2, answers: { choose: "reg" }, action: "open_registration" }));
+    assert.deepEqual(r, { ok: true, action: "open_registration" });
+    assert.ok(t.states()["reg-a"].closedAt > 0);
+    await t.env.settle(30);
+    const sent = t.posted("/v2/surveys/responses").at(-1);
+    assert.deepEqual(plain([sent.response_id, sent.answers, sent.final]), [b.responseId, { choose: "reg" }, false]);
+    assert.ok(t.events().some((e) => e.kind === "closed" && e.page === 2));
+    assert.equal((await t.begin("invite")).reason, "cooldown", "之後不再自動出現");
+    t.env.close();
+  });
+  test("白名單以外的動作、答案選的不是帶這個動作的按鈕、清單裡沒有這份：什麼都不做", async () => {
+    const t = bootBg({ surveys: [DEF_REG] });
+    await t.begin("invite");
+    for (const o of [{ answers: { choose: "weird" }, action: "run_js" }, { answers: { choose: "learn" }, action: "close" },
+      { answers: { choose: "reg" }, action: "close" }, { surveyId: "nope", answers: { choose: "reg" }, action: "open_registration" }]) {
+      const r = plain(await t.S.act({ surveyId: "reg-a", entry: "invite", lang: "en", page: 2, ...o }));
+      assert.deepEqual(r, { ok: false, reason: "bad_action" }, JSON.stringify(o));
+    }
+    await t.env.settle(30);
+    assert.equal(t.states()["reg-a"].closedAt, undefined);
+    assert.equal(t.posted("/v2/surveys/responses").length, 0);
+    t.env.close();
+  });
+});
+
+describe("survey-ui.js：題目說明、說明頁、按鈕", () => {
+  const UI2 = { ...UI, finish: "DONE" };
+  test("說明用白名單重建：表格與 https 連結留下，script、圖片、事件屬性、javascript: 連結都不會生效；{endsAt} 換成結束日", async () => {
+    const t = bootUi();
+    t.env.load("html-sanitize.js");
+    t.open({ def: DEF_REG, ui: UI2 });
+    const d = t.q(".desc");
+    assert.ok(d.querySelector("table th") && d.querySelector("table td"));
+    assert.equal(t.qa("script, img").length, 0);
+    assert.equal(d.querySelector("p").getAttribute("onclick"), null);
+    assert.deepEqual(Array.from(d.querySelectorAll("a")).map((a) => a.getAttribute("href")), ["https://example.com/"]);
+    assert.doesNotMatch(d.textContent, /\{endsAt\}/);
+    assert.match(d.textContent, /until .*2027/);
+    await t.env.settle(10);
+    assert.equal(t.env.window.__pwned, undefined);
+    t.env.close();
+  });
+  test("沒載入 html-sanitize.js：說明只放純文字；伺服器沒帶 endsAt 時 {endsAt} 原樣留下", () => {
+    const t = bootUi();
+    const def = { ...DEF_REG };
+    delete def.endsAt;
+    t.open({ def, ui: UI2 });
+    assert.equal(t.q(".desc").children.length, 0);
+    assert.match(t.q(".desc").textContent, /until \{endsAt\}/);
+    t.env.close();
+  });
+  test("說明頁只有下一題；按鈕頁只有按鈕與上一題，沒帶動作的按鈕照流程圖往下", () => {
+    const t = bootUi();
+    t.open({ def: DEF_REG, ui: UI2 });
+    assert.deepEqual(t.qa(".foot button").map((b) => b.textContent), ["BACK", "NEXT"]);
+    t.btn("NEXT").click();
+    assert.deepEqual(t.qa(".bt").map((b) => b.textContent), ["learn", "reg", "cancel", "weird"]);
+    assert.deepEqual(t.qa(".foot button").map((b) => b.textContent), ["BACK"]);
+    t.btn("learn").click();
+    assert.deepEqual(t.log.answers.at(-1), { choose: "learn" });
+    assert.match(t.text(), /detail\?/);
+    t.env.close();
+  });
+  test("帶 close 的按鈕：onAction 收到動作與答案，onClose 不算使用者關掉；畫面換成關掉後的提示", () => {
+    const t = bootUi();
+    const acts = [];
+    t.open({ def: DEF_REG, ui: UI2, answers: { choose: "learn" }, onAction: (a) => acts.push(JSON.parse(JSON.stringify(a))) });
+    t.btn("BACK").click();
+    t.btn("cancel").click();
+    assert.deepEqual(acts, [{ action: "close", answers: { choose: "cancel" }, page: 2 }]);
+    assert.deepEqual(plain(t.log.infos), [{ byUser: false, page: 2, action: "close" }]);
+    assert.match(t.text(), /GONE/);
+    assert.equal(t.log.submits.length, 0);
+    t.env.close();
+  });
+  test("帶 open_registration 的按鈕：onAction 之後畫面直接收掉；不認得的動作當成沒有動作（照流程圖走到結束、送出）", async () => {
+    const t = bootUi();
+    const acts = [];
+    t.open({ def: DEF_REG, ui: UI2, onAction: (a) => acts.push(a.action) });
+    t.btn("NEXT").click();
+    t.btn("reg").click();
+    assert.deepEqual(acts, ["open_registration"]);
+    assert.equal(t.hosts(), 0);
+    t.open({ def: DEF_REG, ui: UI2, onAction: (a) => acts.push(a.action) });
+    t.btn("NEXT").click();
+    t.btn("weird").click();
+    assert.deepEqual(acts, ["open_registration"]);
+    await t.env.settle(10);
+    assert.deepEqual(t.log.submits.at(-1).a, { choose: "weird" });
+    t.env.close();
+  });
+  test("最後一頁是說明頁：按鈕寫「完成」，按了送出", async () => {
+    const t = bootUi();
+    t.open({ def: { id: "x", title: L("X"), questions: [{ id: "only", type: "info", text: L("only") }] }, ui: UI2 });
+    t.btn("DONE").click();
+    await t.env.settle(10);
+    assert.equal(t.log.submits.length, 1);
+    t.env.close();
+  });
+});

@@ -1043,6 +1043,9 @@
   "surveySubmit": {
     "message": "제출"
   },
+  "surveyFinish": {
+    "message": "완료"
+  },
   "surveyThanks": {
     "message": "감사합니다"
   },

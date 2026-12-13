@@ -1043,6 +1043,9 @@
   "surveySubmit": {
     "message": "提交"
   },
+  "surveyFinish": {
+    "message": "完成"
+  },
   "surveyThanks": {
     "message": "谢谢"
   },

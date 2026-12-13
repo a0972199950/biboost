@@ -1043,6 +1043,9 @@
   "surveySubmit": {
     "message": "Submit"
   },
+  "surveyFinish": {
+    "message": "Done"
+  },
   "surveyThanks": {
     "message": "Thank you"
   },

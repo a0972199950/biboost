@@ -10,7 +10,10 @@
  *  - 選項順序照 opts.order（隨機排序的題目由背景第一次顯示時決定、存在草稿）
  *  - 離開每一頁時回報停留時間（onPage）；關閉時告訴呼叫端是不是使用者按 × 或 Esc（onClose）
  *  - 送出成功：打勾動畫＋「謝謝」約 1.4 秒後自動關。問卷畫面上按 × 或 Esc：立刻 onClose，再顯示「不會再出現、可以從公告找回」8 秒後自動關
- *  - 題目、選項、說明文字全部用 textContent 放（內容來自伺服器，不當成 HTML）
+ *  - 題目、選項、說明文字全部用 textContent 放（內容來自伺服器，不當成 HTML）。
+ *    唯一的例外是題目的 description（長說明）：用 html-sanitize.js 的白名單重建（不跑 script、不載圖片、只留 https 連結），{endsAt} 換成結束日
+ *  - 說明頁（info）：只有題目文字與說明，按「下一題」（最後一頁是「完成」）
+ *  - 按鈕樣式的單選（display "buttons"）：點了就走；選項帶 action（close／open_registration）時呼叫 onAction 並收掉畫面，不再往下走
  */
 var BBSurveyUI = (function () {
   "use strict";
@@ -99,6 +102,23 @@ var BBSurveyUI = (function () {
     ".ritem.drag{opacity:.5}.rnum{flex:none;width:18px;color:#fb7299;font-weight:700;text-align:center}.rtext{flex:1}" +
     ".rbtn{flex:none;width:30px;height:30px;border:1px solid #e3e5e7;border-radius:6px;background:#fff;color:#61666d;font:inherit;cursor:pointer}.rbtn[disabled]{opacity:.35;cursor:default}" +
     ".pad{height:14px}" +
+    // 題目的長說明（白名單 HTML：段落、標題、清單、表格、粗體、https 連結）
+    ".desc{margin:-4px 0 14px;font-size:14px;line-height:1.6;color:#3c4048;overflow-wrap:anywhere}" +
+    ".desc>:first-child{margin-top:0}.desc>:last-child{margin-bottom:0}.field .desc{margin:0 0 8px;font-size:13px}" +
+    ".desc p,.desc ul,.desc ol,.desc table,.desc blockquote{margin:0 0 10px}" +
+    ".desc h1,.desc h2,.desc h3,.desc h4{margin:14px 0 6px;font-size:15px;line-height:1.4;color:#18191c}" +
+    ".desc ul,.desc ol{padding-left:22px}.desc li{margin:2px 0}" +
+    ".desc b,.desc strong{color:#18191c}.desc a{color:#e85c86;text-decoration:underline;cursor:pointer}" +
+    ".desc code{padding:1px 4px;border-radius:4px;background:#f1f2f3;font:12px/1.5 ui-monospace,Consolas,monospace}" +
+    ".desc blockquote{padding:8px 12px;border-left:3px solid #fb7299;border-radius:0 6px 6px 0;background:#fff7f9}" +
+    ".desc hr{margin:12px 0;border:0;border-top:1px solid #e3e5e7}" +
+    ".desc table{width:100%;border-collapse:collapse;font-size:13px}" +
+    ".desc th,.desc td{padding:6px 8px;border:1px solid #e3e5e7;text-align:left;vertical-align:top}" +
+    ".desc th{background:#fff7f9;font-weight:600;color:#18191c}.desc tbody tr:nth-child(even) td{background:#fafbfc}" +
+    // 按鈕樣式的單選：一排粉色外框的按鈕，點了就走
+    ".bts{display:flex;flex-direction:column;gap:8px}" +
+    ".bt{box-sizing:border-box;width:100%;padding:11px 14px;border:1px solid #fb7299;border-radius:8px;background:#fff;color:#e85c86;font:inherit;font-weight:600;text-align:center;cursor:pointer}" +
+    ".bt:hover{background:#fff7f9}.bt.on{background:#ffecf1}.bt:focus-visible{outline:2px solid #fb7299;outline-offset:2px}" +
     // 在擴充的單獨視窗裡（公告開的問卷，survey-window.html）：沒有遮罩，卡片填滿視窗（視窗本身就是框）
     ".ov.win{position:static;padding-top:0;background:transparent}.ov.win .card{width:100%;max-height:none;border-radius:0;box-shadow:none}";
 
@@ -137,10 +157,33 @@ var BBSurveyUI = (function () {
     return b;
   }
 
+  // description 裡的 {endsAt}：問卷的結束日，照介面語言寫。endsAt 是結束的那一刻（那一刻起就不能填），顯示前一毫秒所在的那一天。
+  // 伺服器沒帶 endsAt（還沒支援）就原樣留下：空白會讓句子變得看不出少了什麼，留著在預覽與測試時一眼看得出來
+  var DATE_LOCALES = { zh_TW: "zh-TW", zh_HK: "zh-HK", zh_CN: "zh-CN", en: "en", ja: "ja", ko: "ko" };
+  function fillEndsAt(html, endsAt, lang) {
+    if (typeof endsAt !== "number" || !isFinite(endsAt) || html.indexOf("{endsAt}") < 0) return html;
+    var day = "";
+    try { day = new Date(endsAt - 1).toLocaleDateString(DATE_LOCALES[lang] || "en", { year: "numeric", month: "long", day: "numeric" }); } catch (e) { return html; }
+    return html.split("{endsAt}").join(day.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
+  }
+  // 題目的長說明：白名單重建（html-sanitize.js）。沒載入它的地方（例如舊的預覽頁）只放純文字，絕不直接塞 innerHTML
+  function renderDescription(q, def, lang, parent) {
+    var html = Core.pick(q.description, lang);
+    if (!html) return;
+    var d = el("div", "desc");
+    html = fillEndsAt(html, def.endsAt, lang);
+    var sanitizer = typeof window !== "undefined" && window.HtmlSanitize;
+    if (sanitizer && typeof sanitizer.render === "function") sanitizer.render(html, d);
+    else d.textContent = new DOMParser().parseFromString(html, "text/html").body.textContent || "";
+    parent.appendChild(d);
+  }
+
   // opts：{ def, answers, order: { <題目 id>: [選項 id…] }, lang, ui:{…（closedNotice：關掉後的提示）}, promptText, showConsent,
   //         onAnswer(answers)→Promise, onSubmit(answers,{telemetryConsent})→Promise<{ok}>, onPage({ page, question, ms }), onClose({ byUser, page }),
   //         ended（只顯示「問卷已經結束」一句話）, inWindow（擴充的單獨視窗：不畫遮罩、卡片填滿）,
-  //         onGone()（畫面整個收掉的那一刻：成功動畫、關掉後的提示、「已經結束」都結束之後；視窗版用它關視窗）}
+  //         onGone()（畫面整個收掉的那一刻：成功動畫、關掉後的提示、「已經結束」都結束之後；視窗版用它關視窗）,
+  //         onAction({ action, answers, page })（按了帶 action 的按鈕：呼叫端負責記下關掉、送出答案、執行動作；畫面這邊只收掉，
+  //           onClose 照樣呼叫一次但 byUser 是 false，免得呼叫端再記一次關掉）}
   function open(opts) {
     if (lingering) lingering();
     var def = opts.def, lang = opts.lang, ui = opts.ui || {};
@@ -306,12 +349,14 @@ var BBSurveyUI = (function () {
       return out.every(Boolean) ? out : opts2;
     }
 
-    // 每一頁的按鈕列：上一題（第一頁不能按）＋下一題／送出（最後一頁）。canNext()：現在能不能按下一題
+    // 每一頁的按鈕列：上一題（第一頁不能按）＋下一題／送出（最後一頁）。canNext()：現在能不能按下一題；
+    // canNext 是 null：只有上一題（按鈕樣式的單選，按鈕本身就是往下走）
     function footer(canNext, onNext) {
       var foot = el("div", "foot");
       var back = button("btn", ui.prev || "Back", goPrev);
       back.disabled = pageIndex(Core.pagesOf(def, answers), pageKey) <= 0;
       foot.appendChild(back);
+      if (!canNext) { slot.appendChild(foot); return { next: null, refresh: function () {} }; }
       var next = button("btn pri", "", onNext || function () { persist(); goNext(); });
       function refresh() {
         next.textContent = isLastPage() ? (ui.submit || "Submit") : (ui.next || "Next");
@@ -331,16 +376,60 @@ var BBSurveyUI = (function () {
       layout(true);
       pageStart = Date.now();
       var q = page[0];
-      if (page.length === 1 && (q.type === "single" || q.type === "multi")) renderChoice(q);
+      if (page.length === 1 && q.type === "info") renderInfo(q);
+      else if (page.length === 1 && q.type === "single" && q.display === "buttons") renderButtons(q);
+      else if (page.length === 1 && (q.type === "single" || q.type === "multi")) renderChoice(q);
       else if (page.length === 1 && (q.type === "rating" || q.type === "nps")) renderScale(q);
       else if (page.length === 1 && q.type === "number") renderNumber(q);
       else if (page.length === 1 && q.type === "rank") renderRank(q);
       else renderFields(page);
     }
 
+    function heading(q) {
+      box.appendChild(el("p", "q", Core.pick(q.text, lang)));
+      renderDescription(q, def, lang, box);
+    }
+
+    // ---- 說明頁：題目文字＋說明，只有「下一題」（最後一頁是「完成」，按了送出）----
+    function renderInfo(q) {
+      heading(q);
+      var last = isLastPage();
+      var nav = footer(function () { return true; }, function () {
+        if (!last) return goNext();
+        nav.next.disabled = true;
+        finish(nav.next, null);
+      });
+      if (last) nav.next.textContent = ui.finish || ui.submit || "Done";
+    }
+
+    // ---- 按鈕樣式的單選：點了就走。帶 action 的按鈕收掉問卷、交給呼叫端（onAction）；沒帶的照流程圖往下（最後一題就送出）----
+    function renderButtons(q) {
+      heading(q);
+      var list = el("div", "bts");
+      ordered(q).forEach(function (o) {
+        list.appendChild(button("bt" + (answers[q.id] === o.id ? " on" : ""), Core.pick(o.text, lang), function () {
+          answers[q.id] = o.id;
+          // resolve() 只下發白名單裡的 action；這裡再擋一次，不認得的一律當成沒有 action
+          if (Core.ACTIONS.indexOf(o.action) >= 0) return act(o.action);
+          persist();
+          goNext();
+        }));
+      });
+      box.appendChild(list);
+      footer(null);
+    }
+    function act(action) {
+      prune();
+      var info = { action: action, answers: clone(answers), page: currentPageNumber() };
+      leavePage();
+      report({ byUser: false, page: info.page, action: action });
+      if (opts.onAction) { try { opts.onAction(info); } catch (e) {} }
+      if (action === "close") closedNotice(); else teardown();
+    }
+
     // ---- 單選、複選（可設最多選幾個；選了「其他」出現說明框）----
     function renderChoice(q) {
-      box.appendChild(el("p", "q", Core.pick(q.text, lang)));
+      heading(q);
       var list = el("div", "opts");
       var multi = q.type === "multi";
       var fresh = !Core.hasAnswer(answers[q.id]); // 進到這一題時還沒有答案：單選題點了就自動進下一題
@@ -416,7 +505,7 @@ var BBSurveyUI = (function () {
 
     // ---- 評分（1–5，星星或數字）、推薦分數（0–10）----
     function renderScale(q) {
-      box.appendChild(el("p", "q", Core.pick(q.text, lang)));
+      heading(q);
       var nps = q.type === "nps", stars = !nps && !(q.scale && q.scale.style === "number");
       var lo = nps ? 0 : 1, hi = nps ? 10 : 5;
       var fresh = !Core.hasAnswer(answers[q.id]);
@@ -454,7 +543,7 @@ var BBSurveyUI = (function () {
 
     // ---- 數字（範圍、間隔、單位）----
     function renderNumber(q) {
-      box.appendChild(el("p", "q", Core.pick(q.text, lang)));
+      heading(q);
       var r = q.range || {};
       var line = el("div", "numrow");
       var inp = document.createElement("input");
@@ -491,7 +580,7 @@ var BBSurveyUI = (function () {
 
     // ---- 排序（拖曳；手機與鍵盤用上移／下移）。作答＝目前的順序 ----
     function renderRank(q) {
-      box.appendChild(el("p", "q", Core.pick(q.text, lang)));
+      heading(q);
       var opts2 = ordered(q), byId = {};
       opts2.forEach(function (o) { byId[o.id] = o; });
       var cur = Array.isArray(answers[q.id]) && answers[q.id].length === opts2.length && answers[q.id].every(function (id) { return byId[id]; })
@@ -539,6 +628,7 @@ var BBSurveyUI = (function () {
       page.forEach(function (q) {
         var f = el("div", "field");
         f.appendChild(el("label", "", Core.pick(q.text, lang))); // 「（選填）」已經在伺服器下發的題目文字裡
+        renderDescription(q, def, lang, f);
         var inp;
         if (q.type === "email") { inp = document.createElement("input"); inp.type = "email"; inp.autocomplete = "email"; inp.maxLength = Core.LIMITS.email; inp.placeholder = "name@example.com"; }
         else if (q.type === "text") { inp = document.createElement("input"); inp.type = "text"; inp.maxLength = q.maxLength || Core.LIMITS.text; }

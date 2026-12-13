@@ -398,6 +398,10 @@ function openSurveyWindow(surveyId) {
   // 高度：7 個選項＋兩行題目的頁面不用在卡片裡捲動；更長的題目照樣可以捲
   openExtWindow(chrome.runtime.getURL("survey-window.html") + "?id=" + surveyId, 500, 880);
 }
+// 登記視窗：問卷裡帶 open_registration 的按鈕按下去時開（BB_SURVEY_ACTION）。視窗還沒做，先只記一行
+function openRegistrationWindow() {
+  console.info("[BiBoost] open_registration");
+}
 // 帳號視窗只留一個：先關掉所有開著的帳號頁（包括結帳頁「查看帳號」開的分頁），再開新的。
 // 同時開兩個時，各自的重新驗證會互相蓋掉登入流程的 state。
 // 排隊執行：同時來兩個請求時，後一個等前一個的視窗開好再把它關掉，不會各開一個。
@@ -663,6 +667,14 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === "BB_SURVEY_SUBMIT") { BBSurvey.submit(msg).then(sendResponse); return true; }
   if (msg.type === "BB_SURVEY_PAGE") { BBSurvey.pageEvent(msg).then(sendResponse); return true; }
   if (msg.type === "BB_SURVEY_CLOSED") { BBSurvey.closed(msg).then(sendResponse); return true; }
+  // 問卷的按鈕動作：survey.js 確認是這份問卷真的有的按鈕、記下關掉之後才執行（白名單以外的一律不做）
+  if (msg.type === "BB_SURVEY_ACTION") {
+    BBSurvey.act(msg).then(function (r) {
+      if (r.ok && r.action === "open_registration") openRegistrationWindow();
+      sendResponse(r);
+    });
+    return true;
+  }
   if (msg.type === "BB_SURVEY_FLUSH") { BBSurvey.flushEvents({ keepalive: true }).then(function () { sendResponse({ ok: true }); }); return true; }
   if (msg.type === "BB_SURVEY_OPEN_FROM_ANNOUNCEMENT") { openSurveyFromAnnouncement(msg.surveyId, "announcement"); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_OPEN_ANNOUNCEMENT_WINDOW") { openAnnouncementWindow(msg.id); sendResponse({ ok: true }); return true; }

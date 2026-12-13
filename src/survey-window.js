@@ -11,7 +11,7 @@ var SURVEY_WINDOW_ID_RE = /^[a-z0-9][a-z0-9-]{1,47}$/; // 同 survey-core.js 的
 var SURVEY_UI_KEYS = {
   next: "surveyNext", prev: "surveyPrev", skipSubmit: "surveySkipSubmit", submit: "surveySubmit", thanks: "surveyThanks",
   ended: "surveyEnded", close: "surveyClose", consent: "surveyTelemetryConsent", fail: "surveyFail", badEmail: "surveyBadEmail",
-  moveUp: "surveyMoveUp", moveDown: "surveyMoveDown", closedNotice: "surveyClosedNotice"
+  moveUp: "surveyMoveUp", moveDown: "surveyMoveDown", closedNotice: "surveyClosedNotice", finish: "surveyFinish"
 };
 
 // 問卷的語言代碼（zh_TW、zh_HK、zh_CN、en、ja、ko）
@@ -55,7 +55,7 @@ function startSurveyWindow(surveyId) {
   if (!SURVEY_WINDOW_ID_RE.test(surveyId || "")) return Promise.resolve(notice(ui.ended));
   return sendBg({ type: "BB_SURVEY_BEGIN", entry: "announcement", surveyId: surveyId, lang: lang }).then(function (r) {
     if (!r || !r.ok) return notice(r && r.reason === "ended" ? ui.ended : ui.fail);
-    var def = r.def, chain = Promise.resolve();
+    var def = r.def, chain = Promise.resolve(), acting = null;
     var base = { surveyId: def.id, entry: r.entry || "announcement", lang: lang };
     var prompt = def.prompt && (def.prompt.announcement || def.prompt.invite);
     var title = BBSurveyCore.pick(def.title, lang);
@@ -74,8 +74,13 @@ function startSurveyWindow(surveyId) {
       },
       onPage: function (info) { sendBg(Object.assign({ type: "BB_SURVEY_PAGE", page: info.page, question: info.question, ms: info.ms }, base)); },
       onClose: function (info) { if (info && info.byUser) sendBg(Object.assign({ type: "BB_SURVEY_CLOSED", page: info.page }, base)); },
-      // 畫面收掉（成功動畫、關掉後的提示都結束）才關視窗；送出中的請求由背景處理，不受視窗關閉影響
-      onGone: closeWindow
+      // 按了帶 action 的按鈕：背景記下關掉、送出這次的答案、執行動作（排在已經送出的作答後面，免得互相蓋掉）
+      onAction: function (info) {
+        chain = acting = chain.then(function () { return sendBg(Object.assign({ type: "BB_SURVEY_ACTION", action: info.action, answers: info.answers, page: info.page }, base)); });
+      },
+      // 畫面收掉（成功動畫、關掉後的提示都結束）才關視窗；已經交給背景的請求不受視窗關閉影響。
+      // 按了帶 action 的按鈕時畫面馬上收掉，那則訊息可能還排在前一題的作答後面：等它交出去再關
+      onGone: function () { if (acting) acting.then(closeWindow, closeWindow); else closeWindow(); }
     });
   });
 }
