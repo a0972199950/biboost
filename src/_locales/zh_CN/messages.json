@@ -506,6 +506,9 @@
   "resetAllBtn": {
     "message": "恢复原始设置"
   },
+  "contactSupport": {
+    "message": "联系客服"
+  },
   "resetAllTitle": {
     "message": "恢复原始设置？"
   },

@@ -506,6 +506,9 @@
   "resetAllBtn": {
     "message": "초기 설정으로 복원"
   },
+  "contactSupport": {
+    "message": "고객 지원 문의"
+  },
   "resetAllTitle": {
     "message": "초기 설정으로 복원할까요?"
   },
