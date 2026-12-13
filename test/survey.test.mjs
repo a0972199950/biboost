@@ -1934,19 +1934,21 @@ const DEF_REG = {
 };
 
 describe("問卷：只給還沒登記的人（unregisteredOnly）", () => {
-  const login = { cloudAccount: { api: API, token: "tok", email: "a@b.c" } };
-  test("自動出現：沒登入、登入但沒有登記紀錄、登入的是別的 API → 出現；登入而且登記過 → 不出現（none）", async () => {
+  const login = { cloudAccount: { api: API, token: "tok", email: "A@b.c" } };
+  const claimed = { status: "claimed", at: 1, api: API, email: "a@b.c" };
+  test("自動出現：沒登入、登入但沒有登記紀錄、登入的是別的 API、登記紀錄是別的帳號（或沒記帳號的舊格式）→ 出現；這個帳號登記過 → 不出現（none）", async () => {
     for (const storage of [{}, login, { ...login, freeRegistration: { status: "pending" } },
-      { cloudAccount: { api: "https://api-staging.biboost.app", token: "tok" }, freeRegistration: { status: "claimed", at: 1 } }]) {
+      { cloudAccount: { api: "https://api-staging.biboost.app", token: "tok", email: "a@b.c" }, freeRegistration: claimed },
+      { ...login, freeRegistration: { ...claimed, email: "other@b.c" } }, { ...login, freeRegistration: { status: "claimed", at: 1 } }]) {
       const t = bootBg({ surveys: [DEF_REG], storage });
       assert.equal((await t.begin("invite")).ok, true, JSON.stringify(storage));
       t.env.close();
     }
-    const t = bootBg({ surveys: [DEF_REG, DEF_B], storage: { ...login, freeRegistration: { status: "claimed", at: 1 } } });
+    const t = bootBg({ surveys: [DEF_REG, DEF_B], storage: { ...login, freeRegistration: claimed } });
     const r = await t.begin("invite");
     assert.equal(r.def.id, "sample-b", "登記過：只剩其他問卷");
     t.env.close();
-    const t2 = bootBg({ surveys: [DEF_REG], storage: { ...login, freeRegistration: { status: "claimed", at: 1 } } });
+    const t2 = bootBg({ surveys: [DEF_REG], storage: { ...login, freeRegistration: claimed } });
     assert.equal((await t2.begin("invite")).reason, "none");
     await t2.env.settle(20);
     assert.deepEqual(plain(t2.posted("/v2/surveys/triggers")), [{ trigger: "invite", result: "none" }]);

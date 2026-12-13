@@ -238,12 +238,13 @@ var BBSurvey = (function () {
   function handled(st) { return !!(st && (st.closedAt || st.doneAt)); }
 
   // 有沒有登記（unregisteredOnly 的問卷用）：登入中（cloudAccount 有 token、是目前 API 的，同 cloud.js 的 account()）
-  // 而且登記視窗寫了 freeRegistration = { status: "claimed", at }。沒登入、沒有這個 key 都算還沒登記
+  // 而且登記視窗替這個帳號寫了 freeRegistration = { status: "claimed", at, api, email }（api 與 email〔小寫〕都要跟目前的登入一樣，換了帳號就不算）。
+  // 沒登入、沒有這個 key、登入沒有 email 都算還沒登記
   function isRegistered() {
     return Promise.all([get(["cloudAccount", REG_KEY]), api()]).then(function (arr) {
       var acc = arr[0].cloudAccount, reg = arr[0][REG_KEY];
-      if (!acc || !acc.token || acc.api !== arr[1]) return false;
-      return !!reg && reg.status === "claimed";
+      if (!acc || !acc.token || acc.api !== arr[1] || !acc.email) return false;
+      return !!reg && reg.status === "claimed" && reg.api === acc.api && reg.email === String(acc.email).toLowerCase();
     });
   }
 
