@@ -25,6 +25,7 @@ function boot({ id = "sample-survey", begin, submit, uiLanguage } = {}) {
     if (msg.type === "BB_SURVEY_PAGE" || msg.type === "BB_SURVEY_CLOSED") { respond({ ok: true }); return true; }
   });
   ["i18n.js", "common.js", "survey-core.js", "survey-ui.js", "survey-window.js"].forEach((f) => env.load(f));
+  env.internals("survey-ui").setRequireTrusted(false); // jsdom 的 .click() 一律是 untrusted
   const root = () => { const h = env.document.querySelector("[data-bb-survey]"); return h && h.shadowRoot; };
   const fire = (ms) => { const hit = Array.from(timers.entries()).filter(([, x]) => x.ms === ms); hit.forEach(([k, x]) => { timers.delete(k); x.fn(); }); return hit.length; };
   const sent = (type) => env.runtimeMessages.filter((m) => m.type === type);

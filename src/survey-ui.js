@@ -10,6 +10,8 @@
  *  - 選項順序照 opts.order（隨機排序的題目由背景第一次顯示時決定、存在草稿）
  *  - 離開每一頁時回報停留時間（onPage）；關閉時告訴呼叫端是不是使用者按 × 或 Esc（onClose）
  *  - 送出成功：打勾動畫＋「謝謝」約 1.4 秒後自動關。問卷畫面上按 × 或 Esc：立刻 onClose，再顯示「不會再出現、可以從公告找回」8 秒後自動關
+ *  - 只認真人的操作：B 站頁面上的程式找得到 open shadow root，可以對按鈕 .click() 或送假的 Esc，所以所有按鈕、選項與 Esc 都忽略 isTrusted 為 false 的事件
+ *    （鍵盤的 Enter／空白鍵、螢幕閱讀器產生的點擊是 trusted，照常可用）
  *  - 題目、選項、說明文字全部用 textContent 放（內容來自伺服器，不當成 HTML）。
  *    唯一的例外是題目的 description（長說明）：用 html-sanitize.js 的白名單重建（不跑 script、不載圖片、只留 https 連結），{endsAt} 換成結束日
  *  - 說明頁（info）：只有題目文字與說明，按「下一題」（最後一頁是「完成」）
@@ -153,20 +155,26 @@ var BBSurveyUI = (function () {
     if (text != null) e.textContent = text;
     return e;
   }
+  // 只認真人的點擊與按鍵（見檔頭）。測試台用 jsdom 的 .click()（一律是 untrusted），由 test seam 關掉這個檢查
+  var requireTrusted = true;
+  function trusted(e) { return !requireTrusted || !!(e && e.isTrusted); }
   function button(cls, text, onClick) {
     var b = el("button", cls, text);
     b.type = "button";
-    if (onClick) b.addEventListener("click", onClick);
+    if (onClick) b.addEventListener("click", function (e) { if (trusted(e)) onClick(); });
     return b;
   }
 
-  // description 裡的 {endsAt}：問卷的結束日，照介面語言寫。endsAt 是結束的那一刻（那一刻起就不能填），顯示前一毫秒所在的那一天。
+  // description 裡的 {endsAt}：問卷結束的那一刻，用使用者當地的時區寫成日期＋時間（照介面語言的格式，跟登記視窗同一個寫法）。
+  // 只寫日期的話，跨時區會差一天（台北 1/16 00:00 結束，日本使用者在當地 1/16 01:00 就關了）
   // 伺服器沒帶 endsAt（還沒支援）就原樣留下：空白會讓句子變得看不出少了什麼，留著在預覽與測試時一眼看得出來
   var DATE_LOCALES = { zh_TW: "zh-TW", zh_HK: "zh-HK", zh_CN: "zh-CN", en: "en", ja: "ja", ko: "ko" };
   function fillEndsAt(html, endsAt, lang) {
     if (typeof endsAt !== "number" || !isFinite(endsAt) || html.indexOf("{endsAt}") < 0) return html;
     var day = "";
-    try { day = new Date(endsAt - 1).toLocaleDateString(DATE_LOCALES[lang] || "en", { year: "numeric", month: "long", day: "numeric" }); } catch (e) { return html; }
+    try {
+      day = new Intl.DateTimeFormat(DATE_LOCALES[lang] || "en", { year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(endsAt);
+    } catch (e) { return html; }
     return html.split("{endsAt}").join(day.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"));
   }
   // 題目的長說明：白名單重建（html-sanitize.js）。沒載入它的地方（例如舊的預覽頁）只放純文字，絕不直接塞 innerHTML
@@ -232,7 +240,7 @@ var BBSurveyUI = (function () {
 
     // 輸入框裡打字不要觸發 B 站的快捷鍵（事件穿過 Shadow DOM 時目標會變成 host，B 站分辨不出是輸入框）
     ["keydown", "keyup", "keypress"].forEach(function (ev) { host.addEventListener(ev, function (e) { e.stopPropagation(); }); });
-    function onKey(e) { if (e.key === "Escape") { e.stopPropagation(); close(true); } }
+    function onKey(e) { if (e.key === "Escape" && trusted(e)) { e.stopPropagation(); close(true); } }
     window.addEventListener("keydown", onKey, true);
 
     // byUser：按 × 或 Esc。問卷畫面上按的才算「關掉」（成功動畫、問卷已經結束、關掉後的提示上按不算）。
@@ -457,7 +465,8 @@ var BBSurveyUI = (function () {
         var b = button("opt " + (multi ? "multi" : "single") + (Core.asArray(answers[q.id]).indexOf(o.id) >= 0 ? " on" : ""));
         b.appendChild(el("span", "mark"));
         b.appendChild(el("span", "", Core.pick(o.text, lang)));
-        b.addEventListener("click", function () {
+        b.addEventListener("click", function (e) {
+          if (!trusted(e)) return;
           if (multi) {
             var set = Core.asArray(answers[q.id]).slice(), at = set.indexOf(o.id);
             if (at >= 0) set.splice(at, 1); else set.push(o.id);
@@ -765,6 +774,6 @@ var BBSurveyUI = (function () {
   var api = { open: open, pick: Core.pick, pagesOf: Core.pagesOf, isVisible: Core.isVisible, CSS: CSS, SUCCESS_MS: SUCCESS_MS, CLOSED_NOTICE_MS: CLOSED_NOTICE_MS };
   globalThis.BBSurveyUI = api; // 後台的預覽頁用 import 載入（模組裡的 var 不會變成全域）
   // Test seam: only the unit-test harness (test/helpers/load.mjs) defines __BCS_TEST__.
-  if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") globalThis.__BCS_TEST__.register("survey-ui", api);
+  if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") globalThis.__BCS_TEST__.register("survey-ui", Object.assign({}, api, { setRequireTrusted: function (v) { requireTrusted = !!v; } }));
   return api;
 })();

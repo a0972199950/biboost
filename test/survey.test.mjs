@@ -692,6 +692,7 @@ function bootUi(extra = {}) {
   env.window.clearTimeout = (id) => { timers.delete(id); };
   const fire = (ms) => { const hit = Array.from(timers.entries()).filter(([, x]) => x.ms === ms); hit.forEach(([id, x]) => { timers.delete(id); x.fn(); }); return hit.length; };
   env.load("survey-core.js").load("survey-ui.js");
+  env.internals("survey-ui").setRequireTrusted(false); // jsdom 的 .click() 一律是 untrusted
   const log = { answers: [], submits: [], closed: 0, infos: [] };
   const open = (o = {}) => env.window.BBSurveyUI.open({
     def: DEF, answers: {}, lang: "en", ui: UI, promptText: "PROMPT", showConsent: false,
@@ -1308,6 +1309,7 @@ function bootPage({ url = "https://www.bilibili.com/", storage = {}, begin, now 
     }
   });
   env.load("survey-core.js").load("survey-ui.js").load("survey-page.js");
+  env.internals("survey-ui").setRequireTrusted(false); // jsdom 的 .click() 一律是 untrusted
   const P = env.internals("survey-page");
   const find = (ms) => Array.from(timers.entries()).filter(([, t]) => t.ms === ms);
   const fire = (ms) => { const hit = find(ms); hit.forEach(([id, t]) => { timers.delete(id); t.fn(); }); return hit.length; };
@@ -1613,6 +1615,7 @@ describe("survey-page.js：語言與介面文字", () => {
     for (const [ui, want] of [["ja", "ja"], ["ko-KR", "ko"], ["zh-TW", "zh_TW"], ["zh-CN", "zh_CN"], ["zh-HK", "zh_HK"], ["fr", "en"]]) {
       const env = createEnv({ url: "https://www.bilibili.com/", uiLanguage: ui });
       env.load("survey-core.js").load("survey-ui.js").load("survey-page.js");
+      env.internals("survey-ui").setRequireTrusted(false); // jsdom 的 .click() 一律是 untrusted
       assert.equal(env.internals("survey-page").detectLang("auto"), want, ui);
       env.close();
     }
@@ -2032,6 +2035,40 @@ describe("survey-ui.js：題目說明、說明頁、按鈕", () => {
     assert.deepEqual(Array.from(pair[0].children).map((x) => x.className + ">" + x.firstChild.tagName + x.textContent), ["tcol>TABLEL", "tcol>TABLER"]);
     assert.deepEqual(Array.from(d.children).map((x) => x.tagName), ["P", "DIV", "P", "TABLE"]);
     assert.match(t.env.window.BBSurveyUI.CSS, /\.desc \.tables\{display:flex;flex-wrap:wrap/);
+    t.env.close();
+  });
+  test("{endsAt} 寫成當地的日期＋時間（照介面語言的格式，不減一毫秒）", () => {
+    const def = JSON.parse(JSON.stringify(DEF_REG));
+    def.endsAt = new Date(2027, 0, 16).getTime(); // 當地 2027-01-16 00:00
+    def.questions[0].description = L("<p>until {endsAt}</p>");
+    for (const [lang, want] of [["en", "until 1/16/2027, 00:00"], ["ja", "until 2027/1/16 00:00"], ["zh_TW", "until 2027/1/16 00:00"]]) {
+      const t = bootUi();
+      t.env.load("html-sanitize.js");
+      t.open({ def, ui: UI2, lang });
+      assert.equal(t.q(".desc").textContent, want, lang);
+      t.env.close();
+    }
+  });
+  test("只認真人的操作：程式對按鈕、選項 .click() 或送假的 Esc 都不會作答、往下走、關掉或執行動作", () => {
+    const t = bootUi();
+    t.env.internals("survey-ui").setRequireTrusted(true);
+    const acts = [];
+    const first = t.open({ def: DEF_REG, ui: UI2, onAction: (a) => acts.push(a.action) });
+    t.btn("NEXT").click();
+    assert.match(t.text(), /intro\?/, "下一題沒反應");
+    t.esc();
+    t.q(".x").click();
+    assert.equal(t.log.closed, 0, "× 與 Esc 沒反應");
+    first.close(false);
+    const second = t.open({ def: DEF_REG, ui: UI2, answers: { choose: "learn" }, onAction: (a) => acts.push(a.action) });
+    t.btn("reg2").click();
+    assert.deepEqual(acts, [], "有動作的按鈕沒反應");
+    assert.equal(t.hosts(), 1);
+    second.close(false);
+    t.open({ ui: UI2 });
+    t.qa(".opt")[0].click();
+    assert.equal(t.qa(".opt.on").length, 0, "選項沒被選");
+    assert.deepEqual(t.log.answers, []);
     t.env.close();
   });
   test("沒載入 html-sanitize.js：說明只放純文字；伺服器沒帶 endsAt 時 {endsAt} 原樣留下", () => {
