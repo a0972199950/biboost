@@ -115,6 +115,9 @@ var BBSurveyUI = (function () {
     ".desc table{width:100%;border-collapse:collapse;font-size:13px}" +
     ".desc th,.desc td{padding:6px 8px;border:1px solid #e3e5e7;text-align:left;vertical-align:top}" +
     ".desc th{background:#fff7f9;font-weight:600;color:#18191c}.desc tbody tr:nth-child(even) td{background:#fafbfc}" +
+    // 相鄰的表格（renderDescription 包進 .tables）左右等寬並排、上緣對齊；內容區窄於兩個 170px 加間距時換成上下排
+    ".desc .tables{display:flex;flex-wrap:wrap;align-items:flex-start;gap:10px 12px;margin:0 0 10px}" +
+    ".desc .tables>.tcol{flex:1 1 170px;min-width:0}.desc .tables table{margin:0}" +
     // 按鈕樣式的單選：一排粉色外框的按鈕，點了就走
     ".bts{display:flex;flex-direction:column;gap:8px}" +
     ".bt{box-sizing:border-box;width:100%;padding:11px 14px;border:1px solid #fb7299;border-radius:8px;background:#fff;color:#e85c86;font:inherit;font-weight:600;text-align:center;cursor:pointer}" +
@@ -173,9 +176,25 @@ var BBSurveyUI = (function () {
     var d = el("div", "desc");
     html = fillEndsAt(html, def.endsAt, lang);
     var sanitizer = typeof window !== "undefined" && window.HtmlSanitize;
-    if (sanitizer && typeof sanitizer.render === "function") sanitizer.render(html, d);
+    if (sanitizer && typeof sanitizer.render === "function") { sanitizer.render(html, d); groupTables(d); }
     else d.textContent = new DOMParser().parseFromString(html, "text/html").body.textContent || "";
     parent.appendChild(d);
+  }
+  // 相鄰的表格（中間只隔空白）包進 <div class="tables">、每個表格各包一層 <div class="tcol">，由 CSS 左右並排。
+  // 白名單不收 style，所以版面只能在這裡決定；表格本身不當 flex 項目（各瀏覽器對 table 的 flex 寬度處理不一），由外層 div 分寬度
+  function groupTables(root) {
+    Array.prototype.slice.call(root.querySelectorAll("table")).forEach(function (t) {
+      if (t.parentNode.className === "tcol") return;
+      var run = [t], n = t.nextSibling;
+      while (n && (n.nodeType === 3 && !n.nodeValue.trim() || n.nodeType === 1 && n.tagName === "TABLE")) {
+        if (n.nodeType === 1) run.push(n);
+        n = n.nextSibling;
+      }
+      if (run.length < 2) return;
+      var box = el("div", "tables");
+      t.parentNode.insertBefore(box, t);
+      run.forEach(function (x) { box.appendChild(el("div", "tcol")).appendChild(x); });
+    });
   }
 
   // opts：{ def, answers, order: { <題目 id>: [選項 id…] }, lang, ui:{…（closedNotice：關掉後的提示）}, promptText, showConsent,

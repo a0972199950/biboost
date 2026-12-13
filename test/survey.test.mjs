@@ -2018,6 +2018,20 @@ describe("survey-ui.js：題目說明、說明頁、按鈕", () => {
     assert.equal(t.env.window.__pwned, undefined);
     t.env.close();
   });
+  test("相鄰的兩個表格包在一起左右並排（窄時換行）；單獨的表格不包", () => {
+    const t = bootUi();
+    t.env.load("html-sanitize.js");
+    const def = JSON.parse(JSON.stringify(DEF_REG));
+    def.questions[0].description = L("<p>a</p><table><tr><th>L</th></tr></table>\n<table><tr><th>R</th></tr></table><p>b</p><table><tr><td>alone</td></tr></table>");
+    t.open({ def, ui: UI2 });
+    const d = t.q(".desc");
+    const pair = d.querySelectorAll(".tables");
+    assert.equal(pair.length, 1);
+    assert.deepEqual(Array.from(pair[0].children).map((x) => x.className + ">" + x.firstChild.tagName + x.textContent), ["tcol>TABLEL", "tcol>TABLER"]);
+    assert.deepEqual(Array.from(d.children).map((x) => x.tagName), ["P", "DIV", "P", "TABLE"]);
+    assert.match(t.env.window.BBSurveyUI.CSS, /\.desc \.tables\{display:flex;flex-wrap:wrap/);
+    t.env.close();
+  });
   test("沒載入 html-sanitize.js：說明只放純文字；伺服器沒帶 endsAt 時 {endsAt} 原樣留下", () => {
     const t = bootUi();
     const def = { ...DEF_REG };
