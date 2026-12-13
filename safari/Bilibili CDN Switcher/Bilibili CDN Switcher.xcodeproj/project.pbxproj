@@ -20,6 +20,7 @@
 		2B5E0000000000000000001B /* background-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000B /* background-extras.js */; };
 		2B5E0000000000000000001C /* page-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000C /* page-extras.js */; };
 		2B5E0000000000000000001D /* page-relay.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000D /* page-relay.js */; };
+		2B5E0000000000000000001E /* registration.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000E /* registration.js */; };
 		2B5E00000000000000000021 /* account.html in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000001 /* account.html */; };
 		2B5E00000000000000000022 /* account.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000002 /* account.js */; };
 		2B5E00000000000000000023 /* checkout.html in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E00000000000000000003 /* checkout.html */; };
@@ -33,6 +34,7 @@
 		2B5E0000000000000000002B /* background-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000B /* background-extras.js */; };
 		2B5E0000000000000000002C /* page-extras.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000C /* page-extras.js */; };
 		2B5E0000000000000000002D /* page-relay.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000D /* page-relay.js */; };
+		2B5E0000000000000000002E /* registration.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E0000000000000000000E /* registration.js */; };
 		2B5DF5D43066315800949CE2 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B5DF5D33066315800949CE2 /* AppDelegate.swift */; };
 		2B5DF5D63066315800949CE2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B5DF5D53066315800949CE2 /* SceneDelegate.swift */; };
 		2B5DF5D93066315800949CE2 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 2B5DF5D73066315800949CE2 /* LaunchScreen.storyboard */; };
@@ -99,6 +101,8 @@
 		2B5E71A0C4D8F3B5E6A19C15 /* survey-page.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E71A0C4D8F3B5E6A19C12 /* survey-page.js */; };
 		2B5E71A0C4D8F3B5E6A19C32 /* survey-window.html in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E71A0C4D8F3B5E6A19C30 /* survey-window.html */; };
 		2B5E71A0C4D8F3B5E6A19C33 /* survey-window.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E71A0C4D8F3B5E6A19C31 /* survey-window.js */; };
+		3C6F82B1D5E9A4C6F7B2AD42 /* register.html in Resources */ = {isa = PBXBuildFile; fileRef = 3C6F82B1D5E9A4C6F7B2AD40 /* register.html */; };
+		3C6F82B1D5E9A4C6F7B2AD43 /* register.js in Resources */ = {isa = PBXBuildFile; fileRef = 3C6F82B1D5E9A4C6F7B2AD41 /* register.js */; };
 		2B5E96EE9ECE258427295F62 /* auth.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E1D709CD3B5992C72F8F5 /* auth.js */; };
 		2B5EF0E01488730AB3C7D75A /* cloud-ui.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E2A97D7FCB39B8AF0F488 /* cloud-ui.js */; };
 		2B5E18199489D3223EF1BBD4 /* cloud.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E925FE59B8B6ABDF6648D /* cloud.js */; };
@@ -114,6 +118,8 @@
 		2B5E71A0C4D8F3B5E6A19C18 /* survey-page.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E71A0C4D8F3B5E6A19C12 /* survey-page.js */; };
 		2B5E71A0C4D8F3B5E6A19C34 /* survey-window.html in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E71A0C4D8F3B5E6A19C30 /* survey-window.html */; };
 		2B5E71A0C4D8F3B5E6A19C35 /* survey-window.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E71A0C4D8F3B5E6A19C31 /* survey-window.js */; };
+		3C6F82B1D5E9A4C6F7B2AD44 /* register.html in Resources */ = {isa = PBXBuildFile; fileRef = 3C6F82B1D5E9A4C6F7B2AD40 /* register.html */; };
+		3C6F82B1D5E9A4C6F7B2AD45 /* register.js in Resources */ = {isa = PBXBuildFile; fileRef = 3C6F82B1D5E9A4C6F7B2AD41 /* register.js */; };
 		2B5E12A7F13A6E6F9AA9B520 /* auth.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E1D709CD3B5992C72F8F5 /* auth.js */; };
 		2B5E98ED0ACF107F81176EE8 /* cloud-ui.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E2A97D7FCB39B8AF0F488 /* cloud-ui.js */; };
 		2B5EBDC8B0AF61A1BF448103 /* cloud.js in Resources */ = {isa = PBXBuildFile; fileRef = 2B5E925FE59B8B6ABDF6648D /* cloud.js */; };
@@ -163,6 +169,7 @@
 				2B5E0000000000000000001B /* background-extras.js in Resources */,
 				2B5E0000000000000000001C /* page-extras.js in Resources */,
 				2B5E0000000000000000001D /* page-relay.js in Resources */,
+				2B5E0000000000000000001E /* registration.js in Resources */,
 			);
 			name = "Copy optional resources";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -183,6 +190,7 @@
 				2B5E0000000000000000002B /* background-extras.js in Resources */,
 				2B5E0000000000000000002C /* page-extras.js in Resources */,
 				2B5E0000000000000000002D /* page-relay.js in Resources */,
+				2B5E0000000000000000002E /* registration.js in Resources */,
 			);
 			name = "Copy optional resources";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -225,6 +233,7 @@
 		2B5E0000000000000000000B /* background-extras.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "background-extras.js"; path = "../../../src/private/background-extras.js"; sourceTree = "<group>"; };
 		2B5E0000000000000000000C /* page-extras.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "page-extras.js"; path = "../../../src/private/page-extras.js"; sourceTree = "<group>"; };
 		2B5E0000000000000000000D /* page-relay.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "page-relay.js"; path = "../../../src/private/page-relay.js"; sourceTree = "<group>"; };
+		2B5E0000000000000000000E /* registration.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = registration.js; path = ../../../src/private/registration.js; sourceTree = "<group>"; };
 		2B5DF5C43066315600949CE2 /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = Base; path = Base.lproj/Main.html; sourceTree = "<group>"; };
 		85B4DEF0F04BCB2926D4DB3A /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = "zh-Hant"; path = "zh-Hant.lproj/Main.html"; sourceTree = "<group>"; };
 		B7F97E8D2249A46F3D39A598 /* zh-Hans */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = "zh-Hans"; path = "zh-Hans.lproj/Main.html"; sourceTree = "<group>"; };
@@ -276,6 +285,8 @@
 		2B5E71A0C4D8F3B5E6A19C12 /* survey-page.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "survey-page.js"; path = "../../../src/survey-page.js"; sourceTree = "<group>"; };
 		2B5E71A0C4D8F3B5E6A19C30 /* survey-window.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = "survey-window.html"; path = "../../../src/survey-window.html"; sourceTree = "<group>"; };
 		2B5E71A0C4D8F3B5E6A19C31 /* survey-window.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "survey-window.js"; path = "../../../src/survey-window.js"; sourceTree = "<group>"; };
+		3C6F82B1D5E9A4C6F7B2AD40 /* register.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = register.html; path = ../../../src/register.html; sourceTree = "<group>"; };
+		3C6F82B1D5E9A4C6F7B2AD41 /* register.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = register.js; path = ../../../src/register.js; sourceTree = "<group>"; };
 		2B5E1D709CD3B5992C72F8F5 /* auth.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "auth.js"; path = "../../../src/auth.js"; sourceTree = "<group>"; };
 		2B5E2A97D7FCB39B8AF0F488 /* cloud-ui.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "cloud-ui.js"; path = "../../../src/cloud-ui.js"; sourceTree = "<group>"; };
 		2B5E925FE59B8B6ABDF6648D /* cloud.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = "cloud.js"; path = "../../../src/cloud.js"; sourceTree = "<group>"; };
@@ -443,6 +454,8 @@
 				2B5E71A0C4D8F3B5E6A19C12 /* survey-page.js */,
 				2B5E71A0C4D8F3B5E6A19C30 /* survey-window.html */,
 				2B5E71A0C4D8F3B5E6A19C31 /* survey-window.js */,
+				3C6F82B1D5E9A4C6F7B2AD40 /* register.html */,
+				3C6F82B1D5E9A4C6F7B2AD41 /* register.js */,
 				2B5E1D709CD3B5992C72F8F5 /* auth.js */,
 				2B5E2A97D7FCB39B8AF0F488 /* cloud-ui.js */,
 				2B5E925FE59B8B6ABDF6648D /* cloud.js */,
@@ -459,6 +472,7 @@
 				2B5E0000000000000000000B /* background-extras.js */,
 				2B5E0000000000000000000C /* page-extras.js */,
 				2B5E0000000000000000000D /* page-relay.js */,
+				2B5E0000000000000000000E /* registration.js */,
 				2B5DF8163066315B00949CE2 /* html-sanitize.js */,
 				2B5DF8193066315B00949CE2 /* announcement.js */,
 				2B5DF81C3066315B00949CE2 /* announcement.html */,
@@ -667,6 +681,8 @@
 				2B5E71A0C4D8F3B5E6A19C18 /* survey-page.js in Resources */,
 				2B5E71A0C4D8F3B5E6A19C34 /* survey-window.html in Resources */,
 				2B5E71A0C4D8F3B5E6A19C35 /* survey-window.js in Resources */,
+				3C6F82B1D5E9A4C6F7B2AD44 /* register.html in Resources */,
+				3C6F82B1D5E9A4C6F7B2AD45 /* register.js in Resources */,
 				2B5E12A7F13A6E6F9AA9B520 /* auth.js in Resources */,
 				2B5E98ED0ACF107F81176EE8 /* cloud-ui.js in Resources */,
 				2B5EBDC8B0AF61A1BF448103 /* cloud.js in Resources */,
@@ -712,6 +728,8 @@
 				2B5E71A0C4D8F3B5E6A19C15 /* survey-page.js in Resources */,
 				2B5E71A0C4D8F3B5E6A19C32 /* survey-window.html in Resources */,
 				2B5E71A0C4D8F3B5E6A19C33 /* survey-window.js in Resources */,
+				3C6F82B1D5E9A4C6F7B2AD42 /* register.html in Resources */,
+				3C6F82B1D5E9A4C6F7B2AD43 /* register.js in Resources */,
 				2B5E96EE9ECE258427295F62 /* auth.js in Resources */,
 				2B5EF0E01488730AB3C7D75A /* cloud-ui.js in Resources */,
 				2B5E18199489D3223EF1BBD4 /* cloud.js in Resources */,

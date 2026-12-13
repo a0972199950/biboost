@@ -25,8 +25,8 @@ function closeSelf() {
   catch (e) { window.close(); }
 }
 var PROVIDER_NAMES = { google: "Google", apple: "Apple", line: "LINE" };
-// 換回去的頁面只收擴充根目錄的頁面（登入小視窗多一個 ?login=1）
-var BACK_RE = /^(?:[a-z]+\.html|welcome\.html\?login=1)$/;
+// 換回去的頁面只收擴充根目錄的頁面（登入小視窗多一個 ?login=1、登記視窗多一個 ?survey=<問卷 id>）
+var BACK_RE = /^(?:[a-z]+\.html|welcome\.html\?login=1|register\.html\?survey=[a-z0-9][a-z0-9-]{1,47})$/;
 function backUrlOf(back) { return BACK_RE.test(back || "") ? chrome.runtime.getURL(back) : ""; }
 function goBack(back) { var u = backUrlOf(back); if (u) location.replace(u); else closeSelf(); }
 function store(obj) { return new Promise(function (r) { chrome.storage.local.set(obj, function () { r(); }); }); }

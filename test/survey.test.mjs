@@ -1982,6 +1982,23 @@ describe("問卷：按鈕的動作（act，BB_SURVEY_ACTION）", () => {
     assert.equal(t.posted("/v2/surveys/responses").length, 0);
     t.env.close();
   });
+  test("登記完成（markDone）：記成填完並同步到 sync、不送作答；已經填完的不動；格式不對的 id 不寫", async () => {
+    const t = bootBg({ surveys: [DEF_REG], sync: {} });
+    const b = await t.begin("invite");
+    await t.S.act({ surveyId: "reg-a", entry: "invite", lang: "en", page: 2, answers: { choose: "reg" }, action: "open_registration" });
+    await t.env.settle(30);
+    const sentBefore = t.posted("/v2/surveys/responses").length;
+    assert.deepEqual(plain(await t.S.markDone("reg-a")), { ok: true });
+    const st = t.states()["reg-a"];
+    assert.ok(st.doneAt > 0 && st.closedAt > 0);
+    assert.deepEqual(plain(t.env.syncStorage.surveyDone["reg-a"]), { d: st.doneAt, r: b.responseId });
+    assert.equal(t.posted("/v2/surveys/responses").length, sentBefore);
+    const again = st.doneAt;
+    assert.deepEqual(plain(await t.S.markDone("reg-a")), { ok: true });
+    assert.equal(t.states()["reg-a"].doneAt, again, "已經填完的不動");
+    assert.deepEqual(plain(await t.S.markDone("../x")), { ok: false, reason: "bad_id" });
+    t.env.close();
+  });
 });
 
 describe("survey-ui.js：題目說明、說明頁、按鈕", () => {
