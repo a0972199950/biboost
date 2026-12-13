@@ -4,7 +4,7 @@
  *
  * 問卷定義（後台存的原始定義；伺服器下發前用 resolve() 依國家套用變體）：
  *   { id, name, title: {語言: 文字}, prompt: { invite: {…}, <事件>: {…} }, triggers: { invite: true, events: [...] },
- *     audience: { countries: [], langs: [], unregisteredOnly }, weight, questions: [題目…] }
+ *     audience: { countries: [], langs: [], unregisteredOnly }, registration, weight, questions: [題目…] }
  *   題目：{ id, type, required, next, inline, showIf, text, description, display, options: [{ id, text, action }], shuffle, maxSelect,
  *           maxLength, scale: { style, labels: { low, high } }, labels: { low, high }, range: { min, max, step, unit }, variants: [...] }
  *   期間、份數上限、發布狀態存在資料表的欄位，不在定義裡。
@@ -15,6 +15,8 @@
  *     close＝跟按 × 一樣關掉問卷；open_registration＝關掉問卷並請背景打開登記視窗。沒帶 action 的照流程圖往下。
  *     伺服器只能指定白名單裡的名稱，不能下發程式（MV3 不准執行遠端程式碼）
  *   · audience.unregisteredOnly：自動出現（頁面邀請、事件）只給還沒登記的人。伺服器拿不到登入狀態，audienceMatch 不看它，由擴充判斷
+ *   · registration：這是登記問卷。只有它能用 open_registration；伺服器直接讀定義裡的這個旗標，決定登記的 API 開不開（resolve() 不下發）。
+ *     發布前至少要有一顆 open_registration 的按鈕；發布後不能開關（等於臨時開關登記期）
  *
  * 選項可以帶後台自己用的其他欄位；resolve() 下發時選項只留 id、text 與白名單裡的 action。
  *
@@ -53,7 +55,7 @@ var BBSurveyCore = (function () {
   var BASE_EXT_VERSION = "2.10.1";
   var FEATURE_SINCE = {
     "type:info": "2.13.0", "display:buttons": "2.13.0", "action:close": "2.13.0", "action:open_registration": "2.13.0",
-    description: "2.13.0", "audience.unregisteredOnly": "2.13.0"
+    description: "2.13.0", "audience.unregisteredOnly": "2.13.0", registration: "2.13.0"
   };
   var CN = "CN"; // 中國大陸一律不顯示問卷
 
@@ -190,6 +192,7 @@ var BBSurveyCore = (function () {
       if (since && cmpVersion(since, v) > 0) v = since;
     }
     if (isObj(def.audience) && def.audience.unregisteredOnly === true) need("audience.unregisteredOnly");
+    if (def.registration === true) need("registration");
     (Array.isArray(def.questions) ? def.questions : []).forEach(function (q) {
       if (!isObj(q)) return;
       need("type:" + q.type);
@@ -282,6 +285,8 @@ var BBSurveyCore = (function () {
     (a.countries || []).forEach(function (c, i) { if (!/^[A-Z]{2}$/.test(c)) err("audience.countries." + i, "國家要是兩碼大寫代碼，例如 TW"); });
     (a.langs || []).forEach(function (l, i) { if (!inList(LANGS, l)) err("audience.langs." + i, "不認得的語言 " + l); });
     if (a.unregisteredOnly != null && typeof a.unregisteredOnly !== "boolean") err("audience.unregisteredOnly", "要是 true 或 false");
+    if (def.registration != null && typeof def.registration !== "boolean") err("registration", "要是 true 或 false");
+    var registration = def.registration === true, opensRegistration = false;
     if (def.weight != null && !(typeof def.weight === "number" && def.weight > 0 && def.weight <= 100)) err("weight", "權重要是 0～100 的數字");
 
     var qs = Array.isArray(def.questions) ? def.questions : [];
@@ -310,6 +315,8 @@ var BBSurveyCore = (function () {
           if (isObj(o) && o.action != null) {
             if (!inList(ACTIONS, o.action)) err(path + "." + j + ".action", "不認得的動作 " + o.action + "（只能是 " + ACTIONS.join("、") + "）");
             else if (q.type !== "single" || q.display !== "buttons") err(path + "." + j + ".action", "只有按鈕樣式的單選題，選項才能帶動作");
+            else if (o.action === "open_registration" && !registration) err(path + "." + j + ".action", "動作 open_registration（打開登記視窗）只能用在登記問卷：要先勾選「這是登記問卷」");
+            else if (o.action === "open_registration" && list === q.options) opensRegistration = true;
           }
         });
       }
@@ -378,6 +385,8 @@ var BBSurveyCore = (function () {
       });
       seen[q.id] = q;
     });
+    // 登記問卷要有按鈕打得開登記視窗（看預設的選項；國家變體換掉的選項不算）。存草稿時先不擋，發布才擋
+    if (registration && publish && !opensRegistration) err("registration", "登記問卷至少要有一顆 open_registration（打開登記視窗）的按鈕");
     flowErrors(def, qs, err);
     if (def.layout != null && !isObj(def.layout)) err("layout", "格式錯誤");
     // 題目層級的錯誤標上題目 id（後台的流程圖用它把錯誤標在那張卡片上）
@@ -514,6 +523,11 @@ var BBSurveyCore = (function () {
       },
       triggers: function (a, b, p) { fields(a, b, p, { invite: setting, events: setting }); },
       audience: function (a, b, p) { fields(a, b, p, { countries: setting, langs: setting, unregisteredOnly: setting }); },
+      // 登記問卷的旗標：發布後開關它等於臨時開關登記期，一律不准（沒有＝false）
+      registration: function (a, b, p) {
+        function off(v) { return v == null || v === false; }
+        if (!(off(a) && off(b)) && !(a === true && b === true)) lock(p, "發布後不能開關「這是登記問卷」");
+      },
       weight: setting,
       revisions: ignore,
       questions: function (a, b, p) {
@@ -637,7 +651,7 @@ var BBSurveyCore = (function () {
       else if (segs[0] === "prompt") label = (segs[1] === "invite" ? "頁面邀請" : EVENT_NAME[segs[1]] || segs[1]) + "的說明文字" + langPart(segs[2]);
       else if (segs[0] === "triggers") label = "觸發方式";
       else if (segs[0] === "audience") label = segs[1] === "langs" ? "語言" : segs[1] === "unregisteredOnly" ? "只給還沒登記的人" : "國家";
-      else label = { id: "問卷 id", weight: "權重", questions: "題目", layout: "流程圖的版面" }[segs[0]] || "";
+      else label = { id: "問卷 id", registration: "登記問卷", weight: "權重", questions: "題目", layout: "流程圖的版面" }[segs[0]] || "";
       if (label && msg.indexOf("缺") === 0) label = label.replace(/（.*）$/, "");
       return label ? label + "：" + msg : msg;
     }

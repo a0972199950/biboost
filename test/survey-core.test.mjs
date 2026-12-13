@@ -415,7 +415,7 @@ describe("survey-core：resolve 下發的選項", () => {
 describe("survey-core：說明頁、說明、按鈕、只給還沒登記的人", () => {
   const regDef = () => ({
     id: "reg-survey", title: L("T"), prompt: { invite: L("I") }, triggers: { invite: true, events: [] },
-    audience: { countries: [], langs: [], unregisteredOnly: true }, weight: 1,
+    audience: { countries: [], langs: [], unregisteredOnly: true }, registration: true, weight: 1,
     questions: [
       { id: "intro", type: "info", text: L("intro"), description: L("<p>until {endsAt}</p>") },
       { id: "choose", type: "single", display: "buttons", required: true, text: L("choose"),
@@ -479,9 +479,11 @@ describe("survey-core：說明頁、說明、按鈕、只給還沒登記的人",
       (x) => { x.audience.unregisteredOnly = true; },
       (x) => { x.questions.push({ id: "z", type: "info", text: L("z") }); },
       (x) => { x.questions[4].display = "buttons"; },
+      (x) => { x.registration = true; },
     ]) { const x = sampleDef(); change(x); assert.equal(C.minExtVersion(x), "2.13.0"); }
     assert.equal(C.audienceMatch(d, "TW", "en"), true, "伺服器不看 unregisteredOnly");
     assert.equal(C.resolve(sampleDef(), "TW").unregisteredOnly, undefined);
+    assert.equal(r.registration, undefined, "登記問卷的旗標不下發（伺服器直接讀定義）");
   });
 
   test("發布後：說明的文字可以改；按鈕的動作、樣式不能改；會讓要的擴充版本變高的改動不能加", () => {
@@ -492,5 +494,44 @@ describe("survey-core：說明頁、說明、按鈕、只給還沒登記的人",
     assert.deepEqual(edit(regDef(), (d) => { delete d.questions[1].display; }), ["questions.1.display"]);
     assert.deepEqual(edit(sampleDef(), (d) => { d.questions[0].description = L("<p>x</p>"); }), [""]);
     assert.deepEqual(edit(sampleDef(), (d) => { d.audience.unregisteredOnly = true; }), [""]);
+  });
+});
+
+describe("survey-core：登記問卷（registration）", () => {
+  const def = () => ({
+    id: "reg-flag", title: L("T"), prompt: { invite: L("I") }, triggers: { invite: true, events: [] }, registration: true, weight: 1,
+    questions: [{ id: "choose", type: "single", display: "buttons", text: L("choose"),
+      options: [{ id: "reg", text: L("reg"), action: "open_registration" }, { id: "cancel", text: L("cancel"), action: "close" }] }],
+  });
+  const paths = (errs) => errs.map((e) => e.path);
+
+  test("open_registration 只能用在登記問卷；旗標要是布林", () => {
+    const d = def();
+    delete d.registration;
+    const errs = C.validateDefinition(d);
+    assert.deepEqual(paths(errs), ["questions.0.options.0.action"]);
+    assert.equal(C.describeError(d, errs[0]), "第 1 題（choose）的第 1 個選項：動作 open_registration（打開登記視窗）只能用在登記問卷：要先勾選「這是登記問卷」");
+    d.registration = "yes";
+    assert.ok(paths(C.validateDefinition(d)).includes("registration"));
+    d.registration = false;
+    assert.deepEqual(paths(C.validateDefinition(d)), ["questions.0.options.0.action"]);
+  });
+
+  test("登記問卷沒有 open_registration 的按鈕：存草稿可以，發布擋下", () => {
+    const d = def();
+    d.questions[0].options[0].action = "close";
+    assert.deepEqual(C.validateDefinition(d), []);
+    const errs = C.validateDefinition(d, { publish: true });
+    assert.deepEqual(paths(errs), ["registration"]);
+    assert.equal(C.describeError(d, errs[0]), "登記問卷：登記問卷至少要有一顆 open_registration（打開登記視窗）的按鈕");
+    assert.deepEqual(C.validateDefinition(def(), { publish: true }), []);
+  });
+
+  test("發布後不能開關登記問卷；沒寫和 false 視為一樣", () => {
+    const edit = (before, change) => { const after = JSON.parse(JSON.stringify(before)); change(after); return paths(C.lockedChanges(before, after)); };
+    assert.deepEqual(edit(def(), (d) => { d.registration = false; }), ["registration"]);
+    assert.deepEqual(edit(def(), (d) => { delete d.registration; }), ["registration"]);
+    assert.deepEqual(edit(sampleDef(), (d) => { d.registration = true; }), ["registration"]);
+    assert.deepEqual(edit(sampleDef(), (d) => { d.registration = false; }), []);
   });
 });
