@@ -80,7 +80,7 @@ function prepare(version, { noChangelog = false } = {}) {
   console.log(`✔ ${current} → ${version}：${noChangelog ? "changelog 沒動（--no-changelog）" : "changelog 已整理"}、manifest 與 Safari 工程版本號已同步`);
 }
 
-// GitHub Release 的說明：該版 changelog（繁中＋英文）＋ release/ 各檔案的用途
+// GitHub Release 的說明：該版 changelog（繁中＋英文）＋測速工具下載說明（Release 不附擴充的離線安裝包）
 function notes(version, { noChangelog = false } = {}) {
   const rel = readChangelog().releases.find((r) => r.version === version);
   if (rel && noChangelog) throw new Error(`--no-changelog：changelog.json 有 ${version} 的紀錄，請拿掉 --no-changelog`);
@@ -96,19 +96,16 @@ function notes(version, { noChangelog = false } = {}) {
   }
   L.push(
     "## 下載 · Downloads", "",
-    "一般使用者請從商店安裝擴充（會自動更新）：[Chrome](https://chromewebstore.google.com/detail/dfaddcffoondcendifiljhdbdagebgch) · " +
+    "擴充請從商店安裝（會自動更新）：[Chrome](https://chromewebstore.google.com/detail/dfaddcffoondcendifiljhdbdagebgch) · " +
       "[Firefox](https://addons.mozilla.org/addon/bilibili-cdn-switcher/) · " +
       "[Edge](https://microsoftedge.microsoft.com/addons/detail/dllallgilijcacpdemjafegibdafcbdp) · " +
       "Safari [Mac](https://apps.apple.com/app/id6817181919?platform=mac&pt=129529980&ct=github_release) / " +
       "[iPhone・iPad](https://apps.apple.com/app/id6817181919?platform=iphone&pt=129529980&ct=github_release_ios)。",
-    "Most users should install the extension from a store (auto-updates). Safari is App Store only, so there is no offline package for it. The files below are for offline install.", "",
+    "Install the extension from a store (auto-updates). The files below are the server speed test tool.", "",
     "| 檔案 · File | 說明 · Description |",
     "| --- | --- |",
     "| `CDNSpeedTest.exe` | 嗶速 - 全伺服器測速工具（Windows 10/11），測完可自動建立擴充的「自訂伺服器列表」· BiBoost - Server Speed Test for Windows |",
     "| `CDNSpeedTest-mac.zip` | 嗶速 - 全伺服器測速工具 Mac 版（macOS 11 以上，Apple 晶片／Intel，已通過 Apple 公證）· BiBoost - Server Speed Test for Mac (notarized) |",
-    "| `bilibili-cdn-switcher-chrome.zip` | Chrome 離線安裝：解壓縮 → `chrome://extensions` 開「開發人員模式」→「載入未封裝項目」· Unzip, then *Load unpacked* in developer mode |",
-    "| `bilibili-cdn-switcher-edge.zip` | Edge 離線安裝：解壓縮 → `edge://extensions` 開「開發人員模式」→「載入解壓縮」· Unzip, then *Load unpacked* in developer mode |",
-    "| `bilibili-cdn-switcher-firefox.zip` | Firefox：未經 Mozilla 簽署，只能在 `about:debugging` 暫時載入（重開瀏覽器就消失）· Unsigned; load as a temporary add-on in `about:debugging` |",
   );
   return L.join("\n");
 }

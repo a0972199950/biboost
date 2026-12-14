@@ -195,7 +195,7 @@ Apps Script 端限流：同一個 install_id 每 10 分鐘 30 筆、全部合計
 ## 打包
 
 ```powershell
-npm run package        # 擴充三個瀏覽器的離線安裝 zip ＋ CDNSpeedTest.exe，全部放到 <repo>\release\
+npm run package        # 打包 CDNSpeedTest.exe 到 <repo>\release\（同時打包擴充的商店上傳 zip 到 dist\）
 powershell -ExecutionPolicy Bypass -File tools\cdn-speedtest-app\build.ps1   # 只打包 exe（同樣輸出到 release\）
 ```
 
@@ -203,7 +203,7 @@ powershell -ExecutionPolicy Bypass -File tools\cdn-speedtest-app\build.ps1   # �
 
 ## 發布到 GitHub Release
 
-不用另外發：擴充每次發版（`/release`）都會把 `release/` 整包上傳到該版本的 GitHub Release，所以**每個 Release 都有 exe**，Latest 永遠下載得到。
+不用另外發：擴充每次發版（`/release`）都會把測速工具上傳到該版本的 GitHub Release，Latest 永遠下載得到。GitHub 上只保留最新一個 Release，舊的發版後會刪掉。
 
 **附件檔名固定為 `CDNSpeedTest.exe`**：教學文件（lazy-cv `/docs/bilibili-cdn-speedtest`）用的下載連結是
 `https://github.com/a0972199950/biboost/releases/latest/download/CDNSpeedTest.exe`，檔名一改就會失效。
