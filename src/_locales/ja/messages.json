@@ -509,6 +509,12 @@
   "contactSupport": {
     "message": "お問い合わせ"
   },
+  "contactSupportCopied": {
+    "message": "{email} をコピーしました。メールアプリに貼り付けて送ってください"
+  },
+  "contactSupportCopyFailed": {
+    "message": "{email} までメールでご連絡ください"
+  },
   "resetAllTitle": {
     "message": "初期設定に戻しますか？"
   },

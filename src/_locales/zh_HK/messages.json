@@ -509,6 +509,12 @@
   "contactSupport": {
     "message": "搵客服"
   },
+  "contactSupportCopied": {
+    "message": "已複製 {email}，貼去你個郵箱寄信畀我哋"
+  },
+  "contactSupportCopyFailed": {
+    "message": "請寄信去 {email}"
+  },
   "resetAllTitle": {
     "message": "還原原本設定？"
   },

@@ -509,6 +509,12 @@
   "contactSupport": {
     "message": "Contact support"
   },
+  "contactSupportCopied": {
+    "message": "Copied {email}. Paste it into your email app to write to us"
+  },
+  "contactSupportCopyFailed": {
+    "message": "Please email us at {email}"
+  },
   "resetAllTitle": {
     "message": "Reset all settings?"
   },

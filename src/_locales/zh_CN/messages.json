@@ -509,6 +509,12 @@
   "contactSupport": {
     "message": "联系客服"
   },
+  "contactSupportCopied": {
+    "message": "已复制 {email}，粘贴到你的邮箱给我们发邮件"
+  },
+  "contactSupportCopyFailed": {
+    "message": "请发邮件到 {email}"
+  },
   "resetAllTitle": {
     "message": "恢复原始设置？"
   },

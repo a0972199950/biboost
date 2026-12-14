@@ -25,12 +25,12 @@
     {
       "type": "feature",
       "text": {
-        "zh_TW": "進階設定最下方新增「聯絡客服」，可以直接寫信給我們",
-        "zh_CN": "高级设置最下方新增「联系客服」，可以直接写信给我们",
-        "zh_HK": "進階設定最底新增「搵客服」，可以直接寫信畀我哋",
-        "en": "Added \"Contact support\" at the bottom of Advanced settings to email us directly",
-        "ja": "詳細設定の一番下に「お問い合わせ」を追加し、メールで直接連絡できるようになりました",
-        "ko": "고급 설정 맨 아래에 '고객 지원 문의'를 추가해 바로 메일을 보낼 수 있어요"
+        "zh_TW": "進階設定最下方新增「聯絡客服」，點一下就複製客服信箱",
+        "zh_CN": "高级设置最下方新增「联系客服」，点一下就复制客服邮箱",
+        "zh_HK": "進階設定最底新增「搵客服」，撳一下就複製客服郵箱",
+        "en": "Added \"Contact support\" at the bottom of Advanced settings; one click copies our support email",
+        "ja": "詳細設定の一番下に「お問い合わせ」を追加し、クリックでサポートのメールアドレスをコピーできるようになりました",
+        "ko": "고급 설정 맨 아래에 '고객 지원 문의'를 추가해 한 번 클릭으로 지원 메일 주소를 복사할 수 있어요"
       }
     }
   ],

@@ -2073,14 +2073,30 @@ function resetAllSettings() {
   syncLiveUI();
   renderLiveRows();
 }
-// 聯絡客服（進階設定左下角）：popup 裡直接點 mailto 可能沒反應；用 openTab 開新分頁又會留下一個空白分頁。
-// 改成交給目前的分頁處理（外部協定只會叫出寄信程式，不會離開目前的頁面），失敗才退回開新分頁。
+// 聯絡客服（進階設定左下角）：很多人沒有設定寄信程式（網頁信箱），點 mailto 什麼都不會發生（2026-12-14 實測：連 Windows 自己開 mailto 都沒反應）。
+// 改成把信箱複製到剪貼簿，下面顯示「已複製」與信箱，不開 mailto。
+var supportCopiedTimer = 0;
+function copyText(text) {
+  try { if (navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text); } catch (_) {}
+  return new Promise(function (resolve, reject) {
+    var ta = document.createElement("textarea");
+    ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select();
+    var ok = false; try { ok = document.execCommand("copy"); } catch (_) {}
+    ta.remove(); ok ? resolve() : reject(new Error("copy failed"));
+  });
+}
 document.getElementById("supportLink").addEventListener("click", function (e) {
   e.preventDefault();
-  var url = this.href;
-  try {
-    chrome.tabs.update({ url: url }, function () { if (chrome.runtime.lastError) openTab(url); });
-  } catch (_) { openTab(url); }
+  var email = this.href.replace(/^mailto:/, "");
+  var box = document.getElementById("supportCopied");
+  function show(key) {
+    box.textContent = t(key).replace("{email}", email);
+    box.hidden = false;
+    clearTimeout(supportCopiedTimer);
+    supportCopiedTimer = setTimeout(function () { box.hidden = true; }, 6000);
+  }
+  copyText(email).then(function () { show("contactSupportCopied"); }, function () { show("contactSupportCopyFailed"); });
 });
 document.getElementById("resetAllBtn").addEventListener("click", function () {
   showWarnDialog({
