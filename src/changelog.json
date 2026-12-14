@@ -1,40 +1,45 @@
 {
-  "unreleased": [
-    {
-      "type": "feature",
-      "text": {
-        "zh_TW": "關閉「啟用」後，影片與直播的伺服器設定會先收起來（設定照樣保留，重新啟用就回來），新舊版頁面也不再調整，交回 B 站自己決定",
-        "zh_CN": "关闭「启用」后，视频与直播的服务器设置会先收起来（设置照样保留，重新启用就回来），新旧版页面也不再调整，交回 B 站自己决定",
-        "zh_HK": "熄咗「啟用」之後，影片同直播嘅伺服器設定會先收埋（設定照樣保留，再啟用就返嚟），新舊版頁面亦唔再調整，交返 B 站自己決定",
-        "en": "Turning off \"Enabled\" now tucks away the video and live server settings (they are kept and come back when you turn it on again) and stops adjusting the old/new homepage, leaving it to bilibili",
-        "ja": "「有効」をオフにすると、動画とライブのサーバー設定は保存したまま非表示になり、再びオンにすると戻ります。トップページの表示は bilibili に任せます",
-        "ko": "'사용'을 끄면 영상과 라이브 서버 설정은 그대로 저장되고 화면에서만 숨겨져요. 다시 켜면 이전 설정이 표시되며, 꺼져 있는 동안 홈 화면 버전은 bilibili가 정해요"
-      }
-    },
-    {
-      "type": "fix",
-      "text": {
-        "zh_TW": "公告、問卷和問題回報的獨立視窗會隨內容調整高度",
-        "zh_CN": "公告、问卷和问题反馈的独立窗口会随内容调整高度",
-        "zh_HK": "公告、問卷同問題回報嘅獨立視窗會跟內容調整高度",
-        "en": "Announcement, survey, and bug report windows now resize to fit their content",
-        "ja": "お知らせ、アンケート、不具合報告のウィンドウの高さが内容に合わせて変わるようになりました",
-        "ko": "공지, 설문, 문제 신고 창의 높이가 내용에 맞게 조절돼요"
-      }
-    },
-    {
-      "type": "feature",
-      "text": {
-        "zh_TW": "進階設定最下方新增「聯絡客服」，點一下就複製客服信箱",
-        "zh_CN": "高级设置最下方新增「联系客服」，点一下就复制客服邮箱",
-        "zh_HK": "進階設定最底新增「搵客服」，撳一下就複製客服郵箱",
-        "en": "Added \"Contact support\" at the bottom of Advanced settings; one click copies our support email",
-        "ja": "詳細設定の一番下に「お問い合わせ」を追加し、クリックでサポートのメールアドレスをコピーできるようになりました",
-        "ko": "고급 설정 맨 아래에 '고객 지원 문의'를 추가해 한 번 클릭으로 지원 메일 주소를 복사할 수 있어요"
-      }
-    }
-  ],
+  "unreleased": [],
   "releases": [
+    {
+      "version": "2.13.0",
+      "date": "2026-12-14",
+      "entries": [
+        {
+          "type": "feature",
+          "text": {
+            "zh_TW": "關閉「啟用」後，影片與直播的伺服器設定會先收起來（設定照樣保留，重新啟用就回來），新舊版頁面也不再調整，交回 B 站自己決定",
+            "zh_CN": "关闭「启用」后，视频与直播的服务器设置会先收起来（设置照样保留，重新启用就回来），新旧版页面也不再调整，交回 B 站自己决定",
+            "zh_HK": "熄咗「啟用」之後，影片同直播嘅伺服器設定會先收埋（設定照樣保留，再啟用就返嚟），新舊版頁面亦唔再調整，交返 B 站自己決定",
+            "en": "Turning off \"Enabled\" now tucks away the video and live server settings (they are kept and come back when you turn it on again) and stops adjusting the old/new homepage, leaving it to bilibili",
+            "ja": "「有効」をオフにすると、動画とライブのサーバー設定は保存したまま非表示になり、再びオンにすると戻ります。トップページの表示は bilibili に任せます",
+            "ko": "'사용'을 끄면 영상과 라이브 서버 설정은 그대로 저장되고 화면에서만 숨겨져요. 다시 켜면 이전 설정이 표시되며, 꺼져 있는 동안 홈 화면 버전은 bilibili가 정해요"
+          }
+        },
+        {
+          "type": "fix",
+          "text": {
+            "zh_TW": "公告、問卷和問題回報的獨立視窗會隨內容調整高度",
+            "zh_CN": "公告、问卷和问题反馈的独立窗口会随内容调整高度",
+            "zh_HK": "公告、問卷同問題回報嘅獨立視窗會跟內容調整高度",
+            "en": "Announcement, survey, and bug report windows now resize to fit their content",
+            "ja": "お知らせ、アンケート、不具合報告のウィンドウの高さが内容に合わせて変わるようになりました",
+            "ko": "공지, 설문, 문제 신고 창의 높이가 내용에 맞게 조절돼요"
+          }
+        },
+        {
+          "type": "feature",
+          "text": {
+            "zh_TW": "進階設定最下方新增「聯絡客服」，點一下就複製客服信箱",
+            "zh_CN": "高级设置最下方新增「联系客服」，点一下就复制客服邮箱",
+            "zh_HK": "進階設定最底新增「搵客服」，撳一下就複製客服郵箱",
+            "en": "Added \"Contact support\" at the bottom of Advanced settings; one click copies our support email",
+            "ja": "詳細設定の一番下に「お問い合わせ」を追加し、クリックでサポートのメールアドレスをコピーできるようになりました",
+            "ko": "고급 설정 맨 아래에 '고객 지원 문의'를 추가해 한 번 클릭으로 지원 메일 주소를 복사할 수 있어요"
+          }
+        }
+      ]
+    },
     {
       "version": "2.12.0",
       "date": "2026-11-26",
