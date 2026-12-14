@@ -4,12 +4,21 @@
  *
  * 問卷定義（後台存的原始定義；伺服器下發前用 resolve() 依國家套用變體）：
  *   { id, name, title: {語言: 文字}, prompt: { invite: {…}, <事件>: {…} }, triggers: { invite: true, events: [...] },
- *     audience: { countries: [], langs: [] }, weight, questions: [題目…] }
- *   題目：{ id, type, required, next, inline, showIf, text, options: [{ id, text }], shuffle, maxSelect,
+ *     audience: { countries: [], langs: [], unregisteredOnly }, registration, weight, questions: [題目…] }
+ *   題目：{ id, type, required, next, inline, showIf, text, description, display, options: [{ id, text, action }], shuffle, maxSelect,
  *           maxLength, scale: { style, labels: { low, high } }, labels: { low, high }, range: { min, max, step, unit }, variants: [...] }
  *   期間、份數上限、發布狀態存在資料表的欄位，不在定義裡。
+ *   · description：題目文字下面的長說明，{ 語言: HTML }。擴充用 html-sanitize.js 的白名單重建（不跑 script、不載圖片）；
+ *     裡面的 {endsAt} 換成這份問卷的結束日（resolve() 下發的 endsAt，伺服器要把資料表的結束時間放進 def.endsAt 再 resolve）
+ *   · type "info"：說明頁。沒有選項、不收答案，只有「下一題」（最後一頁是「完成」）
+ *   · display "buttons"：單選題畫成一排按鈕，點了就走（不用再按下一題）。選項可以帶 action（只能是 ACTIONS 裡的）：
+ *     close＝跟按 × 一樣關掉問卷；open_registration＝關掉問卷並請背景打開登記視窗。沒帶 action 的照流程圖往下。
+ *     伺服器只能指定白名單裡的名稱，不能下發程式（MV3 不准執行遠端程式碼）
+ *   · audience.unregisteredOnly：自動出現（頁面邀請、事件）只給還沒登記的人。伺服器拿不到登入狀態，audienceMatch 不看它，由擴充判斷
+ *   · registration：這是登記問卷。只有它能用 open_registration；伺服器直接讀定義裡的這個旗標，決定登記的 API 開不開（resolve() 不下發）。
+ *     發布前至少要有一顆 open_registration 的按鈕；發布後不能開關（等於臨時開關登記期）
  *
- * 選項可以帶後台自己用的其他欄位；resolve() 下發時選項只留 id 與 text。
+ * 選項可以帶後台自己用的其他欄位；resolve() 下發時選項只留 id、text 與白名單裡的 action。
  *
  * 跳題是流程圖：每一題（inline 以外）是一張卡片，卡片有一串出口
  *   next: { rules: [{ in: [選項 id…], to: "<題目 id>" | "end" }], else: "<題目 id>" | "end" }
@@ -26,7 +35,7 @@ var BBSurveyCore = (function () {
   "use strict";
 
   var LANGS = ["zh_TW", "zh_HK", "zh_CN", "en", "ja", "ko"];
-  var TYPES = ["single", "multi", "text", "longtext", "email", "rating", "nps", "number", "rank"];
+  var TYPES = ["single", "multi", "text", "longtext", "email", "rating", "nps", "number", "rank", "info"];
   var CHOICE_TYPES = ["single", "multi", "rank"]; // 有選項的題型
   var FIELD_TYPES = ["text", "longtext", "email"]; // 輸入框；排在最後的連續幾題併成一頁
   var AUTO_NEXT_TYPES = ["single", "rating", "nps"]; // 第一次作答點了就進下一題
@@ -35,11 +44,19 @@ var BBSurveyCore = (function () {
   var ENTRIES = ["invite", "announcement", "console"].concat(EVENTS);
   var BROWSERS = ["chrome", "edge", "firefox", "safari"];
   var INSTALL_DAYS = ["lt7", "7_30", "30_90", "gt90"];
-  var LIMITS = { text: 500, longtext: 2000, inline: 200, email: 254, options: 30, questions: 40, label: 300 };
+  // 按鈕選項的動作（擴充內建的白名單）；樣式只有按鈕一種
+  var ACTIONS = ["close", "open_registration"];
+  var DISPLAYS = ["buttons"];
+  // description（HTML）比一般文字長：要放表格
+  var LIMITS = { text: 500, longtext: 2000, inline: 200, email: 254, options: 30, questions: 40, label: 300, description: 8000 };
   // 擴充從哪一版開始畫得出這些功能：問卷用到的功能裡最新的那一版就是它的 minExtVersion。
   // 這個模組上架前，基準先用目前的版本（開發版要拿得到問卷）；之後新增題型或設定時，在 FEATURE_SINCE 登記新的版本
+  // （key：type:<題型>、display:<樣式>、action:<動作>、description、audience.unregisteredOnly）
   var BASE_EXT_VERSION = "2.10.1";
-  var FEATURE_SINCE = {};
+  var FEATURE_SINCE = {
+    "type:info": "2.13.0", "display:buttons": "2.13.0", "action:close": "2.13.0", "action:open_registration": "2.13.0",
+    description: "2.13.0", "audience.unregisteredOnly": "2.13.0", registration: "2.13.0"
+  };
   var CN = "CN"; // 中國大陸一律不顯示問卷
 
   function isObj(v) { return !!v && typeof v === "object" && !Array.isArray(v); }
@@ -165,15 +182,31 @@ var BBSurveyCore = (function () {
     }
     return 0;
   }
+  function hasText(map) {
+    return isObj(map) && Object.keys(map).some(function (l) { return typeof map[l] === "string" && map[l].trim() !== ""; });
+  }
   function minExtVersion(def) {
     var v = BASE_EXT_VERSION;
-    (def.questions || []).forEach(function (q) {
-      var since = FEATURE_SINCE["type:" + q.type];
+    function need(key) {
+      var since = FEATURE_SINCE[key];
       if (since && cmpVersion(since, v) > 0) v = since;
+    }
+    if (isObj(def.audience) && def.audience.unregisteredOnly === true) need("audience.unregisteredOnly");
+    if (def.registration === true) need("registration");
+    (Array.isArray(def.questions) ? def.questions : []).forEach(function (q) {
+      if (!isObj(q)) return;
+      need("type:" + q.type);
+      if (q.display != null) need("display:" + q.display);
+      if (hasText(q.description)) need("description");
+      var lists = [q.options].concat(Array.isArray(q.variants) ? q.variants.map(function (v) { return isObj(v) ? v.options : null; }) : []);
+      lists.forEach(function (list) {
+        if (Array.isArray(list)) list.forEach(function (o) { if (isObj(o) && o.action != null) need("action:" + o.action); });
+      });
     });
     return v;
   }
-  // 這份問卷要不要給這個國家、這個介面語言的人（中國大陸一律不要）
+  // 這份問卷要不要給這個國家、這個介面語言的人（中國大陸一律不要）。
+  // audience.unregisteredOnly 不看：伺服器拿不到登入狀態，由擴充在自動出現前判斷（survey.js）
   function audienceMatch(def, country, lang) {
     if (country === CN) return false;
     var a = def.audience || {};
@@ -182,9 +215,10 @@ var BBSurveyCore = (function () {
     return true;
   }
 
-  // 依國家套用變體，回傳下發給擴充的格式（拿掉 variants、audience、name 這些擴充用不到的）
+  // 依國家套用變體，回傳下發給擴充的格式（拿掉 variants、audience、name 這些擴充用不到的）。
+  // 擴充要用的另外帶：endsAt（def.endsAt 是數字時，description 的 {endsAt} 用）、unregisteredOnly（有開才帶）
   function resolve(def, country) {
-    return {
+    var out = {
       id: def.id,
       title: def.title || {},
       prompt: def.prompt || {},
@@ -199,13 +233,19 @@ var BBSurveyCore = (function () {
           if (v.text) out.text = v.text;
           if (v.options) out.options = v.options;
         }
-        // 選項只下發 id 與 text（其他欄位是後台自己用的）
+        // 選項只下發 id、text 與白名單裡的 action（其他欄位是後台自己用的）
         if (Array.isArray(out.options)) out.options = out.options.map(function (o) {
-          return isObj(o) ? { id: o.id, text: o.text } : o;
+          if (!isObj(o)) return o;
+          var x = { id: o.id, text: o.text };
+          if (inList(ACTIONS, o.action)) x.action = o.action;
+          return x;
         });
         return out;
       })
     };
+    if (typeof def.endsAt === "number" && isFinite(def.endsAt)) out.endsAt = def.endsAt;
+    if (isObj(def.audience) && def.audience.unregisteredOnly === true) out.unregisteredOnly = true;
+    return out;
   }
 
   // ---- 定義驗證（後台存檔、發布前用）----
@@ -219,13 +259,14 @@ var BBSurveyCore = (function () {
     if (!isObj(def)) { err("", "格式錯誤"); return errs; }
     var publish = !!(opts && opts.publish);
     var langs = def.audience && def.audience.langs && def.audience.langs.length ? def.audience.langs : LANGS;
-    function text(path, map, required) {
+    function text(path, map, required, max) {
+      var limit = max || LIMITS.label * 3;
       if (map == null) { if (required) err(path, "要填文字"); return; }
       if (!isObj(map)) { err(path, "格式錯誤"); return; }
       Object.keys(map).forEach(function (l) {
         if (!inList(LANGS, l)) err(path + "." + l, "不認得的語言 " + l);
         else if (typeof map[l] !== "string") err(path + "." + l, "要是文字");
-        else if (map[l].length > LIMITS.label * 3) err(path + "." + l, "太長");
+        else if (map[l].length > limit) err(path + "." + l, "太長（最多 " + limit + " 字）");
       });
       if (required && publish) langs.forEach(function (l) { if (!map[l] || !String(map[l]).trim()) err(path + "." + l, "缺 " + l + " 的文字"); });
       if (required && !publish && !Object.keys(map).some(function (l) { return map[l] && String(map[l]).trim(); })) err(path, "至少要填一種語言");
@@ -243,6 +284,9 @@ var BBSurveyCore = (function () {
     var a = def.audience || {};
     (a.countries || []).forEach(function (c, i) { if (!/^[A-Z]{2}$/.test(c)) err("audience.countries." + i, "國家要是兩碼大寫代碼，例如 TW"); });
     (a.langs || []).forEach(function (l, i) { if (!inList(LANGS, l)) err("audience.langs." + i, "不認得的語言 " + l); });
+    if (a.unregisteredOnly != null && typeof a.unregisteredOnly !== "boolean") err("audience.unregisteredOnly", "要是 true 或 false");
+    if (def.registration != null && typeof def.registration !== "boolean") err("registration", "要是 true 或 false");
+    var registration = def.registration === true, opensRegistration = false;
     if (def.weight != null && !(typeof def.weight === "number" && def.weight > 0 && def.weight <= 100)) err("weight", "權重要是 0～100 的數字");
 
     var qs = Array.isArray(def.questions) ? def.questions : [];
@@ -258,7 +302,9 @@ var BBSurveyCore = (function () {
       text(p + ".text", q.text, true);
       if (q.type === "email" && ++emails > 1) err(p, "一份問卷只能有一題 Email");
       function checkOptions(list, path) {
-        if (!Array.isArray(list) || list.length < 2) { err(path, "至少要兩個選項"); return; }
+        // 按鈕可以只有一顆（例如只有「申請」）；一般選擇題至少兩個
+        var min = q.display === "buttons" ? 1 : 2;
+        if (!Array.isArray(list) || list.length < min) { err(path, min === 1 ? "至少要一個選項" : "至少要兩個選項"); return; }
         if (list.length > LIMITS.options) err(path, "選項太多");
         var ids = {};
         list.forEach(function (o, j) {
@@ -266,10 +312,25 @@ var BBSurveyCore = (function () {
           else if (ids[o.id]) err(path + "." + j + ".id", "選項 id 重複：" + o.id);
           else ids[o.id] = true;
           if (isObj(o)) text(path + "." + j + ".text", o.text, true);
+          if (isObj(o) && o.action != null) {
+            if (!inList(ACTIONS, o.action)) err(path + "." + j + ".action", "不認得的動作 " + o.action + "（只能是 " + ACTIONS.join("、") + "）");
+            else if (q.type !== "single" || q.display !== "buttons") err(path + "." + j + ".action", "只有按鈕樣式的單選題，選項才能帶動作");
+            else if (o.action === "open_registration" && !registration) err(path + "." + j + ".action", "動作 open_registration（打開登記視窗）只能用在登記問卷：要先勾選「這是登記問卷」");
+            else if (o.action === "open_registration" && list === q.options) opensRegistration = true;
+          }
         });
       }
       if (inList(CHOICE_TYPES, q.type)) checkOptions(q.options, p + ".options");
       else if (q.options != null) err(p + ".options", "這種題型沒有選項");
+      if (q.type === "info" && q.required) err(p + ".required", "說明頁不收答案，不能設成必答");
+      if (q.display != null) {
+        if (!inList(DISPLAYS, q.display)) err(p + ".display", "不認得的樣式 " + q.display);
+        else if (q.type !== "single") err(p + ".display", "只有單選題可以用按鈕樣式");
+      }
+      if (q.description != null) {
+        if (q.inline) err(p + ".description", "說明框不能有說明");
+        else text(p + ".description", q.description, false, LIMITS.description);
+      }
       if (q.type === "multi" && q.maxSelect != null && !(Number.isInteger(q.maxSelect) && q.maxSelect >= 1 && q.maxSelect <= (q.options || []).length)) err(p + ".maxSelect", "最多選幾個要是 1 到選項數之間的整數");
       if ((q.type === "text" || q.type === "longtext") && q.maxLength != null && !(Number.isInteger(q.maxLength) && q.maxLength >= 1 && q.maxLength <= LIMITS.longtext)) err(p + ".maxLength", "字數上限要是 1～" + LIMITS.longtext);
       if (q.type === "rating") {
@@ -297,6 +358,7 @@ var BBSurveyCore = (function () {
         if (!up) err(p + ".showIf", "說明框「" + q.id + "」要指到前面的題目");
         else if (up.type !== "single" && up.type !== "multi") err(p + ".showIf", "說明框「" + q.id + "」只能掛在單選或複選題下面");
         else if (up.inline) err(p + ".showIf", "說明框「" + q.id + "」不能掛在另一個說明框下面");
+        else if (up.display === "buttons") err(p + ".showIf", "說明框「" + q.id + "」不能掛在按鈕樣式的題目下面（按了就離開這一題，沒機會填）");
         else {
           // 預設選項與各國變體的選項都算（例如港澳台沒有的選項，在其他國家的版本裡有）
           var upIds = {};
@@ -323,6 +385,8 @@ var BBSurveyCore = (function () {
       });
       seen[q.id] = q;
     });
+    // 登記問卷要有按鈕打得開登記視窗（看預設的選項；國家變體換掉的選項不算）。存草稿時先不擋，發布才擋
+    if (registration && publish && !opensRegistration) err("registration", "登記問卷至少要有一顆 open_registration（打開登記視窗）的按鈕");
     flowErrors(def, qs, err);
     if (def.layout != null && !isObj(def.layout)) err("layout", "格式錯誤");
     // 題目層級的錯誤標上題目 id（後台的流程圖用它把錯誤標在那張卡片上）
@@ -423,6 +487,7 @@ var BBSurveyCore = (function () {
       return function (a, b, path) {
         fields(a, b, path, {
           text: text,
+          description: text,
           options: options,
           scale: function (x, y, p) { fields(x, y, p, { labels: function (s, t, pp) { fields(s, t, pp, LOW_HIGH); } }); },
           labels: function (x, y, p) { fields(x, y, p, LOW_HIGH); },
@@ -457,7 +522,12 @@ var BBSurveyCore = (function () {
         fields(a, b, p, table);
       },
       triggers: function (a, b, p) { fields(a, b, p, { invite: setting, events: setting }); },
-      audience: function (a, b, p) { fields(a, b, p, { countries: setting, langs: setting }); },
+      audience: function (a, b, p) { fields(a, b, p, { countries: setting, langs: setting, unregisteredOnly: setting }); },
+      // 登記問卷的旗標：發布後開關它等於臨時開關登記期，一律不准（沒有＝false）
+      registration: function (a, b, p) {
+        function off(v) { return v == null || v === false; }
+        if (!(off(a) && off(b)) && !(a === true && b === true)) lock(p, "發布後不能開關「這是登記問卷」");
+      },
       weight: setting,
       revisions: ignore,
       questions: function (a, b, p) {
@@ -470,6 +540,12 @@ var BBSurveyCore = (function () {
         a.forEach(function (q, i) { question(i)(q, b[i], p + "." + i); });
       }
     });
+    // 可以改的欄位（例如從沒有說明變成有、打開「只給還沒登記的人」）也可能用到較新的功能：要的擴充版本變高，
+    // 已經在跑的問卷會突然從舊版擴充上消失，所以不准
+    if (!out.length) {
+      var was = minExtVersion(oldDef), now = minExtVersion(newDef);
+      if (cmpVersion(now, was) > 0) lock("", "這個改動要 " + now + " 以上的擴充才畫得出來（原本 " + was + "），發布後不能加：舊版擴充會突然拿不到這份問卷");
+    }
     return out;
   }
 
@@ -502,7 +578,7 @@ var BBSurveyCore = (function () {
       if (n.rules == null) return;
       if (!Array.isArray(n.rules)) { err(p + ".next.rules", name + "的出口格式錯誤"); return; }
       if (n.rules.length && !inList(BRANCH_TYPES, q.type)) {
-        err(p + ".next.rules", name + "是" + ({ rank: "排序", text: "短文字", longtext: "長文字", email: "Email", rating: "評分", nps: "推薦分數", number: "數字" }[q.type] || q.type) +
+        err(p + ".next.rules", name + "是" + ({ rank: "排序", text: "短文字", longtext: "長文字", email: "Email", rating: "評分", nps: "推薦分數", number: "數字", info: "說明頁" }[q.type] || q.type) +
           "題，只能有一條「下一題」；依答案分岔只有單選、複選可以");
         return;
       }
@@ -549,7 +625,7 @@ var BBSurveyCore = (function () {
   var Q_FIELD = {
     id: "題目 id", type: "題型", text: "題目文字", options: "選項", maxSelect: "最多選幾個", maxLength: "字數上限", range: "數字範圍",
     "range.step": "間隔", "range.unit": "單位", "scale.style": "評分樣式", "scale.labels.low": "1 分的說明", "scale.labels.high": "5 分的說明",
-    "labels.low": "0 分的說明", "labels.high": "10 分的說明", shuffle: "選項隨機排序", inline: "說明框", required: "必答", showIf: "說明框的條件", next: "出口"
+    "labels.low": "0 分的說明", "labels.high": "10 分的說明", shuffle: "選項隨機排序", inline: "說明框", required: "必答", showIf: "說明框的條件", next: "出口", description: "說明", display: "樣式"
   };
   function describeError(def, e) {
     var qs = isObj(def) && Array.isArray(def.questions) ? def.questions : [];
@@ -574,8 +650,8 @@ var BBSurveyCore = (function () {
       if (segs[0] === "title") label = "標題" + langPart(segs[1]);
       else if (segs[0] === "prompt") label = (segs[1] === "invite" ? "頁面邀請" : EVENT_NAME[segs[1]] || segs[1]) + "的說明文字" + langPart(segs[2]);
       else if (segs[0] === "triggers") label = "觸發方式";
-      else if (segs[0] === "audience") label = segs[1] === "langs" ? "語言" : "國家";
-      else label = { id: "問卷 id", weight: "權重", questions: "題目", layout: "流程圖的版面" }[segs[0]] || "";
+      else if (segs[0] === "audience") label = segs[1] === "langs" ? "語言" : segs[1] === "unregisteredOnly" ? "只給還沒登記的人" : "國家";
+      else label = { id: "問卷 id", registration: "登記問卷", weight: "權重", questions: "題目", layout: "流程圖的版面" }[segs[0]] || "";
       if (label && msg.indexOf("缺") === 0) label = label.replace(/（.*）$/, "");
       return label ? label + "：" + msg : msg;
     }
@@ -586,7 +662,7 @@ var BBSurveyCore = (function () {
     if (rest[0] === "variants" && rest.length > 1) { sub += "的第 " + (+rest[1] + 1) + " 個國家變體"; rest = rest.slice(2); if (rest[0] === "countries") { field = "國家"; rest = []; } }
     if (rest[0] === "options" && rest.length > 1) {
       sub += "的第 " + (+rest[1] + 1) + " 個選項";
-      field = { id: "id", text: "文字" }[rest[2]] || "";
+      field = { id: "id", text: "文字", action: "動作" }[rest[2]] || "";
       rest = rest.slice(3);
     }
     else if (rest.length) {
@@ -633,7 +709,8 @@ var BBSurveyCore = (function () {
       var v = raw[q.id];
       if (v == null || v === "" || (Array.isArray(v) && !v.length)) return;
       var ids = (q.options || []).map(function (o) { return o.id; });
-      if (q.type === "single") {
+      if (q.type === "info") bad(); // 說明頁不收答案
+      else if (q.type === "single") {
         if (typeof v !== "string" || !inList(ids, v)) bad();
         kept[q.id] = v;
       } else if (q.type === "multi") {
@@ -686,7 +763,7 @@ var BBSurveyCore = (function () {
 
   var api = {
     LANGS: LANGS, TYPES: TYPES, CHOICE_TYPES: CHOICE_TYPES, FIELD_TYPES: FIELD_TYPES, AUTO_NEXT_TYPES: AUTO_NEXT_TYPES, EVENTS: EVENTS, ENTRIES: ENTRIES,
-    BROWSERS: BROWSERS, INSTALL_DAYS: INSTALL_DAYS, LIMITS: LIMITS, BASE_EXT_VERSION: BASE_EXT_VERSION, FEATURE_SINCE: FEATURE_SINCE,
+    BROWSERS: BROWSERS, INSTALL_DAYS: INSTALL_DAYS, LIMITS: LIMITS, ACTIONS: ACTIONS, DISPLAYS: DISPLAYS, BASE_EXT_VERSION: BASE_EXT_VERSION, FEATURE_SINCE: FEATURE_SINCE,
     pick: pick, asArray: asArray, hasAnswer: hasAnswer, isVisible: isVisible, pagesOf: pagesOf, inlineOf: inlineOf, opensInline: opensInline,
     END: END, BRANCH_TYPES: BRANCH_TYPES, cardsOf: cardsOf, exitsOf: exitsOf, nextOf: nextOf, pathOf: pathOf, pathIds: pathIds, checkFlow: checkFlow, lockedChanges: lockedChanges, describeError: describeError,
     optionOrder: optionOrder, cmpVersion: cmpVersion, minExtVersion: minExtVersion, audienceMatch: audienceMatch, resolve: resolve,

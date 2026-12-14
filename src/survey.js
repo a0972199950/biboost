@@ -11,7 +11,9 @@
 //     填過的紀錄另外同步到 chrome.storage.sync（同一個瀏覽器帳號的各台電腦、重裝後都算填過，重填沿用同一個 responseId）
 //   · 公告與 console 填過、關掉過都照樣能開：填過的是重填，從空白開始，送出後覆蓋伺服器上同一筆
 //   · 門檻（公告與 console 不看）：歡迎視窗開著不出現；今天出現過問卷但沒關掉也沒填完 → 今天不再出現任何問卷；
-//     invite 另外要：安裝滿 3 天、距離上次「關掉或填完」任何問卷滿 3 天。事件不看這兩個 3 天
+//     invite 另外要：安裝滿 3 天、距離上次「關掉或填完」任何問卷滿 3 天。事件不看這兩個 3 天。
+//     只給還沒登記的人的問卷（unregisteredOnly）：已經登記（isRegistered）就不自動出現；公告與 console 照樣能開
+//   · 按鈕的動作（BB_SURVEY_ACTION，見 act）：跟按 × 一樣記下關掉，再由背景執行白名單裡的動作；登記視窗登記完成時再記成填完（markDone）
 //   · 有好幾份候選時依 weight 隨機挑一份；觸發機會的結果（出現了／冷卻中…）每次都計數
 //   · 每答一題送一次 POST <API>/v2/surveys/responses（response_id 每份問卷每台安裝一個亂數，中途離開再開接著填）；
 //     出現、換頁、關掉、完成先放在記憶體，合併送 POST <API>/v2/surveys/events/batch（伺服器沒有這個端點時逐筆送 /v2/surveys/events；見 trackEvent）
@@ -25,6 +27,7 @@ var BBSurvey = (function () {
   var LIST_TTL = 6 * 3600 * 1000, SAMPLE_RATE = 0.1, COOLDOWN_MS = 3 * 86400000, NEW_INSTALL_MS = 3 * 86400000;
   var AUTO = ["invite"].concat(BBSurveyCore.EVENTS);
   var SYNC_KEY = "surveyDone", SYNC_MAX = 40, SYNC_TIMEOUT_MS = 3000;
+  var REG_KEY = "freeRegistration";
 
   function get(keys) { return new Promise(function (r) { chrome.storage.local.get(keys, function (s) { r(s || {}); }); }); }
   function set(obj) { return new Promise(function (r) { chrome.storage.local.set(obj, function () { void chrome.runtime.lastError; r(); }); }); }
@@ -234,6 +237,17 @@ var BBSurvey = (function () {
   }
   function handled(st) { return !!(st && (st.closedAt || st.doneAt)); }
 
+  // 有沒有登記（unregisteredOnly 的問卷用）：登入中（cloudAccount 有 token、是目前 API 的，同 cloud.js 的 account()）
+  // 而且登記視窗替這個帳號寫了 freeRegistration = { status: "claimed", at, api, email }（api 與 email〔小寫〕都要跟目前的登入一樣，換了帳號就不算）。
+  // 沒登入、沒有這個 key、登入沒有 email 都算還沒登記
+  function isRegistered() {
+    return Promise.all([get(["cloudAccount", REG_KEY]), api()]).then(function (arr) {
+      var acc = arr[0].cloudAccount, reg = arr[0][REG_KEY];
+      if (!acc || !acc.token || acc.api !== arr[1] || !acc.email) return false;
+      return !!reg && reg.status === "claimed" && reg.api === acc.api && reg.email === String(acc.email).toLowerCase();
+    });
+  }
+
   // 歡迎視窗（welcome.html，全新安裝時開的小視窗）還開著：用 runtime.getContexts 查（Chrome 116+、Firefox 128+）；沒有這個 API 就當沒開
   function welcomeOpen() {
     try {
@@ -254,9 +268,11 @@ var BBSurvey = (function () {
     }
     return null;
   }
-  function candidates(list, entry, states) {
+  // registered：已經登記（isRegistered）。只給還沒登記的人的問卷（unregisteredOnly）不給他自動出現
+  function candidates(list, entry, states, registered) {
     return list.filter(function (s) {
       if (handled(states[s.id])) return false;
+      if (registered && s.unregisteredOnly) return false;
       if (entry === "invite") return !!(s.triggers && s.triggers.invite);
       return !!(s.triggers && (s.triggers.events || []).indexOf(entry) >= 0);
     });
@@ -287,12 +303,17 @@ var BBSurvey = (function () {
         var why = auto ? gate(entry, g, now) : null;
         if (why) return finishGate(entry, why);
         return getList(lang, !auto).then(function (list) {
-          var survey;
-          if (auto) {
-            var cands = candidates(list, entry, g.states);
+          if (!auto) return pickManual(list);
+          var needReg = list.some(function (s) { return s.unregisteredOnly; });
+          return (needReg ? isRegistered() : Promise.resolve(false)).then(function (registered) {
+            var cands = candidates(list, entry, g.states, registered);
             if (!cands.length) return finishGate(entry, "none");
-            survey = pickWeighted(cands, o.rand);
-          } else if (o.surveyId) {
+            return show(pickWeighted(cands, o.rand), entry, lang, g, now, auto);
+          });
+        });
+        function pickManual(list) {
+          var survey;
+          if (o.surveyId) {
             // 公告、console：填過也能開（重填，送出後覆蓋伺服器上同一筆）；關掉過也照樣開
             survey = list.filter(function (s) { return s.id === o.surveyId; })[0];
             if (!survey) return { ok: false, reason: "ended" };
@@ -303,7 +324,7 @@ var BBSurvey = (function () {
             survey = pickWeighted(open.length ? open : list, o.rand);
           }
           return show(survey, entry, lang, g, now, auto);
-        });
+        }
       });
     });
   }
@@ -379,6 +400,40 @@ var BBSurvey = (function () {
     });
   }
 
+  // 按了帶 action 的按鈕。opts：{ surveyId, entry, lang, answers, page, action }。
+  // 先確認是這份問卷真的有的按鈕、而且這次的答案選的就是它（content script 傳來的不全信；白名單以外的動作一律不做），
+  // 再跟按 × 一樣記下關掉（不再自動出現、從公告找得回來），回 { ok: true, action }，由背景執行動作；
+  // 這次的答案（含按的那顆）接著當草稿送出（不等它，讓後台看得到大家按了什麼）
+  function act(opts) {
+    return surveyFromList(opts.surveyId).then(function (def) {
+      var answers = opts.answers && typeof opts.answers === "object" ? opts.answers : {};
+      var known = !!def && BBSurveyCore.ACTIONS.indexOf(opts.action) >= 0 && def.questions.some(function (q) {
+        return q.display === "buttons" && (q.options || []).some(function (o) { return o && o.id === answers[q.id] && o.action === opts.action; });
+      });
+      if (!known) return { ok: false, reason: "bad_action" };
+      return closed(opts).then(function () {
+        submit({ surveyId: opts.surveyId, answers: answers, final: false, entry: opts.entry, lang: opts.lang });
+        return { ok: true, action: opts.action };
+      });
+    }).catch(function () { return { ok: false, reason: "error" }; });
+  }
+
+  // 登記視窗登記完成（BB_REGISTRATION_DONE）：這份問卷在這台記成填完（doneAt，同步到其他電腦），不再自動出現。
+  // 只改本機紀錄，不送作答（伺服器上照樣是按按鈕時送的草稿）；已經填完的不動
+  function markDone(surveyId) {
+    if (typeof surveyId !== "string" || !/^[a-z0-9][a-z0-9-]{1,47}$/.test(surveyId)) return Promise.resolve({ ok: false, reason: "bad_id" });
+    return getStates().then(function (g) {
+      var st = g.states[surveyId] || {};
+      if (st.doneAt) return { ok: true };
+      st.doneAt = Date.now();
+      g.states[surveyId] = st;
+      var extra = {}; extra[ENDED_KEY] = st.doneAt;
+      return putStates(g.states, extra).then(function () {
+        return syncMarkDone(surveyId, st.doneAt, st.responseId).then(function () { return { ok: true }; }, function () { return { ok: true }; });
+      });
+    }).catch(function () { return { ok: false, reason: "error" }; });
+  }
+
   // 送出目前的所有答案。opts：{ surveyId, answers, final, entry, lang, telemetryConsent }。回 { ok } 或 { ok:false, reason }
   function submit(opts) {
     return Promise.all([getStates(), surveyFromList(opts.surveyId), clientInfo(opts.lang)]).then(function (arr) {
@@ -438,7 +493,7 @@ var BBSurvey = (function () {
   function dropListCache() { return new Promise(function (r) { chrome.storage.local.remove([LIST_KEY], function () { void chrome.runtime.lastError; r(); }); }); }
 
   var out = {
-    begin: begin, submit: submit, pageEvent: pageEvent, closed: closed, flushEvents: flushEvents, heartbeat: heartbeat, blocked: blocked, getList: getList, getStates: getStates,
+    begin: begin, submit: submit, pageEvent: pageEvent, closed: closed, act: act, markDone: markDone, isRegistered: isRegistered, flushEvents: flushEvents, heartbeat: heartbeat, blocked: blocked, getList: getList, getStates: getStates,
     reset: reset, dropListCache: dropListCache, installDays: installDays, localDay: localDay, gate: gate, candidates: candidates, pickWeighted: pickWeighted,
     SAMPLE_RATE: SAMPLE_RATE, LIST_KEY: LIST_KEY, STATES_KEY: STATES_KEY, ENDED_KEY: ENDED_KEY, SHOWN_KEY: SHOWN_KEY, SYNC_KEY: SYNC_KEY, SYNC_MAX: SYNC_MAX,
     EVENT_BATCH_MAX: EVENT_BATCH_MAX, EVENT_FLUSH_MS: eventFlushMs

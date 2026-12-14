@@ -506,6 +506,9 @@
   "resetAllBtn": {
     "message": "還原原本設定"
   },
+  "contactSupport": {
+    "message": "搵客服"
+  },
   "resetAllTitle": {
     "message": "還原原本設定？"
   },
@@ -1042,6 +1045,9 @@
   },
   "surveySubmit": {
     "message": "送出"
+  },
+  "surveyFinish": {
+    "message": "完成"
   },
   "surveyThanks": {
     "message": "多謝"

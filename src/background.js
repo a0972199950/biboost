@@ -398,6 +398,27 @@ function openSurveyWindow(surveyId) {
   // 高度：7 個選項＋兩行題目的頁面不用在卡片裡捲動；更長的題目照樣可以捲
   openExtWindow(chrome.runtime.getURL("survey-window.html") + "?id=" + surveyId, 500, 880);
 }
+// 登記視窗（register.html?survey=<問卷 id>）：問卷裡帶 open_registration 的按鈕按下去時開（BB_SURVEY_ACTION）。
+// 同時只開一個：已經開著就把它的視窗叫到前面（不重開，裡面可能正在登入）
+var registrationWindowQueue = Promise.resolve();
+function openRegistrationWindow(surveyId) {
+  var page = chrome.runtime.getURL("register.html");
+  var url = page + (SURVEY_WINDOW_ID_RE.test(surveyId || "") ? "?survey=" + surveyId : "");
+  registrationWindowQueue = registrationWindowQueue.then(function () {
+    return new Promise(function (resolve) {
+      var timer = setTimeout(resolve, 2000);
+      function done() { clearTimeout(timer); resolve(); }
+      chrome.tabs.query({}, function (tabs) {
+        void chrome.runtime.lastError;
+        // 登入時同一個視窗會換到登入服務、auth.html，那段時間找不到它，會再開一個；登入完各自都接得上
+        var open = (tabs || []).filter(function (t) { var u = t.url || t.pendingUrl; return typeof u === "string" && u.indexOf(page) === 0; })[0];
+        if (!open) return openExtWindow(url, 440, 640, done);
+        chrome.windows.update(open.windowId, { focused: true }, function () { void chrome.runtime.lastError; done(); });
+      });
+    });
+  });
+  return registrationWindowQueue;
+}
 // 帳號視窗只留一個：先關掉所有開著的帳號頁（包括結帳頁「查看帳號」開的分頁），再開新的。
 // 同時開兩個時，各自的重新驗證會互相蓋掉登入流程的 state。
 // 排隊執行：同時來兩個請求時，後一個等前一個的視窗開好再把它關掉，不會各開一個。
@@ -663,6 +684,19 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === "BB_SURVEY_SUBMIT") { BBSurvey.submit(msg).then(sendResponse); return true; }
   if (msg.type === "BB_SURVEY_PAGE") { BBSurvey.pageEvent(msg).then(sendResponse); return true; }
   if (msg.type === "BB_SURVEY_CLOSED") { BBSurvey.closed(msg).then(sendResponse); return true; }
+  // 問卷的按鈕動作：survey.js 確認是這份問卷真的有的按鈕、記下關掉之後才執行（白名單以外的一律不做）
+  if (msg.type === "BB_SURVEY_ACTION") {
+    BBSurvey.act(msg).then(function (r) {
+      if (r.ok && r.action === "open_registration") openRegistrationWindow(msg.surveyId);
+      sendResponse(r);
+    });
+    return true;
+  }
+  // 登記視窗登記完成：把帶它出來的問卷記成填完（不再自動出現）。只收擴充自己的頁面
+  if (msg.type === "BB_REGISTRATION_DONE" && sender && String(sender.url || "").indexOf(chrome.runtime.getURL("")) === 0) {
+    BBSurvey.markDone(msg.surveyId).then(sendResponse);
+    return true;
+  }
   if (msg.type === "BB_SURVEY_FLUSH") { BBSurvey.flushEvents({ keepalive: true }).then(function () { sendResponse({ ok: true }); }); return true; }
   if (msg.type === "BB_SURVEY_OPEN_FROM_ANNOUNCEMENT") { openSurveyFromAnnouncement(msg.surveyId, "announcement"); sendResponse({ ok: true }); return true; }
   if (msg.type === "CDN_SWITCHER_OPEN_ANNOUNCEMENT_WINDOW") { openAnnouncementWindow(msg.id); sendResponse({ ok: true }); return true; }
@@ -683,7 +717,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
 // Test seam: only the unit-test harness (test/helpers/load.mjs) defines __BCS_TEST__.
 if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") {
   globalThis.__BCS_TEST__.register("background", {
-    openSurveyFromAnnouncement: openSurveyFromAnnouncement, importCustomHosts: importCustomHosts, selectCountry: selectCountry, whenListReady: whenListReady, refreshList: refreshList, syncAutoSpeedHosts: syncAutoSpeedHosts, LIST_RETRY_ALARM: LIST_RETRY_ALARM, appendJournal: appendJournal, appendSample: appendSample, putSnapshot: putSnapshot, pruneOld: pruneOld,
+    openSurveyFromAnnouncement: openSurveyFromAnnouncement, openRegistrationWindow: openRegistrationWindow, importCustomHosts: importCustomHosts, selectCountry: selectCountry, whenListReady: whenListReady, refreshList: refreshList, syncAutoSpeedHosts: syncAutoSpeedHosts, LIST_RETRY_ALARM: LIST_RETRY_ALARM, appendJournal: appendJournal, appendSample: appendSample, putSnapshot: putSnapshot, pruneOld: pruneOld,
     JOURNAL_MAX: JOURNAL_MAX, SAMPLES_MAX: SAMPLES_MAX, MERGE_WINDOW_MS: MERGE_WINDOW_MS, DIAG_KEEP_MS: DIAG_KEEP_MS,
     hvDerive: hvDerive, hvState: hvState, hvSet: hvSet, hvInfo: hvInfo, hvEnforce: hvEnforce, hvRelease: hvRelease, HV_ENFORCE_DELAY_MS: HV_ENFORCE_DELAY_MS
   });

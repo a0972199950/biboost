@@ -21,7 +21,7 @@
   var UI_KEYS = {
     next: "surveyNext", prev: "surveyPrev", skipSubmit: "surveySkipSubmit", submit: "surveySubmit", thanks: "surveyThanks",
     ended: "surveyEnded", close: "surveyClose", consent: "surveyTelemetryConsent", fail: "surveyFail", badEmail: "surveyBadEmail",
-    moveUp: "surveyMoveUp", moveDown: "surveyMoveDown", closedNotice: "surveyClosedNotice"
+    moveUp: "surveyMoveUp", moveDown: "surveyMoveDown", closedNotice: "surveyClosedNotice", finish: "surveyFinish"
   };
 
   var videoState = "none", everPlayed = false, open = null, starting = false;
@@ -111,6 +111,10 @@
             onClose: function (info) {
               open = null;
               if (info && info.byUser) send(Object.assign({ type: "BB_SURVEY_CLOSED", page: info.page }, base));
+            },
+            // 按了帶 action 的按鈕：背景記下關掉、送出這次的答案、執行動作（排在已經送出的作答後面，免得互相蓋掉）
+            onAction: function (info) {
+              chain = chain.then(function () { return send(Object.assign({ type: "BB_SURVEY_ACTION", action: info.action, answers: info.answers, page: info.page }, base)); });
             }
           });
         });

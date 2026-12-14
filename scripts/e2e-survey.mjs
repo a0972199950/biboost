@@ -137,8 +137,11 @@ const modal = (p) => p.evaluate(() => {
   return { w: r.width, h: r.height, z: getComputedStyle(h).zIndex, text: root.querySelector(".card")?.textContent || "", opts: root.querySelectorAll(".opt").length, hasTitle: !!root.querySelector(".title"), top: document.elementFromPoint(innerWidth / 2, innerHeight / 2) === h,
     ok: !!root.querySelector(".okmark"), msg: root.querySelector(".msg")?.textContent || "", buttons: Array.from(root.querySelectorAll("button")).map((b) => b.textContent.trim()) };
 });
-const clickIn = (p, sel, nth = 0) => p.evaluate((s, n) => { const e = document.querySelector("[data-bb-survey]").shadowRoot.querySelectorAll(s)[n]; if (!e) return false; e.click(); return true; }, sel, nth);
-const clickBtn = (p, label) => p.evaluate((l) => { const b = Array.from(document.querySelector("[data-bb-survey]").shadowRoot.querySelectorAll("button")).find((x) => x.textContent.trim() === l); if (!b) return false; b.click(); return true; }, label);
+// 問卷只認真人的點擊（isTrusted；頁面上的程式 .click() 會被忽略），所以先在頁面裡找到元素、捲到畫面中間，再用滑鼠點它的中心
+const mouseAt = async (p, at) => { if (!at) return false; await p.mouse.click(at.x, at.y); return true; };
+const centerOf = (e) => { if (!e) return null; e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };
+const clickIn = async (p, sel, nth = 0) => mouseAt(p, await p.evaluate(`(${centerOf})(document.querySelector("[data-bb-survey]").shadowRoot.querySelectorAll(${JSON.stringify(sel)})[${nth}])`));
+const clickBtn = async (p, label) => mouseAt(p, await p.evaluate(`(${centerOf})(Array.from(document.querySelector("[data-bb-survey]").shadowRoot.querySelectorAll("button")).find((x) => x.textContent.trim() === ${JSON.stringify(label)}))`));
 const btnLabels = (p) => p.evaluate(() => Array.from(document.querySelector("[data-bb-survey]")?.shadowRoot.querySelectorAll("button") || []).map((b) => b.textContent.trim()));
 
 // 從目前這頁逐題答到最後一頁（單選點第一個；複選點第一個再按下一題），停在有「送出／略過並送出」、沒有選項的那頁

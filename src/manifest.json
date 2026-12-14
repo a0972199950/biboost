@@ -76,6 +76,7 @@
       ],
       "js": [
         "survey-core.js",
+        "html-sanitize.js",
         "survey-ui.js",
         "survey-page.js"
       ],

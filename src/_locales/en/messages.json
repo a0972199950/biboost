@@ -506,6 +506,9 @@
   "resetAllBtn": {
     "message": "Reset all settings"
   },
+  "contactSupport": {
+    "message": "Contact support"
+  },
   "resetAllTitle": {
     "message": "Reset all settings?"
   },
@@ -1042,6 +1045,9 @@
   },
   "surveySubmit": {
     "message": "Submit"
+  },
+  "surveyFinish": {
+    "message": "Done"
   },
   "surveyThanks": {
     "message": "Thank you"

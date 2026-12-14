@@ -103,7 +103,7 @@ document.documentElement.lang = uiLanguage();
   ["stLiveLimitTitle", "stLiveLimitTitle"], ["stLiveLimitHint", "stLiveLimitHint"], ["stLiveRunsLabel", "stLiveRunsLabel"],
   ["stLiveRunsUnit", "unitTimes"], ["stLiveSecLabel", "stLiveSecLabel"], ["stLiveSecUnit", "unitSec"], ["stLiveReset", "resetDefault"], ["stLivePresetLabel", "stPresetLabel"], ["liveRouteExplain", "liveRouteExplain"], ["showDebugHint", "showDebugHint"],
   ["staleTitle", "staleTabTitle"], ["stGuideTitle", "stGuideTitle"], ["stGuideText", "stGuideText"], ["stGuideBtn", "stGuideBtn"], ["staleText", "staleTabText"], ["staleReloadBtn", "staleTabReloadBtn"],
-  ["customAddBtn", "customAddBtn"], ["customClearBtn", "customClearBtn"], ["resetAllBtn", "resetAllBtn"],
+  ["customAddBtn", "customAddBtn"], ["customClearBtn", "customClearBtn"], ["resetAllBtn", "resetAllBtn"], ["supportLink", "contactSupport"],
   ["wnSubtitle", "whatsNewSubtitle"], ["wnClose", "whatsNewClose"],
   ["lfTitle", "listFailTitle"], ["lfBody", "listFailBody"],
   ["cloudAdvLabel", "cloudTitle"], ["cloudAdvBtn", "cloudManage"], ["cloudAdvHint", "cloudAdvHint"]
@@ -2073,6 +2073,15 @@ function resetAllSettings() {
   syncLiveUI();
   renderLiveRows();
 }
+// 聯絡客服（進階設定左下角）：popup 裡直接點 mailto 可能沒反應；用 openTab 開新分頁又會留下一個空白分頁。
+// 改成交給目前的分頁處理（外部協定只會叫出寄信程式，不會離開目前的頁面），失敗才退回開新分頁。
+document.getElementById("supportLink").addEventListener("click", function (e) {
+  e.preventDefault();
+  var url = this.href;
+  try {
+    chrome.tabs.update({ url: url }, function () { if (chrome.runtime.lastError) openTab(url); });
+  } catch (_) { openTab(url); }
+});
 document.getElementById("resetAllBtn").addEventListener("click", function () {
   showWarnDialog({
     plain: true,
