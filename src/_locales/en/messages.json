@@ -618,7 +618,7 @@
     "message": "Remove this entry"
   },
   "reportHistoryNoLink": {
-    "message": "Sent while signed out, so it isn't on your account page"
+    "message": "This report isn't linked to your account, so it isn't on your account page"
   },
   "reportDoneEmailed": {
     "message": "A confirmation email was sent to {email}; reply to it to add more details."

@@ -618,7 +618,7 @@
     "message": "이 기록 삭제"
   },
   "reportHistoryNoLink": {
-    "message": "로그인하지 않은 상태에서 보낸 신고라 계정 페이지에서 볼 수 없습니다"
+    "message": "이 신고는 계정에 연결되어 있지 않아 계정 페이지에서 볼 수 없습니다"
   },
   "reportDoneEmailed": {
     "message": "{email}(으)로 확인 메일을 보냈습니다. 추가 정보는 그 메일에 답장해 주세요."

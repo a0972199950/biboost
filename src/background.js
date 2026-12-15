@@ -57,13 +57,14 @@ function interventionAllowed() {
 // 7) 雲端備份（cloud.js）：自動同步在這裡跑（監看設定變動、上傳到雲端）
 BBCloud.attachBackground();
 
-// 10) 認領舊的問題回報（跟功能開關 account_login 無關：註冊那時就要備份一次，開關打開前帳號裡就已經有）
-//   條件：登入（BBCloud.account，跟著商店版／開發版的環境）、帳號有 email、這台電腦這個帳號還沒成功送過（reportHistoryClaimed）、
+// 10) 認領舊的問題回報：只在功能開關 account_login 打開之後送（打開之前沒有帳號頁、回報也還是送舊端點，舊紀錄還會增加；
+//   打開之後回報改送新端點，reportHistory 裡的舊紀錄不會再變，所以送一次就夠）
+//   條件：account_login 開著（BBFeatures.load 的快取，跟著商店版／開發版的環境）、登入（BBCloud.account，同一個環境）、帳號有 email、這台電腦這個帳號還沒成功送過（reportHistoryClaimed）、
 //     reportHistory 裡有 issue 編號（n）的舊紀錄。送 { items: [{ n, url, t, type }] }（最多最新的 REPORT_CLAIM_MAX 筆）。
 //   只有 2xx 才記 reportHistoryClaimed = { api, email（小寫）, at }（同 freeRegistration 的綁帳號方式），並刪掉 popup 的連結快取（reportLinkCache），
 //     下次開 popup 就重問。任何錯誤（伺服器還沒部署的 404、email 沒驗證的 409、網路）都不記，下一次觸發再試。
 //     沒有舊紀錄就什麼都不送、也不記（之後從雲端恢復拿到舊紀錄時還能送）。
-//   觸發：瀏覽器啟動、安裝／更新（舊的已註冊帳號更新後補送）、cloudAccount（登入、換帳號）或 freeRegistration（註冊完成）變動。
+//   觸發：瀏覽器啟動、安裝／更新、cloudAccount（登入、換帳號）或 featureFlags（開關打開）變動。
 //     不在每次 service worker 醒來時跑：伺服器還沒部署時會一直打。
 //   同一時間只跑一個：觸發後等 REPORT_CLAIM_DELAY_MS 再跑（連續的變動併成一次）；跑的途中又觸發，跑完再跑一次（那時有旗標就不會再送）
 var REPORT_CLAIM_FLAG = "reportHistoryClaimed";
@@ -84,9 +85,14 @@ function legacyReportItems(list) {
     return { n: r.n, url: typeof r.url === "string" ? r.url : null, t: r.t, type: typeof r.type === "string" ? r.type : null };
   });
 }
-// 跑一次。回傳結果（測試用）：signed-out、done（已經送過）、empty、claimed、failed
+// 跑一次。回傳結果（測試用）：off（開關關著）、signed-out、done（已經送過）、empty、claimed、failed
 function claimReportsOnce() {
-  return BBCloud.account().then(function (acc) {
+  return BBFeatures.load().then(function (flags) {
+    return !!(flags && flags.account_login && flags.account_login.enabled === true);
+  }).then(function (on) {
+    return on ? BBCloud.account() : "off";
+  }).then(function (acc) {
+    if (acc === "off") return "off";
     if (!acc || !acc.email) return "signed-out";
     return storageGet([REPORT_CLAIM_FLAG, "reportHistory"]).then(function (s) {
       if (claimedFor(s[REPORT_CLAIM_FLAG], acc)) return "done";
@@ -786,7 +792,7 @@ if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(scheduleRepor
 chrome.runtime.onInstalled.addListener(scheduleReportClaim);
 if (chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener(function (ch, area) {
-    if (area === "local" && (ch.cloudAccount || ch.freeRegistration)) scheduleReportClaim();
+    if (area === "local" && (ch.cloudAccount || ch.featureFlags)) scheduleReportClaim();
   });
 }
 

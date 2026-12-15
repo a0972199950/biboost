@@ -618,7 +618,7 @@
     "message": "移除呢筆紀錄"
   },
   "reportHistoryNoLink": {
-    "message": "呢筆回報係未登入時提交嘅，帳戶頁睇唔到"
+    "message": "呢筆回報冇連到帳戶，帳戶頁睇唔到"
   },
   "reportDoneEmailed": {
     "message": "確認電郵已經寄去 {email}，直接回覆嗰封電郵就可以補充更多資料。"

@@ -618,7 +618,7 @@
     "message": "移除這筆紀錄"
   },
   "reportHistoryNoLink": {
-    "message": "這筆回報是沒登入時送出的，帳號頁看不到"
+    "message": "這筆回報沒有連到帳號，帳號頁看不到"
   },
   "reportDoneEmailed": {
     "message": "確認信已寄到 {email}，直接回覆那封信可補充更多資訊。"

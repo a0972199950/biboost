@@ -618,7 +618,7 @@
     "message": "移除这条记录"
   },
   "reportHistoryNoLink": {
-    "message": "这条反馈是未登录时提交的，账号页看不到"
+    "message": "这条反馈没有关联到账号，账号页看不到"
   },
   "reportDoneEmailed": {
     "message": "确认邮件已发到 {email}，直接回复那封邮件可补充更多信息。"
