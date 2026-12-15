@@ -617,6 +617,9 @@
   "reportHistoryRemove": {
     "message": "移除这条记录"
   },
+  "reportHistoryNoLink": {
+    "message": "这条反馈是未登录时提交的，账号页看不到"
+  },
   "reportDoneEmailed": {
     "message": "确认邮件已发到 {email}，直接回复那封邮件可补充更多信息。"
   },
@@ -628,6 +631,9 @@
   },
   "reportDoneNoIssue": {
     "message": "已收到你的反馈。"
+  },
+  "reportDoneAccount": {
+    "message": "可以在账号页查看处理进度和回复："
   },
   "reportFailTitle": {
     "message": "提交失败"

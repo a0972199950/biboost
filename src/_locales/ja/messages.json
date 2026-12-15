@@ -617,6 +617,9 @@
   "reportHistoryRemove": {
     "message": "この記録を削除"
   },
+  "reportHistoryNoLink": {
+    "message": "ログインしていないときに送信したため、アカウントページには表示されません"
+  },
   "reportDoneEmailed": {
     "message": "{email} に確認メールを送りました。追加情報はそのメールに返信してください。"
   },
@@ -628,6 +631,9 @@
   },
   "reportDoneNoIssue": {
     "message": "報告を受け付けました。"
+  },
+  "reportDoneAccount": {
+    "message": "アカウントページで進捗と返信を確認できます："
   },
   "reportFailTitle": {
     "message": "送信に失敗しました"

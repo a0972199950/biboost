@@ -914,3 +914,125 @@ describe("terminal prompt 're-test' → popup", () => {
     env.close();
   });
 });
+
+// ---- 10) 認領舊的問題回報：POST /me/reports/claim ----
+describe("claiming legacy reports", () => {
+  const PROD = "https://api.biboost.app";
+  const CLAIM = PROD + "/me/reports/claim";
+  const ACC = { api: PROD, token: "tok", email: "A@B.c" };
+  const legacy = (n, t = 1000 + n) => ({ n, url: "https://github.com/a0972199950/biboost/issues/" + n, t, type: "bug" });
+  // respond：POST /me/reports/claim 的回應 → { status, body }
+  function bootClaim(storage, respond = () => ({ status: 200, body: { claimed: [], pending: 0 } }), extra = {}) {
+    const env = boot({ cloudAccount: ACC, reportHistory: [legacy(30), legacy(31)], ...storage }, extra);
+    const calls = [];
+    env.fetchHandler = (url, init) => {
+      if (url === CLAIM) {
+        calls.push({ auth: init.headers.Authorization, body: JSON.parse(init.body), method: init.method });
+        const r = respond(calls.length);
+        return { ok: r.status >= 200 && r.status < 300, status: r.status, json: () => Promise.resolve(r.body || {}) };
+      }
+      throw new TypeError("Failed to fetch");
+    };
+    return { env, calls, bg: env.internals("background") };
+  }
+
+  test("sends the legacy entries once and records the account (api + lower-case email); clears the popup's link cache", async () => {
+    const { env, calls, bg } = bootClaim({
+      reportHistory: [legacy(30), { id: "r_20261215_aaaaaa", url: null, t: 5, type: "bug", v: 2 }, legacy(31), { n: "x", url: "u" }, null]
+    }, undefined, { session: { reportLinkCache: { api: PROD, email: "a@b.c", at: Date.now(), ids: {} } } });
+    assert.equal(await bg.claimReportsOnce(), "claimed");
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].method, "POST");
+    assert.equal(calls[0].auth, "Bearer tok");
+    assert.deepEqual(calls[0].body, { items: [legacy(30), legacy(31)] });
+    assert.equal(env.storage.reportHistoryClaimed.api, PROD);
+    assert.equal(env.storage.reportHistoryClaimed.email, "a@b.c");
+    assert.equal(typeof env.storage.reportHistoryClaimed.at, "number");
+    assert.equal(env.sessionStorage.reportLinkCache, undefined);
+    assert.equal(await bg.claimReportsOnce(), "done", "this account on this machine is done");
+    assert.equal(calls.length, 1);
+    env.close();
+  });
+
+  test("errors (404 not deployed, 409 email_unverified, network) leave no flag: the next trigger tries again", async () => {
+    let status = 404;
+    const { env, calls, bg } = bootClaim({}, () => ({ status, body: { error: status === 409 ? "email_unverified" : "not_found" } }));
+    assert.equal(await bg.claimReportsOnce(), "failed");
+    status = 409;
+    assert.equal(await bg.claimReportsOnce(), "failed");
+    assert.equal(env.storage.reportHistoryClaimed, undefined);
+    env.fetchHandler = () => { throw new TypeError("Failed to fetch"); };
+    assert.equal(await bg.claimReportsOnce(), "failed");
+    assert.equal(calls.length, 2);
+    assert.equal(env.storage.reportHistoryClaimed, undefined);
+    assert.equal(env.storage.cloudAccount.token, "tok", "a non-401 error keeps the sign-in");
+    env.close();
+  });
+
+  test("nothing to send: signed out, no email, no legacy entries, or a flag for this account → no request", async () => {
+    const out = bootClaim({ cloudAccount: undefined });
+    assert.equal(await out.bg.claimReportsOnce(), "signed-out");
+    out.env.close();
+    const noEmail = bootClaim({ cloudAccount: { api: PROD, token: "tok", email: "" } });
+    assert.equal(await noEmail.bg.claimReportsOnce(), "signed-out");
+    noEmail.env.close();
+    const empty = bootClaim({ reportHistory: [{ id: "r_1_a", url: null, t: 1, type: "bug", v: 2 }] });
+    assert.equal(await empty.bg.claimReportsOnce(), "empty");
+    assert.equal(empty.env.storage.reportHistoryClaimed, undefined, "no flag: entries restored from the cloud later can still be sent");
+    empty.env.close();
+    const done = bootClaim({ reportHistoryClaimed: { api: PROD, email: "a@b.c", at: 1 } });
+    assert.equal(await done.bg.claimReportsOnce(), "done");
+    done.env.close();
+    // 別的帳號（或別的環境）的旗標不算
+    const other = bootClaim({ reportHistoryClaimed: { api: PROD, email: "x@y.z", at: 1 } });
+    assert.equal(await other.bg.claimReportsOnce(), "claimed");
+    assert.equal(other.env.storage.reportHistoryClaimed.email, "a@b.c");
+    other.env.close();
+    for (const e of [out, noEmail, empty, done]) assert.equal(e.calls.length, 0);
+  });
+
+  test("only the newest REPORT_CLAIM_MAX entries are sent", async () => {
+    const { env, calls, bg } = bootClaim({ reportHistory: Array.from({ length: 505 }, (_, i) => legacy(i + 1)) });
+    await bg.claimReportsOnce();
+    assert.equal(calls[0].body.items.length, bg.REPORT_CLAIM_MAX);
+    assert.equal(calls[0].body.items[0].n, 505 - bg.REPORT_CLAIM_MAX + 1);
+    env.close();
+  });
+
+  test("never runs twice at once: a trigger during a run waits, and then finds the flag", async () => {
+    let release;
+    const { env, calls, bg } = bootClaim({});
+    env.fetchHandler = (url, init) => {
+      calls.push(JSON.parse(init.body));
+      return new Promise((r) => { release = () => r({ ok: true, status: 200, json: () => Promise.resolve({}) }); });
+    };
+    const a = bg.runReportClaim();
+    const b = bg.runReportClaim();
+    await env.settle(20);
+    assert.equal(calls.length, 1);
+    release();
+    assert.equal(await a, "done", "the second run sees the flag the first one wrote");
+    await b;
+    assert.equal(calls.length, 1);
+    env.close();
+  });
+
+  test("triggers: signing in (cloudAccount), registration (freeRegistration), browser start and update — debounced into one run", async () => {
+    const { env, calls, bg } = bootClaim({ cloudAccount: undefined });
+    env.chrome.storage.local.set({ cloudAccount: ACC });
+    env.chrome.storage.local.set({ freeRegistration: { status: "claimed", at: 1, api: PROD, email: "a@b.c" } });
+    await env.settle(bg.REPORT_CLAIM_DELAY_MS + 100);
+    assert.equal(calls.length, 1);
+    env.close();
+    const st = bootClaim({});
+    st.env.onStartupListeners.forEach((fn) => fn());
+    await st.env.settle(st.bg.REPORT_CLAIM_DELAY_MS + 100);
+    assert.equal(st.calls.length, 1);
+    st.env.close();
+    const up = bootClaim({});
+    up.env.onInstalledListeners.forEach((fn) => fn({ reason: "update", previousVersion: "2.12.0" }));
+    await up.env.settle(up.bg.REPORT_CLAIM_DELAY_MS + 100);
+    assert.equal(up.calls.length, 1);
+    up.env.close();
+  });
+});

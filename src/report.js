@@ -5,10 +5,16 @@
  *  - 讀 storage.session 裡 background 累積的事件日誌（journal）／採樣（samples）／各分頁快照（snaps），
  *    加上目前設定、版本、瀏覽器、IP／ISP（B 站 zone API），組成一份可讀的純文字診斷資料
  *  - bug 類一律附上診斷資料（不可取消）；「功能許願」不附
- *  - POST 到 Cloudflare Worker（tools/report-worker），Worker 存進私有 repo 並開公開 issue，回 issue 網址
+ *  - 送到哪裡看功能開關 account_login（features.js 的快取，不另外問 API；頁面沒載入 features.js 就當關著）：
+ *      關著：POST /v1/report（同以前）：伺服器開 GitHub issue，回 { ok, issueNumber, issueUrl, emailed }，本機記 { n, url, t, type }
+ *      開著：POST /v2/reports，body 跟 v1 一樣；登入正式環境（cloudAccount.api＝正式環境的 API）時多帶 Authorization，回報直接掛到帳號。
+ *        X-BCS-Token 照樣帶：沒登入也能回報（登入壞掉的人才有地方回報）；帶了 token 卻被回 401 就不帶 token 再送一次。
+ *        回 { id, url }（url＝帳號頁那一筆，沒登入時 null），本機記 { id, url, t, type, v: 2 }。不寄確認信
+ *      v2 是 JSON 請求（同 cloud.js）；v1 照舊 text/plain（X-BCS-Token 本來就會觸發 preflight，兩版伺服器都要允許這些標頭）
  *  - 失敗時提供「複製診斷資料」當退路
  */
 var REPORT_ENDPOINT = BB_API_PROD + "/v1/report"; // 問題回報一律送正式環境（開發版也是），網址在 common.js
+var REPORT_ENDPOINT_V2 = BB_API_PROD + "/v2/reports";
 var REPORT_TOKEN = "bcs-f302715d682c1c7864032e45"; // 與 Worker 的 REPORT_TOKEN 相同：弱驗證，只擋無差別掃描
 var PRIVACY_URL = "https://github.com/a0972199950/biboost/blob/master/PRIVACY.md";
 var ISSUES_URL = "https://github.com/a0972199950/biboost/issues/new";
@@ -328,15 +334,43 @@ function buildCopyText() {
   return "type=" + curType + "\n\n" + $("desc").value.trim() + "\n\n" + (diag ? diag.text : "");
 }
 
-// 回報紀錄：存 storage.local（擴充更新不會清掉），popup 底部顯示「#123 ×」，只有使用者按 × 才移除
+// 回報紀錄：存 storage.local（擴充更新不會清掉），popup 底部顯示「#123 ×」，只有使用者按 × 才移除。
+// 舊的（v1）以 url 認，v2 的以 id 認（沒登入時 url 是 null）
+function historyKey(rec) { return (rec && (rec.v === 2 ? rec.id : rec.url)) || ""; }
 function rememberReport(rec) {
   try {
     chrome.storage.local.get({ reportHistory: [] }, function (items) {
       var list = Array.isArray(items.reportHistory) ? items.reportHistory : [];
-      if (!list.some(function (r) { return r && r.url === rec.url; })) list.push(rec);
+      var key = historyKey(rec);
+      if (!list.some(function (r) { return historyKey(r) === key; })) list.push(rec);
       chrome.storage.local.set({ reportHistory: list });
     });
   } catch (e) {}
+}
+
+// 用哪一版：功能開關 account_login 開著＝v2。回傳 Promise<boolean>
+function useV2() {
+  if (typeof BBFeatures === "undefined") return Promise.resolve(false);
+  return BBFeatures.load().then(function (flags) { return BBFeatures.enabled(flags, "account_login"); }, function () { return false; });
+}
+// v2 要帶的登入：只認正式環境的登入（回報一律送正式環境；開發版登入的是測試環境，不帶）
+function prodAccount(stored) {
+  var acc = stored && stored.cloudAccount;
+  return acc && acc.token && acc.api === BB_API_PROD ? acc : null;
+}
+// 這一版的網址與標頭
+function reportRequest(v2, token) {
+  if (!v2) return { url: REPORT_ENDPOINT, headers: { "Content-Type": "text/plain", "X-BCS-Token": REPORT_TOKEN } };
+  var headers = { "Content-Type": "application/json", "X-BCS-Token": REPORT_TOKEN };
+  if (token) headers.Authorization = "Bearer " + token;
+  return { url: REPORT_ENDPOINT_V2, headers: headers };
+}
+// v2 的回應 → 本機紀錄（沒有 id 就是失敗，丟伺服器的錯誤代碼）。url 只收 https 網址，其他當作沒有
+function v2Record(status, j, type, now) {
+  j = j || {};
+  if (status < 200 || status >= 300 || j.ok === false || typeof j.id !== "string" || !j.id) throw new Error(j.error || ("http-" + status));
+  var url = typeof j.url === "string" && /^https:\/\//.test(j.url) ? j.url : null;
+  return { id: j.id, url: url, t: now, type: type, v: 2 };
 }
 
 $("form").addEventListener("submit", function (ev) {
@@ -374,20 +408,42 @@ $("form").addEventListener("submit", function (ev) {
     };
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 30000);
-    fetch(REPORT_ENDPOINT, { method: "POST", headers: { "Content-Type": "text/plain", "X-BCS-Token": REPORT_TOKEN }, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined })
-      .then(function (r) { return r.json().then(function (j) { return { status: r.status, j: j }; }); })
-      .then(function (res) {
-        clearTimeout(timer);
-        var j = res.j || {};
-        if (!j.ok) throw new Error(j.error || ("http-" + res.status));
-        if (j.issueUrl) {
-          rememberReport({ n: j.issueNumber, url: j.issueUrl, t: Date.now(), type: curType });
-          var doneText = t("reportDoneIssue").replace("{n}", String(j.issueNumber));
-          if (j.emailed) doneText += "\n" + t("reportDoneEmailed").replace("{email}", $("contact").value.trim());
-          showResult(true, t("reportDoneTitle"), doneText, j.issueUrl, false);
-        }
-        else showResult(true, t("reportDoneTitle"), t("reportDoneNoIssue") + (j.id ? "  (" + j.id + ")" : ""), null, false);
+    function post(req, lenient) {
+      return fetch(req.url, { method: "POST", headers: req.headers, body: JSON.stringify(body), signal: ctrl ? ctrl.signal : undefined })
+        .then(function (r) {
+          // v2：回應不是 JSON（例如還沒部署的 404 頁）也照狀態碼報錯
+          var json = lenient ? r.json().catch(function () { return {}; }) : r.json();
+          return json.then(function (j) { return { status: r.status, j: j }; });
+        });
+    }
+    function doneV1(res) {
+      var j = res.j || {};
+      if (!j.ok) throw new Error(j.error || ("http-" + res.status));
+      if (j.issueUrl) {
+        rememberReport({ n: j.issueNumber, url: j.issueUrl, t: Date.now(), type: curType });
+        var doneText = t("reportDoneIssue").replace("{n}", String(j.issueNumber));
+        if (j.emailed) doneText += "\n" + t("reportDoneEmailed").replace("{email}", $("contact").value.trim());
+        showResult(true, t("reportDoneTitle"), doneText, j.issueUrl, false);
+      }
+      else showResult(true, t("reportDoneTitle"), t("reportDoneNoIssue") + (j.id ? "  (" + j.id + ")" : ""), null, false);
+    }
+    // v2：有帳號頁那一筆的網址就連過去；沒有（沒登入）只顯示收到與編號
+    function doneV2(res) {
+      var rec = v2Record(res.status, res.j, curType, Date.now());
+      rememberReport(rec);
+      if (rec.url) showResult(true, t("reportDoneTitle"), t("reportDoneAccount"), rec.url, false);
+      else showResult(true, t("reportDoneTitle"), t("reportDoneNoIssue") + "  (" + rec.id + ")", null, false);
+    }
+    Promise.all([useV2(), storageGet(chrome.storage.local, "cloudAccount")])
+      .then(function (a) {
+        if (!a[0]) return post(reportRequest(false)).then(doneV1);
+        var acc = prodAccount(a[1]);
+        return post(reportRequest(true, acc && acc.token), true).then(function (res) {
+          // 伺服器不收這個登入：不帶 token 再送一次（回報照樣收到，只是不掛到帳號）
+          return res.status === 401 && acc ? post(reportRequest(true, null), true) : res;
+        }).then(doneV2);
       })
+      .then(function () { clearTimeout(timer); })
       .catch(function (e) {
         clearTimeout(timer);
         var code = (e && e.message) || "";
@@ -402,6 +458,7 @@ $("form").addEventListener("submit", function (ev) {
 if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") {
   globalThis.__BCS_TEST__.register("report", {
     detectPattern: detectPattern, buildDiag: buildDiag, zoneInfo: zoneInfo, newestSnapshot: newestSnapshot, kv: kv, fmtDetail: fmtDetail, spdShort: spdShort,
-    detectBrowser: detectBrowser, errText: errText, includeDiag: includeDiag, diag: function () { return diag; }
+    detectBrowser: detectBrowser, errText: errText, includeDiag: includeDiag, diag: function () { return diag; },
+    historyKey: historyKey, prodAccount: prodAccount, reportRequest: reportRequest, v2Record: v2Record, useV2: useV2
   });
 }

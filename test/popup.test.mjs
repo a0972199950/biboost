@@ -1452,3 +1452,130 @@ describe("popup opened by the terminal prompt's 're-test' button", () => {
     env.close();
   });
 });
+
+// ---- 回報紀錄列：功能開關 account_login 開著而且登入時，每筆連到帳號頁 ----
+describe("report history links", () => {
+  const PROD = "https://api.biboost.app";
+  const FEATURES_API = PROD + "/v1/features";
+  const ME_REPORTS = PROD + "/me/reports";
+  const ACC = { api: PROD, token: "tok", email: "A@B.c" };
+  const legacy = (n) => ({ n, url: "https://github.com/a0972199950/biboost/issues/" + n, t: 1, type: "bug" });
+  const HISTORY = [legacy(30), legacy(31), { id: "r_20261215_8936b4", url: "https://biboost.app/en/account/reports?id=r_20261215_8936b4", t: 2, type: "bug", v: 2 }, { id: "r_20261215_00aa11", url: null, t: 3, type: "feature", v: 2 }];
+  let key;
+  before(async () => { key = await testKey(); });
+  // login：account_login 開關；reports：GET /me/reports 的回應（函式；丟錯＝連不上）
+  async function bootHistory({ login = true, storage = {}, session, reports, uiLanguage = "en" } = {}) {
+    const jws = await signJws({ iat: 1, features: { account_login: { enabled: login } } }, key.priv, "t1");
+    const env = createEnv({ htmlFile: "popup.html", uiLanguage, session, storage: { zoneCheckedAt: Date.now(), countryAutoDone: true, reportHistory: HISTORY, ...storage } });
+    const calls = [];
+    env.fetchHandler = (url, init) => {
+      if (url === FEATURES_API) return { ok: true, status: 200, json: () => Promise.resolve({ ok: true, jws }) };
+      if (url === ME_REPORTS) {
+        calls.push({ url, auth: init.headers.Authorization });
+        const body = reports();
+        return { ok: true, status: 200, json: () => Promise.resolve(body) };
+      }
+      throw new TypeError("Failed to fetch");
+    };
+    ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "cloud.js"].forEach((f) => env.load(f));
+    env.window.BBFeatures.PUBLIC_KEYS.t1 = key.pub;
+    env.load("popup.js");
+    await env.settle(60);
+    return { env, calls };
+  }
+  const chips = (env) => [...env.document.querySelectorAll("#reportHistory .rhChip")].map((c) => ({ label: c.firstChild.textContent, href: c.firstChild.tagName === "A" ? c.firstChild.getAttribute("href") : null }));
+
+  test("pure helpers", async () => {
+    const { env } = await bootHistory({ login: false });
+    const p = env.internals("popup");
+    assert.equal(p.shortReportId("r_20261215_8936b4"), "8936b4");
+    assert.equal(p.shortReportId("abcdefghij"), "efghij");
+    assert.equal(p.reportLabel({ n: 7, url: "x" }), "#7");
+    assert.equal(p.reportLabel({ v: 2, id: "r_1_abc" }), "abc");
+    assert.equal(p.reportKey({ v: 2, id: "r_1_abc", url: null }), "r_1_abc");
+    assert.equal(p.reportKey(legacy(3)), legacy(3).url);
+    assert.equal(p.reportAccountUrl("r_1_a"), "https://biboost.app/en/account/reports?id=r_1_a");
+    assert.deepEqual(plain(p.reportIdsOf({ reports: [{ id: "r_1_a", legacy_issue_number: 30 }, { id: "r_1_b", legacy_issue_number: null }, { id: "r_1_c", legacy_issue_number: "31", url: "https://biboost.app/ja/account/reports?id=r_1_c" }, { legacy_issue_number: 32 }, { id: "r_1_d", legacy_issue_number: 33, url: "http://evil" }] })),
+      { 30: { id: "r_1_a" }, 31: { id: "r_1_c", url: "https://biboost.app/ja/account/reports?id=r_1_c" }, 33: { id: "r_1_d" } });
+    assert.deepEqual(plain(p.reportIdsOf([{ id: "r_1_a", legacy_issue_number: 30 }])), { 30: { id: "r_1_a" } });
+    assert.deepEqual(plain(p.reportIdsOf({ items: [{ id: "r_1_a", legacy_issue_number: 30 }] })), { 30: { id: "r_1_a" } });
+    assert.deepEqual(plain(p.reportIdsOf(null)), {});
+    assert.equal(p.reportHref(legacy(30), { 30: "https://biboost.app/x" }), "https://biboost.app/x");
+    assert.equal(p.reportHref(legacy(31), { 30: "https://biboost.app/x" }), legacy(31).url, "unmapped keeps GitHub");
+    assert.equal(p.reportHref(legacy(31), null), legacy(31).url);
+    assert.equal(p.reportHref({ v: 2, id: "r", url: null }, {}), null);
+    env.close();
+  });
+
+  test("the account URL follows the popup language (Cantonese → zh-HK)", async () => {
+    const { env } = await bootHistory({ login: false, uiLanguage: "zh-HK" });
+    assert.equal(env.internals("popup").reportAccountUrl("r_1_a"), "https://biboost.app/zh-HK/account/reports?id=r_1_a");
+    env.close();
+  });
+
+  test("switch off: GitHub links as before, v2 entries link their own url, no /me/reports call", async () => {
+    const { env, calls } = await bootHistory({ login: false, storage: { cloudAccount: ACC } });
+    assert.equal(calls.length, 0);
+    assert.deepEqual(chips(env), [
+      { label: "00aa11", href: null },
+      { label: "8936b4", href: HISTORY[2].url },
+      { label: "#31", href: legacy(31).url },
+      { label: "#30", href: legacy(30).url }
+    ]);
+    env.close();
+  });
+
+  test("switch on but signed out: no API call, GitHub links stay", async () => {
+    const { env, calls } = await bootHistory({ reports: () => ({ reports: [] }) });
+    assert.equal(calls.length, 0);
+    assert.equal(chips(env)[3].href, legacy(30).url);
+    env.close();
+  });
+
+  test("switch on and signed in: legacy entries map to the account page; unmapped keep GitHub; the mapping is cached for 10 minutes", async () => {
+    const reports = () => ({ reports: [{ id: "r_20261101_aaaaaa", legacy_issue_number: 30 }, { id: "r_20261215_8936b4", legacy_issue_number: null }] });
+    const { env, calls } = await bootHistory({ storage: { cloudAccount: ACC }, reports });
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].auth, "Bearer tok");
+    assert.deepEqual(chips(env), [
+      { label: "00aa11", href: null },
+      { label: "8936b4", href: HISTORY[2].url },
+      { label: "#31", href: legacy(31).url },
+      { label: "#30", href: "https://biboost.app/en/account/reports?id=r_20261101_aaaaaa" }
+    ]);
+    const cache = env.sessionStorage.reportLinkCache;
+    assert.equal(cache.api, PROD);
+    assert.equal(cache.email, "a@b.c");
+    assert.deepEqual(cache.ids, { 30: { id: "r_20261101_aaaaaa" } });
+    env.close();
+    // 10 分鐘內再開 popup：用快取，不再問
+    const again = await bootHistory({ storage: { cloudAccount: ACC }, session: { reportLinkCache: cache }, reports });
+    assert.equal(again.calls.length, 0);
+    assert.equal(chips(again.env)[3].href, "https://biboost.app/en/account/reports?id=r_20261101_aaaaaa");
+    again.env.close();
+    // 過期、或是別的帳號的快取：重問
+    const stale = await bootHistory({ storage: { cloudAccount: ACC }, session: { reportLinkCache: { ...cache, at: Date.now() - 11 * 60 * 1000 } }, reports });
+    assert.equal(stale.calls.length, 1);
+    stale.env.close();
+    const other = await bootHistory({ storage: { cloudAccount: ACC }, session: { reportLinkCache: { ...cache, email: "x@y.z" } }, reports });
+    assert.equal(other.calls.length, 1);
+    other.env.close();
+  });
+
+  test("a failed lookup keeps GitHub links and is cached too (no retry on every popup open)", async () => {
+    const { env, calls } = await bootHistory({ storage: { cloudAccount: ACC }, reports: () => { throw new TypeError("Failed to fetch"); } });
+    assert.equal(calls.length, 1);
+    assert.equal(chips(env)[3].href, legacy(30).url);
+    assert.deepEqual(env.sessionStorage.reportLinkCache.ids, {});
+    env.close();
+  });
+
+  test("× removes a v2 entry by its id (entries without a url too)", async () => {
+    const { env } = await bootHistory({ login: false });
+    const first = env.document.querySelector("#reportHistory .rhChip button");
+    first.click();
+    await env.settle(20);
+    assert.deepEqual(env.storage.reportHistory.map((r) => r.id || r.n), [30, 31, "r_20261215_8936b4"]);
+    env.close();
+  });
+});

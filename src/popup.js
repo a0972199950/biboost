@@ -678,7 +678,7 @@ function showSignedOut() {
 try {
   chrome.storage.onChanged.addListener(function (ch, area) {
     if (area !== "local") return;
-    if (ch.cloudAccount) showAccount();
+    if (ch.cloudAccount) { showAccount(); renderReportHistory(); }
     if (ch.cloudSignedOut && ch.cloudSignedOut.newValue) showSignedOut();
   });
 } catch (e) {}
@@ -690,8 +690,10 @@ Promise.resolve(BBFeatures.optional ? BBFeatures.optional() : null).catch(functi
 BBFeatures.watch(function (flags) {
   if (donateByFlag) setDonateVisible(BBFeatures.enabled(flags, "donate"));
   var login = BBFeatures.enabled(flags, "account_login");
+  var loginChanged = login !== accountLogin;
   accountLogin = login;
   showAccount();
+  if (loginChanged) renderReportHistory(); // 回報紀錄的連結跟著換（帳號頁或 GitHub）
   showSignedOut();
   BBFeatures.check(flags, "cloud_sync").then(function (r) { setCloudVisible(login ? r : { ok: false, reason: "off" }); });
 });
@@ -712,31 +714,115 @@ els.feedbackBtn.addEventListener("click", function () {
   });
 });
 
-// 回報紀錄列：storage.local.reportHistory = [{ n, url, t, type }]，由 report.js 送出成功時寫入。
-// 永久保留，只有使用者按 × 才移除；擴充更新不會清掉。
-function renderReportHistory() {
-  chrome.storage.local.get({ reportHistory: [] }, function (items) {
-    var list = Array.isArray(items.reportHistory) ? items.reportHistory : [];
-    var box = document.getElementById("reportHistory");
-    box.textContent = "";
-    if (!list.length) { box.style.display = "none"; return; }
-    box.style.display = "";
-    var lbl = document.createElement("span"); lbl.textContent = t("reportHistoryLabel"); box.appendChild(lbl);
-    list.slice().reverse().forEach(function (rec) {
-      if (!rec || !rec.url) return;
-      var chip = document.createElement("span"); chip.className = "rhChip";
-      var a = document.createElement("a"); a.href = rec.url; a.textContent = "#" + rec.n;
-      a.title = (rec.t ? new Date(rec.t).toLocaleString() : "") + "\n" + rec.url;
-      a.addEventListener("click", function (e) { e.preventDefault(); openTab(rec.url); });
-      var x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.title = t("reportHistoryRemove"); x.setAttribute("aria-label", t("reportHistoryRemove"));
-      x.addEventListener("click", function () {
-        chrome.storage.local.get({ reportHistory: [] }, function (it) {
-          var cur = Array.isArray(it.reportHistory) ? it.reportHistory : [];
-          chrome.storage.local.set({ reportHistory: cur.filter(function (r) { return !r || r.url !== rec.url; }) }, renderReportHistory);
-        });
+// 回報紀錄列：storage.local.reportHistory，由 report.js 送出成功時寫入：
+//   舊的（v1）{ n, url, t, type }：url 是 GitHub issue；v2 的 { id, url, t, type, v: 2 }：url 是帳號頁那一筆（沒登入時送的是 null）。
+// 永久保留，只有使用者按 × 才移除（舊的以 url 認、v2 的以 id 認）；擴充更新不會清掉。
+// 標籤：舊的「#issue 編號」；v2 沒有編號，顯示 id 最後一段（r_20261215_8936b4 → 8936b4）。
+// 連到哪裡：
+//   功能開關 account_login 關著（或沒登入）：舊的照舊連 GitHub；v2 的連它自己的 url
+//   開著而且登入：每一筆都連帳號頁那一筆。v2 的用存著的 url；舊的用 GET /me/reports（每筆有 id 與 legacy_issue_number）
+//     把 issue 編號換成 id → https://biboost.app/<網站語言>/account/reports?id=<id>（回應那一筆有 https 的 url 就用它）；
+//     對不到的（還沒認領、匯入）照舊連 GitHub。沒有網址的（沒登入時送的 v2）只顯示標籤，滑過說明
+//   對照表（issue 編號 → id）存 storage.session 的 reportLinkCache = { api, email, at, ids }，10 分鐘內不再問，
+//     免得每次開 popup 都打 API；問失敗也存一份空的（同樣 10 分鐘），伺服器還沒部署時不會一直重問。
+//     background 認領成功時把它刪掉，下次開 popup 就重問。綁 api＋email，換了帳號就不算
+var REPORT_SITE = "https://biboost.app";
+var REPORT_LINK_CACHE = "reportLinkCache";
+var REPORT_LINK_TTL_MS = 10 * 60 * 1000;
+var REPORT_LINK_STORE = chrome.storage.session || chrome.storage.local;
+function isV2Report(rec) { return !!rec && rec.v === 2; }
+function reportKey(rec) { return (rec && (isV2Report(rec) ? rec.id : rec.url)) || ""; }
+function shortReportId(id) {
+  var s = String(id || "");
+  var m = /_([a-z0-9]+)$/i.exec(s);
+  return m ? m[1] : s.slice(-6);
+}
+function reportLabel(rec) { return isV2Report(rec) ? shortReportId(rec.id) : "#" + rec.n; }
+// 帳號頁那一筆的網址：語言跟贊助頁一樣（DONATE_LANGS，popup 目前的介面語言）
+function reportAccountUrl(id) {
+  return REPORT_SITE + "/" + DONATE_LANGS[uiLangCode()] + "/account/reports?id=" + encodeURIComponent(id);
+}
+// GET /me/reports 的回應 → { issue 編號: { id, url? } }（快取存這個，語言換了網址跟著換）。
+// 回應可能是 { reports: [...] }、{ items: [...] } 或陣列；每筆要有 id 與 legacy_issue_number，有 https 的 url 就一起記
+function reportIdsOf(j) {
+  var items = Array.isArray(j) ? j : j && (Array.isArray(j.reports) ? j.reports : Array.isArray(j.items) ? j.items : null);
+  var ids = {};
+  (items || []).forEach(function (it) {
+    var n = it && Number(it.legacy_issue_number);
+    if (!Number.isSafeInteger(n) || n <= 0 || typeof it.id !== "string" || !it.id) return;
+    ids[n] = typeof it.url === "string" && /^https:\/\//.test(it.url) ? { id: it.id, url: it.url } : { id: it.id };
+  });
+  return ids;
+}
+// { issue 編號: { id, url? } } → { issue 編號: 網址 }
+function reportLinksOf(ids) {
+  var map = {};
+  for (var n in ids || {}) if (ids[n] && ids[n].id) map[n] = ids[n].url || reportAccountUrl(ids[n].id);
+  return map;
+}
+// 一筆要連到哪裡（沒有＝null）。links：帳號模式的對照表；null＝不是帳號模式
+function reportHref(rec, links) {
+  if (isV2Report(rec)) return rec.url || null;
+  if (links && links[rec.n]) return links[rec.n];
+  return rec.url || null;
+}
+function sessionGet(key) { return new Promise(function (r) { try { REPORT_LINK_STORE.get(key, function (s) { r((s || {})[key]); }); } catch (e) { r(undefined); } }); }
+function sessionSet(obj) { return new Promise(function (r) { try { REPORT_LINK_STORE.set(obj, function () { void chrome.runtime.lastError; r(); }); } catch (e) { r(); } }); }
+// 帳號模式的對照表：沒登入、開關關著、沒有舊的紀錄 → null（舊的照舊連 GitHub）
+function reportLinks(list) {
+  if (!accountLogin || typeof BBCloud === "undefined") return Promise.resolve(null);
+  if (!list.some(function (r) { return r && !isV2Report(r) && r.n; })) return Promise.resolve(null);
+  return BBCloud.account().then(function (acc) {
+    if (!acc) return null;
+    var email = String(acc.email || "").toLowerCase();
+    return sessionGet(REPORT_LINK_CACHE).then(function (c) {
+      if (c && c.api === acc.api && c.email === email && Date.now() - c.at < REPORT_LINK_TTL_MS && c.ids) return c.ids;
+      return BBCloud.authed("GET", "/me/reports", undefined, acc.token).then(reportIdsOf, function () { return {}; }).then(function (ids) {
+        var o = {}; o[REPORT_LINK_CACHE] = { api: acc.api, email: email, at: Date.now(), ids: ids };
+        return sessionSet(o).then(function () { return ids; });
       });
-      chip.appendChild(a); chip.appendChild(x); box.appendChild(chip);
     });
+  }).then(function (ids) { return ids ? reportLinksOf(ids) : null; }).catch(function () { return null; });
+}
+var reportRender = 0;
+function renderReportHistory() {
+  var render = ++reportRender;
+  chrome.storage.local.get({ reportHistory: [] }, function (items) {
+    var list = (Array.isArray(items.reportHistory) ? items.reportHistory : []).filter(function (r) { return r && (isV2Report(r) ? r.id : r.url); });
+    reportLinks(list).then(function (links) {
+      if (render !== reportRender) return;
+      drawReportHistory(list, links);
+    });
+  });
+}
+function drawReportHistory(list, links) {
+  var box = document.getElementById("reportHistory");
+  box.textContent = "";
+  if (!list.length) { box.style.display = "none"; return; }
+  box.style.display = "";
+  var lbl = document.createElement("span"); lbl.textContent = t("reportHistoryLabel"); box.appendChild(lbl);
+  list.slice().reverse().forEach(function (rec) {
+    var key = reportKey(rec), href = reportHref(rec, links);
+    var chip = document.createElement("span"); chip.className = "rhChip";
+    var when = rec.t ? new Date(rec.t).toLocaleString() : "";
+    var a;
+    if (href) {
+      a = document.createElement("a"); a.href = href;
+      a.title = when + "\n" + href;
+      a.addEventListener("click", function (e) { e.preventDefault(); openTab(href); });
+    } else {
+      a = document.createElement("span");
+      a.title = when + "\n" + t("reportHistoryNoLink");
+    }
+    a.textContent = reportLabel(rec);
+    var x = document.createElement("button"); x.type = "button"; x.textContent = "×"; x.title = t("reportHistoryRemove"); x.setAttribute("aria-label", t("reportHistoryRemove"));
+    x.addEventListener("click", function () {
+      chrome.storage.local.get({ reportHistory: [] }, function (it) {
+        var cur = Array.isArray(it.reportHistory) ? it.reportHistory : [];
+        chrome.storage.local.set({ reportHistory: cur.filter(function (r) { return !r || reportKey(r) !== key; }) }, renderReportHistory);
+      });
+    });
+    chip.appendChild(a); chip.appendChild(x); box.appendChild(chip);
   });
 }
 renderReportHistory();
@@ -2947,6 +3033,8 @@ function addFakeCountry() {
 if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") {
   globalThis.__BCS_TEST__.register("popup", {
     els: els, DEFAULTS: DEFAULTS, t: t, uiLangCode: uiLangCode, renderOptimizing: renderOptimizing, localized: localized, cdnDisplayName: cdnDisplayName,
+    reportKey: reportKey, reportLabel: reportLabel, shortReportId: shortReportId, reportAccountUrl: reportAccountUrl, reportIdsOf: reportIdsOf, reportLinksOf: reportLinksOf, reportHref: reportHref,
+    renderReportHistory: renderReportHistory, REPORT_LINK_CACHE: REPORT_LINK_CACHE, REPORT_LINK_TTL_MS: REPORT_LINK_TTL_MS,
     normHost: normHost, parseVer: parseVer, cmpVer: cmpVer, changelogText: changelogText, clampLimit: clampLimit, inferPreset: inferPreset,
     showListFail: showListFail, findCountry: findCountry, validCountry: validCountry, countryHosts: countryHosts, activeHosts: activeHosts, visibleCdnOptions: visibleCdnOptions,
     detectCountry: detectCountry, countryByDial: countryByDial, refreshZoneIfStale: refreshZoneIfStale, autoSelectCountry: autoSelectCountry,

@@ -14,6 +14,8 @@
  *  8) 新舊版首頁（實驗性）：改 B 站的兩個站點偏好 cookie，見下方 HV_*
  *  9) 問卷與匿名統計（survey.js）：頁面端（survey-page.js）要求的心跳／地區限定計數／問卷的開始與送出；公告裡的問卷連結；
  *     測試用的 console 指令 bbSurvey()（在 Service Worker 的 console 叫出問卷）
+ * 10) 認領舊的問題回報：登入後把本機回報紀錄（reportHistory）裡有 issue 編號的那幾筆送到帳號（POST /me/reports/claim），
+ *     伺服器能對上的掛到帳號，帳號頁就看得到。見下方 REPORT_CLAIM_*
  *
  * 1) 1.5.x 以前不會記錄 installedVersion，popup 沒辦法分辨「舊使用者剛更新」與「全新安裝」。
  * 瀏覽器在更新時會把 previousVersion 帶進 onInstalled，不用舊版配合，這裡把它補寫成 installedVersion，
@@ -54,6 +56,70 @@ function interventionAllowed() {
 
 // 7) 雲端備份（cloud.js）：自動同步在這裡跑（監看設定變動、上傳到雲端）
 BBCloud.attachBackground();
+
+// 10) 認領舊的問題回報（跟功能開關 account_login 無關：註冊那時就要備份一次，開關打開前帳號裡就已經有）
+//   條件：登入（BBCloud.account，跟著商店版／開發版的環境）、帳號有 email、這台電腦這個帳號還沒成功送過（reportHistoryClaimed）、
+//     reportHistory 裡有 issue 編號（n）的舊紀錄。送 { items: [{ n, url, t, type }] }（最多最新的 REPORT_CLAIM_MAX 筆）。
+//   只有 2xx 才記 reportHistoryClaimed = { api, email（小寫）, at }（同 freeRegistration 的綁帳號方式），並刪掉 popup 的連結快取（reportLinkCache），
+//     下次開 popup 就重問。任何錯誤（伺服器還沒部署的 404、email 沒驗證的 409、網路）都不記，下一次觸發再試。
+//     沒有舊紀錄就什麼都不送、也不記（之後從雲端恢復拿到舊紀錄時還能送）。
+//   觸發：瀏覽器啟動、安裝／更新（舊的已註冊帳號更新後補送）、cloudAccount（登入、換帳號）或 freeRegistration（註冊完成）變動。
+//     不在每次 service worker 醒來時跑：伺服器還沒部署時會一直打。
+//   同一時間只跑一個：觸發後等 REPORT_CLAIM_DELAY_MS 再跑（連續的變動併成一次）；跑的途中又觸發，跑完再跑一次（那時有旗標就不會再送）
+var REPORT_CLAIM_FLAG = "reportHistoryClaimed";
+var REPORT_CLAIM_MAX = 500;
+var REPORT_CLAIM_DELAY_MS = 1000;
+var REPORT_LINK_CACHE = "reportLinkCache"; // popup.js 的連結快取（storage.session）
+function claimAccountKey(acc) { return { api: (acc && acc.api) || "", email: String((acc && acc.email) || "").toLowerCase() }; }
+function claimedFor(flag, acc) {
+  var key = claimAccountKey(acc);
+  return !!flag && !!key.email && flag.api === key.api && flag.email === key.email;
+}
+// reportHistory → 要認領的舊紀錄（有正整數 issue 編號的）
+function legacyReportItems(list) {
+  return (Array.isArray(list) ? list : []).filter(function (r) {
+    return r && r.v !== 2 && Number.isSafeInteger(r.n) && r.n > 0;
+  }).slice(-REPORT_CLAIM_MAX).map(function (r) {
+    return { n: r.n, url: typeof r.url === "string" ? r.url : null, t: typeof r.t === "number" ? r.t : null, type: typeof r.type === "string" ? r.type : null };
+  });
+}
+// 跑一次。回傳結果（測試用）：signed-out、done（已經送過）、empty、claimed、failed
+function claimReportsOnce() {
+  return BBCloud.account().then(function (acc) {
+    if (!acc || !acc.email) return "signed-out";
+    return storageGet([REPORT_CLAIM_FLAG, "reportHistory"]).then(function (s) {
+      if (claimedFor(s[REPORT_CLAIM_FLAG], acc)) return "done";
+      var items = legacyReportItems(s.reportHistory);
+      if (!items.length) return "empty";
+      return BBCloud.authed("POST", "/me/reports/claim", { items: items }, acc.token).then(function () {
+        var flag = claimAccountKey(acc);
+        flag.at = Date.now();
+        var o = {}; o[REPORT_CLAIM_FLAG] = flag;
+        var linkStore = chrome.storage.session || chrome.storage.local;
+        return Promise.all([
+          new Promise(function (r) { chrome.storage.local.set(o, r); }),
+          new Promise(function (r) { try { linkStore.remove(REPORT_LINK_CACHE, function () { void chrome.runtime.lastError; r(); }); } catch (e) { r(); } })
+        ]).then(function () { return "claimed"; });
+      });
+    });
+  }).catch(function () { return "failed"; });
+}
+var claimRunning = null, claimAgain = false, claimTimer = null;
+function runReportClaim() {
+  if (claimRunning) { claimAgain = true; return claimRunning; }
+  claimRunning = claimReportsOnce().then(function (result) {
+    claimRunning = null;
+    if (!claimAgain) return result;
+    claimAgain = false;
+    return runReportClaim();
+  });
+  return claimRunning;
+}
+function scheduleReportClaim() {
+  if (claimTimer) clearTimeout(claimTimer);
+  claimTimer = setTimeout(function () { claimTimer = null; runReportClaim(); }, REPORT_CLAIM_DELAY_MS);
+}
+// 觸發的 listener 掛在檔案最後（onInstalled、onStartup 的主要 listener 先掛）
 // 全新安裝開歡迎頁（小視窗，跟問題回報一樣）。登入／雲端備份那塊只在功能開關 account_login 開著時出現（welcome.js）
 function openWelcome() {
   openExtWindow(chrome.runtime.getURL("welcome.html"), 500, 700);
@@ -714,11 +780,22 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === "CDN_SWITCHER_OPEN_REPORT_WINDOW") { openReportWindow(msg.tab != null ? msg.tab : tabId); sendResponse({ ok: true }); return true; }
 });
 
+// 10) 認領舊的問題回報的觸發（說明在 REPORT_CLAIM_* 那裡）
+if (chrome.runtime.onStartup) chrome.runtime.onStartup.addListener(scheduleReportClaim);
+chrome.runtime.onInstalled.addListener(scheduleReportClaim);
+if (chrome.storage && chrome.storage.onChanged) {
+  chrome.storage.onChanged.addListener(function (ch, area) {
+    if (area === "local" && (ch.cloudAccount || ch.freeRegistration)) scheduleReportClaim();
+  });
+}
+
 // Test seam: only the unit-test harness (test/helpers/load.mjs) defines __BCS_TEST__.
 if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") {
   globalThis.__BCS_TEST__.register("background", {
     openSurveyFromAnnouncement: openSurveyFromAnnouncement, openRegistrationWindow: openRegistrationWindow, importCustomHosts: importCustomHosts, selectCountry: selectCountry, whenListReady: whenListReady, refreshList: refreshList, syncAutoSpeedHosts: syncAutoSpeedHosts, LIST_RETRY_ALARM: LIST_RETRY_ALARM, appendJournal: appendJournal, appendSample: appendSample, putSnapshot: putSnapshot, pruneOld: pruneOld,
     JOURNAL_MAX: JOURNAL_MAX, SAMPLES_MAX: SAMPLES_MAX, MERGE_WINDOW_MS: MERGE_WINDOW_MS, DIAG_KEEP_MS: DIAG_KEEP_MS,
+    claimReportsOnce: claimReportsOnce, runReportClaim: runReportClaim, scheduleReportClaim: scheduleReportClaim, legacyReportItems: legacyReportItems,
+    REPORT_CLAIM_FLAG: REPORT_CLAIM_FLAG, REPORT_CLAIM_MAX: REPORT_CLAIM_MAX, REPORT_CLAIM_DELAY_MS: REPORT_CLAIM_DELAY_MS,
     hvDerive: hvDerive, hvState: hvState, hvSet: hvSet, hvInfo: hvInfo, hvEnforce: hvEnforce, hvRelease: hvRelease, HV_ENFORCE_DELAY_MS: HV_ENFORCE_DELAY_MS
   });
 }

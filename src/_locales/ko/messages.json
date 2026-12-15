@@ -617,6 +617,9 @@
   "reportHistoryRemove": {
     "message": "이 기록 삭제"
   },
+  "reportHistoryNoLink": {
+    "message": "로그인하지 않은 상태에서 보낸 신고라 계정 페이지에서 볼 수 없습니다"
+  },
   "reportDoneEmailed": {
     "message": "{email}(으)로 확인 메일을 보냈습니다. 추가 정보는 그 메일에 답장해 주세요."
   },
@@ -628,6 +631,9 @@
   },
   "reportDoneNoIssue": {
     "message": "신고가 접수되었습니다."
+  },
+  "reportDoneAccount": {
+    "message": "계정 페이지에서 진행 상황과 답변을 확인할 수 있습니다:"
   },
   "reportFailTitle": {
     "message": "전송 실패"

@@ -617,6 +617,9 @@
   "reportHistoryRemove": {
     "message": "Remove this entry"
   },
+  "reportHistoryNoLink": {
+    "message": "Sent while signed out, so it isn't on your account page"
+  },
   "reportDoneEmailed": {
     "message": "A confirmation email was sent to {email}; reply to it to add more details."
   },
@@ -628,6 +631,9 @@
   },
   "reportDoneNoIssue": {
     "message": "Your report has been received."
+  },
+  "reportDoneAccount": {
+    "message": "Track progress and replies on your account page:"
   },
   "reportFailTitle": {
     "message": "Sending failed"
