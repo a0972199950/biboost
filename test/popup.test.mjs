@@ -1495,10 +1495,10 @@ describe("report history links", () => {
     assert.equal(p.reportKey({ v: 2, id: "r_1_abc", url: null }), "r_1_abc");
     assert.equal(p.reportKey(legacy(3)), legacy(3).url);
     assert.equal(p.reportAccountUrl("r_1_a"), "https://biboost.app/en/account/reports?id=r_1_a");
-    assert.deepEqual(plain(p.reportIdsOf({ reports: [{ id: "r_1_a", legacy_issue_number: 30 }, { id: "r_1_b", legacy_issue_number: null }, { id: "r_1_c", legacy_issue_number: "31", url: "https://biboost.app/ja/account/reports?id=r_1_c" }, { legacy_issue_number: 32 }, { id: "r_1_d", legacy_issue_number: 33, url: "http://evil" }] })),
+    assert.deepEqual(plain(p.reportIdsOf({ reports: [{ id: "r_1_a", legacyIssueNumber: 30 }, { id: "r_1_b", legacyIssueNumber: null }, { id: "r_1_c", legacyIssueNumber: "31", url: "https://biboost.app/ja/account/reports?id=r_1_c" }, { legacyIssueNumber: 32 }, { id: "r_1_d", legacyIssueNumber: 33, url: "http://evil" }] })),
       { 30: { id: "r_1_a" }, 31: { id: "r_1_c", url: "https://biboost.app/ja/account/reports?id=r_1_c" }, 33: { id: "r_1_d" } });
-    assert.deepEqual(plain(p.reportIdsOf([{ id: "r_1_a", legacy_issue_number: 30 }])), { 30: { id: "r_1_a" } });
-    assert.deepEqual(plain(p.reportIdsOf({ items: [{ id: "r_1_a", legacy_issue_number: 30 }] })), { 30: { id: "r_1_a" } });
+    assert.deepEqual(plain(p.reportIdsOf([{ id: "r_1_a", legacyIssueNumber: 30 }])), { 30: { id: "r_1_a" } });
+    assert.deepEqual(plain(p.reportIdsOf({ items: [{ id: "r_1_a", legacyIssueNumber: 30 }] })), { 30: { id: "r_1_a" } });
     assert.deepEqual(plain(p.reportIdsOf(null)), {});
     assert.equal(p.reportHref(legacy(30), { 30: "https://biboost.app/x" }), "https://biboost.app/x");
     assert.equal(p.reportHref(legacy(31), { 30: "https://biboost.app/x" }), legacy(31).url, "unmapped keeps GitHub");
@@ -1533,7 +1533,7 @@ describe("report history links", () => {
   });
 
   test("switch on and signed in: legacy entries map to the account page; unmapped keep GitHub; the mapping is cached for 10 minutes", async () => {
-    const reports = () => ({ reports: [{ id: "r_20261101_aaaaaa", legacy_issue_number: 30 }, { id: "r_20261215_8936b4", legacy_issue_number: null }] });
+    const reports = () => ({ reports: [{ id: "r_20261101_aaaaaa", legacyIssueNumber: 30 }, { id: "r_20261215_8936b4", legacyIssueNumber: null }] });
     const { env, calls } = await bootHistory({ storage: { cloudAccount: ACC }, reports });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].auth, "Bearer tok");

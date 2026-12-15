@@ -996,6 +996,14 @@ describe("claiming legacy reports", () => {
     await bg.claimReportsOnce();
     assert.equal(calls[0].body.items.length, bg.REPORT_CLAIM_MAX);
     assert.equal(calls[0].body.items[0].n, 505 - bg.REPORT_CLAIM_MAX + 1);
+    assert.equal(bg.REPORT_CLAIM_MAX, 200, "the server takes at most 200 items (ISSUE_REPORT_CLAIM_MAX_ITEMS); more and the whole batch is rejected");
+    env.close();
+  });
+
+  test("entries without an integer time are skipped (the server requires t; one bad entry would reject the whole batch)", async () => {
+    const { env, calls, bg } = bootClaim({ reportHistory: [legacy(1), { n: 2, url: null, type: "bug" }, { n: 3, url: null, t: "x", type: "bug" }, legacy(4)] });
+    assert.equal(await bg.claimReportsOnce(), "claimed");
+    assert.deepEqual(calls[0].body.items.map((i) => i.n), [1, 4]);
     env.close();
   });
 

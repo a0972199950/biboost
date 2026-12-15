@@ -67,7 +67,7 @@ BBCloud.attachBackground();
 //     不在每次 service worker 醒來時跑：伺服器還沒部署時會一直打。
 //   同一時間只跑一個：觸發後等 REPORT_CLAIM_DELAY_MS 再跑（連續的變動併成一次）；跑的途中又觸發，跑完再跑一次（那時有旗標就不會再送）
 var REPORT_CLAIM_FLAG = "reportHistoryClaimed";
-var REPORT_CLAIM_MAX = 500;
+var REPORT_CLAIM_MAX = 200; // 伺服器一次最多收 200 筆（超過整批被拒）
 var REPORT_CLAIM_DELAY_MS = 1000;
 var REPORT_LINK_CACHE = "reportLinkCache"; // popup.js 的連結快取（storage.session）
 function claimAccountKey(acc) { return { api: (acc && acc.api) || "", email: String((acc && acc.email) || "").toLowerCase() }; }
@@ -78,9 +78,10 @@ function claimedFor(flag, acc) {
 // reportHistory → 要認領的舊紀錄（有正整數 issue 編號的）
 function legacyReportItems(list) {
   return (Array.isArray(list) ? list : []).filter(function (r) {
-    return r && r.v !== 2 && Number.isSafeInteger(r.n) && r.n > 0;
+    // 伺服器的 t 是必填的整數：缺 t 的一筆會讓整批被拒，所以跳過（也對不上 issue 的建立時間）
+    return r && r.v !== 2 && Number.isSafeInteger(r.n) && r.n > 0 && Number.isSafeInteger(r.t) && r.t >= 0;
   }).slice(-REPORT_CLAIM_MAX).map(function (r) {
-    return { n: r.n, url: typeof r.url === "string" ? r.url : null, t: typeof r.t === "number" ? r.t : null, type: typeof r.type === "string" ? r.type : null };
+    return { n: r.n, url: typeof r.url === "string" ? r.url : null, t: r.t, type: typeof r.type === "string" ? r.type : null };
   });
 }
 // 跑一次。回傳結果（測試用）：signed-out、done（已經送過）、empty、claimed、failed
