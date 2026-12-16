@@ -933,23 +933,8 @@ describe("claiming legacy reports", () => {
       }
       throw new TypeError("Failed to fetch");
     };
-    // account_login 開著（認領只在開關打開之後送）；extra.flagOn === false 模擬關著
-    let flagOn = extra.flagOn !== false;
-    env.window.BBFeatures.load = () => Promise.resolve({ account_login: { enabled: flagOn } });
-    return { env, calls, bg: env.internals("background"), setFlag: (on) => { flagOn = on; } };
+    return { env, calls, bg: env.internals("background") };
   }
-
-  test("account_login off: nothing is sent and no flag is recorded; turning it on (featureFlags changes) sends once", async () => {
-    const { env, calls, bg, setFlag } = bootClaim({}, undefined, { flagOn: false });
-    assert.equal(await bg.claimReportsOnce(), "off");
-    assert.equal(calls.length, 0);
-    assert.equal(env.storage.reportHistoryClaimed, undefined);
-    setFlag(true);
-    env.chrome.storage.local.set({ featureFlags: { api: PROD, jws: "x" } });
-    await env.settle(bg.REPORT_CLAIM_DELAY_MS + 100);
-    assert.equal(calls.length, 1);
-    env.close();
-  });
 
   test("sends the legacy entries once and records the account (api + lower-case email); clears the popup's link cache", async () => {
     const { env, calls, bg } = bootClaim({
@@ -1040,10 +1025,10 @@ describe("claiming legacy reports", () => {
     env.close();
   });
 
-  test("triggers: signing in (cloudAccount), the switch changing (featureFlags), browser start and update — debounced into one run", async () => {
+  test("triggers: signing in (cloudAccount), registration (freeRegistration), browser start and update — debounced into one run", async () => {
     const { env, calls, bg } = bootClaim({ cloudAccount: undefined });
     env.chrome.storage.local.set({ cloudAccount: ACC });
-    env.chrome.storage.local.set({ featureFlags: { api: PROD, jws: "x" } });
+    env.chrome.storage.local.set({ freeRegistration: { status: "claimed", at: 1, api: PROD, email: "a@b.c" } });
     await env.settle(bg.REPORT_CLAIM_DELAY_MS + 100);
     assert.equal(calls.length, 1);
     env.close();
