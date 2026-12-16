@@ -722,7 +722,7 @@ els.feedbackBtn.addEventListener("click", function () {
 //   功能開關 account_login 關著（或沒登入）：舊的照舊連 GitHub；v2 的連它自己的 url
 //   開著而且登入：每一筆都連帳號頁那一筆。v2 的用存著的 url；舊的用 GET /me/reports（每筆有 id 與 legacyIssueNumber）
 //     把 issue 編號換成 id → https://biboost.app/<網站語言>/account/reports?id=<id>（回應那一筆有 https 的 url 就用它）；
-//     對不到的（還沒認領、匯入）照舊連 GitHub。沒有網址的（沒登入時送的 v2）只顯示標籤，滑過說明
+//     對不到的（沒認領到）照舊連 GitHub。沒有網址的（沒登入時送的 v2）只顯示標籤，滑過說明
 //   對照表（issue 編號 → id）存 storage.session 的 reportLinkCache = { api, email, at, ids }，10 分鐘內不再問，
 //     免得每次開 popup 都打 API；問失敗也存一份空的（同樣 10 分鐘），伺服器還沒部署時不會一直重問。
 //     background 認領成功時把它刪掉，下次開 popup 就重問。綁 api＋email，換了帳號就不算

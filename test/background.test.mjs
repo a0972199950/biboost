@@ -920,10 +920,11 @@ describe("claiming legacy reports", () => {
   const PROD = "https://api.biboost.app";
   const CLAIM = PROD + "/me/reports/claim";
   const ACC = { api: PROD, token: "tok", email: "A@B.c" };
+  const REG = { status: "claimed", at: 1, api: PROD, email: "a@b.c" };
   const legacy = (n, t = 1000 + n) => ({ n, url: "https://github.com/a0972199950/biboost/issues/" + n, t, type: "bug" });
   // respond：POST /me/reports/claim 的回應 → { status, body }
   function bootClaim(storage, respond = () => ({ status: 200, body: { claimed: [], pending: 0 } }), extra = {}) {
-    const env = boot({ cloudAccount: ACC, reportHistory: [legacy(30), legacy(31)], ...storage }, extra);
+    const env = boot({ cloudAccount: ACC, freeRegistration: REG, reportHistory: [legacy(30), legacy(31)], ...storage }, extra);
     const calls = [];
     env.fetchHandler = (url, init) => {
       if (url === CLAIM) {
@@ -954,7 +955,7 @@ describe("claiming legacy reports", () => {
     env.close();
   });
 
-  test("errors (404 not deployed, 409 email_unverified, network) leave no flag: the next trigger tries again", async () => {
+  test("errors (404 not deployed, 409 email_unverified, network) leave no flag; nothing retries on its own", async () => {
     let status = 404;
     const { env, calls, bg } = bootClaim({}, () => ({ status, body: { error: status === 409 ? "email_unverified" : "not_found" } }));
     assert.equal(await bg.claimReportsOnce(), "failed");
@@ -969,13 +970,19 @@ describe("claiming legacy reports", () => {
     env.close();
   });
 
-  test("nothing to send: signed out, no email, no legacy entries, or a flag for this account → no request", async () => {
+  test("nothing to send: signed out, no email, not registered (or registered for another account), no legacy entries, or a flag for this account → no request", async () => {
     const out = bootClaim({ cloudAccount: undefined });
     assert.equal(await out.bg.claimReportsOnce(), "signed-out");
     out.env.close();
     const noEmail = bootClaim({ cloudAccount: { api: PROD, token: "tok", email: "" } });
     assert.equal(await noEmail.bg.claimReportsOnce(), "signed-out");
     noEmail.env.close();
+    const unregistered = bootClaim({ freeRegistration: undefined });
+    assert.equal(await unregistered.bg.claimReportsOnce(), "unregistered");
+    unregistered.env.close();
+    const otherRegistration = bootClaim({ freeRegistration: { ...REG, email: "x@y.z" } });
+    assert.equal(await otherRegistration.bg.claimReportsOnce(), "unregistered");
+    otherRegistration.env.close();
     const empty = bootClaim({ reportHistory: [{ id: "r_1_a", url: null, t: 1, type: "bug", v: 2 }] });
     assert.equal(await empty.bg.claimReportsOnce(), "empty");
     assert.equal(empty.env.storage.reportHistoryClaimed, undefined, "no flag: entries restored from the cloud later can still be sent");
@@ -988,7 +995,7 @@ describe("claiming legacy reports", () => {
     assert.equal(await other.bg.claimReportsOnce(), "claimed");
     assert.equal(other.env.storage.reportHistoryClaimed.email, "a@b.c");
     other.env.close();
-    for (const e of [out, noEmail, empty, done]) assert.equal(e.calls.length, 0);
+    for (const e of [out, noEmail, unregistered, otherRegistration, empty, done]) assert.equal(e.calls.length, 0);
   });
 
   test("only the newest REPORT_CLAIM_MAX entries are sent", async () => {
@@ -1025,22 +1032,20 @@ describe("claiming legacy reports", () => {
     env.close();
   });
 
-  test("triggers: signing in (cloudAccount), registration (freeRegistration), browser start and update — debounced into one run", async () => {
-    const { env, calls, bg } = bootClaim({ cloudAccount: undefined });
+  test("only a registration (freeRegistration written) sends it; signing in, browser start and update do not", async () => {
+    const { env, calls, bg } = bootClaim({ cloudAccount: undefined, freeRegistration: undefined });
     env.chrome.storage.local.set({ cloudAccount: ACC });
-    env.chrome.storage.local.set({ freeRegistration: { status: "claimed", at: 1, api: PROD, email: "a@b.c" } });
+    env.onStartupListeners.forEach((fn) => fn());
+    env.onInstalledListeners.forEach((fn) => fn({ reason: "update", previousVersion: "2.12.0" }));
     await env.settle(bg.REPORT_CLAIM_DELAY_MS + 100);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 0);
+    env.chrome.storage.local.set({ freeRegistration: REG });
+    env.chrome.storage.local.set({ freeRegistration: { ...REG, at: 2 } });
+    await env.settle(bg.REPORT_CLAIM_DELAY_MS + 100);
+    assert.equal(calls.length, 1, "debounced into one run");
+    env.chrome.storage.local.set({ freeRegistration: { ...REG, at: 3 } });
+    await env.settle(bg.REPORT_CLAIM_DELAY_MS + 100);
+    assert.equal(calls.length, 1, "sent once: the flag stops it");
     env.close();
-    const st = bootClaim({});
-    st.env.onStartupListeners.forEach((fn) => fn());
-    await st.env.settle(st.bg.REPORT_CLAIM_DELAY_MS + 100);
-    assert.equal(st.calls.length, 1);
-    st.env.close();
-    const up = bootClaim({});
-    up.env.onInstalledListeners.forEach((fn) => fn({ reason: "update", previousVersion: "2.12.0" }));
-    await up.env.settle(up.bg.REPORT_CLAIM_DELAY_MS + 100);
-    assert.equal(up.calls.length, 1);
-    up.env.close();
   });
 });
