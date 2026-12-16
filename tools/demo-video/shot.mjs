@@ -1,0 +1,10 @@
+import { startXvfb, launch, sleep, VIDEO_URL, SCRATCH } from "./common.mjs";
+import path from "node:path";
+const xvfb = await startXvfb();
+const { ctx, page } = await launch(path.join(SCRATCH, "profile-shot"));
+page.on("console", (m) => { if (/error/i.test(m.type())) console.log("console", m.text().slice(0, 150)); });
+await page.goto(VIDEO_URL, { waitUntil: "domcontentloaded" }).catch((e) => console.log("goto", e.message));
+await sleep(15000);
+console.log("url", page.url(), "video?", await page.evaluate(() => !!document.querySelector("video")));
+await page.screenshot({ path: path.join(SCRATCH, "rec/shot.png") });
+await ctx.close(); xvfb.kill();
