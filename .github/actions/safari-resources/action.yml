@@ -40,11 +40,8 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        [ -d .safari-resources/src ] || { echo "::error::The configured resources revision has no src folder."; exit 1; }
         mkdir -p src/private
-        for file in private/membership.js private/lock.js private/lock.css private/guard.js private/account-extras.js private/checkout.js private/advanced-extras.js private/background-extras.js private/page-extras.js private/page-relay.js checkout.html; do
-          if [ ! -f ".safari-resources/src/$file" ]; then
-            echo "::error::The configured resources revision is missing src/$file."
-            exit 1
-          fi
-          cp ".safari-resources/src/$file" "src/$file"
-        done
+        # 不覆蓋公開 repo 已有的檔案，只補上私人資源裡多出來的（不逐檔列名，新增引用的檔案不會漏）
+        cp -Rn .safari-resources/src/. src/
+        rm -rf src/private/test

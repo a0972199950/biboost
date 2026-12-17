@@ -70,3 +70,6 @@ promotions/
 /scripts/gh-safe.mjs
 /scripts/setup-hooks.mjs
 
+
+# 商店上傳用的 zip 不進 git（使用者 2026-12-17 決定）
+dist/*.zip
