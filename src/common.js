@@ -17,6 +17,14 @@ var BB_API_STAGING = "https://api-staging.biboost.app";
 // @env-end
 function bbIsDevBuild() { return Promise.resolve(BB_ENV === "dev" && !!BB_API_STAGING); }
 function bbApiBase() { return bbIsDevBuild().then(function (dev) { return dev ? BB_API_STAGING : BB_API_PROD; }); }
+// 網站：上架版連正式網站，開發版連本機網站（localhost:3202；跟 API 一樣分開發版／上架版）。
+// 帳號頁的一筆回報 /<語言>/account/reports?id=<id>：API 回的網址一律是正式網站，所以擴充自己用 id＋目前的介面語言組（report.js、popup.js）
+var BB_SITE_URLS = { prod: "https://biboost.app", dev: "http://localhost:3202" };
+// uiLangCode() → 網站認得的語言（贊助頁的 ?lang= 也用這張）
+var BB_SITE_LANGS = { zhtw: "zh-TW", zhhk: "zh-HK", zhcn: "zh-CN", en: "en", ja: "ja", ko: "ko" };
+function bbReportPageUrl(id, dev) {
+  return BB_SITE_URLS[dev ? "dev" : "prod"] + "/" + BB_SITE_LANGS[uiLangCode()] + "/account/reports?id=" + encodeURIComponent(id);
+}
 
 // ---- i18n ----
 // Prefer the language the user picked in advanced settings (i18n.js); otherwise chrome.i18n follows the browser.

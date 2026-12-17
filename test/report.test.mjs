@@ -169,20 +169,22 @@ describe("page", () => {
   });
 });
 
-// ---- v2（功能開關 account_login 開著）：POST /v2/reports ----
+// ---- v2（功能開關 account_login 開著）：POST <bbApiBase()>/v2/reports，一定要登入 ----
 describe("report v2 (account_login on)", () => {
   const PROD = "https://api.biboost.app";
+  const STAGING = "https://api-staging.biboost.app";
   const V2 = PROD + "/v2/reports";
+  const SIGNED_IN = { cloudAccount: { api: PROD, token: "tok", email: "a@b.c" } };
   let key;
   before(async () => { key = await testKey(); });
   // features：存進 storage 的已驗章開關（null＝沒有快取＝預設，account_login 關著）。回報頁不問 API，只讀快取
-  async function bootV2({ features = { account_login: { enabled: true } }, storage = {}, respond } = {}) {
+  async function bootV2({ features = { account_login: { enabled: true } }, storage = SIGNED_IN, devBuild = false, respond } = {}) {
     const st = { detectedIp: "1.1.1.1", detectedIsp: "ISP", zoneCheckedAt: Date.now(), ...storage };
-    if (features) st.featureFlags = { api: PROD, jws: await signJws({ iat: 1, features }, key.priv, "t1") };
-    const env = createEnv({ htmlFile: "report.html", url: "chrome-extension://bcs-test/report.html", storage: st });
+    if (features) st.featureFlags = { api: devBuild ? STAGING : PROD, jws: await signJws({ iat: 1, features }, key.priv, "t1") };
+    const env = createEnv({ htmlFile: "report.html", url: "chrome-extension://bcs-test/report.html", storage: st, devBuild });
     const calls = [];
     env.fetchHandler = (url, init) => {
-      if (url.startsWith(PROD + "/v1/report") || url.startsWith(V2)) {
+      if (url.startsWith(PROD + "/v1/report") || url.endsWith("/v2/reports")) {
         calls.push({ url, headers: { ...init.headers }, body: JSON.parse(init.body) });
         return respond(url, init, calls.length);
       }
@@ -201,13 +203,17 @@ describe("report v2 (account_login on)", () => {
     await env.settle(40);
   }
   const msg = (env, k) => env.chrome.i18n.getMessage(k);
+  // 沒登入：擋在表單、提示登入、沒有紀錄
+  function assertLoginRequired(env) {
+    assert.equal(env.document.getElementById("formErr").textContent, msg(env, "reportLoginRequired"));
+    assert.equal(env.document.getElementById("result").style.display, "");
+    assert.equal(env.document.getElementById("submitBtn").disabled, false);
+    assert.equal(env.storage.reportHistory, undefined);
+  }
 
-  test("signed in to production: sends the token and the report token, stores { id, url, t, type, v: 2 }, links to the account page", async () => {
-    const url = "https://biboost.app/en/account/reports?id=r_20261215_abc123";
-    const { env, calls } = await bootV2({
-      storage: { cloudAccount: { api: PROD, token: "tok", email: "a@b.c" } },
-      respond: () => json(200, { ok: true, id: "r_20261215_abc123", url })
-    });
+  test("signed in (store build): sends to production with the token, stores { id, url, t, type, v: 2 }, links to the production site", async () => {
+    const id = "r_20261215_abc123";
+    const { env, calls } = await bootV2({ respond: () => json(200, { ok: true, id, url: "https://biboost.app/en/account/reports?id=" + id }) });
     await submit(env);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, V2);
@@ -218,46 +224,41 @@ describe("report v2 (account_login on)", () => {
     assert.equal(calls[0].body.description, "it broke");
     assert.equal(calls[0].body.includeDiag, true);
     const rec = env.storage.reportHistory[0];
-    assert.deepEqual({ ...rec, t: typeof rec.t }, { id: "r_20261215_abc123", url, t: "number", type: "bug", v: 2 });
+    assert.deepEqual({ ...rec, t: typeof rec.t }, { id, url: "https://biboost.app/en/account/reports?id=" + id, t: "number", type: "bug", v: 2 });
     assert.equal(env.document.getElementById("result").className, "result ok");
     assert.equal(env.document.getElementById("resultText").textContent, msg(env, "reportDoneAccount"));
-    assert.equal(env.document.getElementById("resultLink").textContent, url);
+    assert.equal(env.document.getElementById("resultLink").textContent, "https://biboost.app/en/account/reports?id=" + id);
     env.close();
   });
 
-  test("signed out: no Authorization, url null → shows the id with the 'received' message and no link", async () => {
-    const { env, calls } = await bootV2({ respond: () => json(200, { id: "r_20261215_ffff00", url: null }) });
-    await submit(env);
-    assert.equal(calls[0].url, V2);
-    assert.equal("Authorization" in calls[0].headers, false);
-    assert.ok(calls[0].headers["X-BCS-Token"]);
-    assert.equal(env.storage.reportHistory[0].url, null);
-    assert.equal(env.storage.reportHistory[0].id, "r_20261215_ffff00");
-    assert.equal(env.document.getElementById("resultText").textContent, msg(env, "reportDoneNoIssue") + "  (r_20261215_ffff00)");
-    assert.equal(env.document.getElementById("resultLink").textContent, "");
-    env.close();
-  });
-
-  test("a staging sign-in (dev build) is not sent to production", async () => {
+  test("dev build: sends to staging with the staging sign-in, links to the local site (the API's production link is not used)", async () => {
     const { env, calls } = await bootV2({
-      storage: { cloudAccount: { api: "https://api-staging.biboost.app", token: "stg", email: "a@b.c" } },
-      respond: () => json(200, { id: "r_1_a", url: null })
+      devBuild: true,
+      storage: { cloudAccount: { api: STAGING, token: "stg", email: "a@b.c" } },
+      respond: () => json(200, { id: "r_1_a", url: "https://biboost.app/en/account/reports?id=r_1_a" })
     });
     await submit(env);
-    assert.equal("Authorization" in calls[0].headers, false);
+    assert.deepEqual(calls.map((c) => c.url), [STAGING + "/v2/reports"]);
+    assert.equal(calls[0].headers.Authorization, "Bearer stg");
+    assert.equal(env.document.getElementById("resultLink").textContent, "http://localhost:3202/en/account/reports?id=r_1_a");
     env.close();
   });
 
-  test("the server rejects the sign-in (401) → sent once more without the token", async () => {
-    const { env, calls } = await bootV2({
-      storage: { cloudAccount: { api: PROD, token: "old", email: "a@b.c" } },
-      respond: (url, init, n) => n === 1 ? json(401, { error: "bad_token" }) : json(200, { id: "r_1_b", url: null })
-    });
+  test("not signed in, or signed in to the other environment: blocked in the form, nothing is sent (not even v1)", async () => {
+    for (const storage of [{}, { cloudAccount: { api: STAGING, token: "stg", email: "a@b.c" } }]) {
+      const { env, calls } = await bootV2({ storage, respond: () => json(200, { id: "r_x", url: null }) });
+      await submit(env);
+      assert.equal(calls.length, 0);
+      assertLoginRequired(env);
+      env.close();
+    }
+  });
+
+  test("the server rejects the sign-in (401): not sent again without the token, asks to sign in", async () => {
+    const { env, calls } = await bootV2({ respond: () => json(401, { error: "bad_token" }) });
     await submit(env);
-    assert.equal(calls.length, 2);
-    assert.equal(calls[0].headers.Authorization, "Bearer old");
-    assert.equal("Authorization" in calls[1].headers, false);
-    assert.equal(env.storage.reportHistory[0].id, "r_1_b");
+    assert.equal(calls.length, 1);
+    assertLoginRequired(env);
     env.close();
   });
 
@@ -271,21 +272,23 @@ describe("report v2 (account_login on)", () => {
     env.close();
   });
 
-  test("account_login off: still v1, exactly as before (text/plain, no Authorization)", async () => {
-    const { env, calls } = await bootV2({
-      features: null,
-      storage: { cloudAccount: { api: PROD, token: "tok", email: "a@b.c" } },
-      respond: () => json(200, { ok: true, issueUrl: "https://gh/issues/40", issueNumber: 40 })
-    });
-    await submit(env);
-    assert.equal(calls[0].url, PROD + "/v1/report");
-    assert.deepEqual(Object.keys(calls[0].headers).sort(), ["Content-Type", "X-BCS-Token"]);
-    assert.equal(calls[0].headers["Content-Type"], "text/plain");
-    assert.deepEqual(Object.keys(env.storage.reportHistory[0]).sort(), ["n", "t", "type", "url"]);
-    env.close();
+  test("account_login off: still v1 to production, exactly as before (text/plain, no Authorization), also in the dev build", async () => {
+    for (const devBuild of [false, true]) {
+      const { env, calls } = await bootV2({
+        features: null,
+        devBuild,
+        respond: () => json(200, { ok: true, issueUrl: "https://gh/issues/40", issueNumber: 40 })
+      });
+      await submit(env);
+      assert.equal(calls[0].url, PROD + "/v1/report");
+      assert.deepEqual(Object.keys(calls[0].headers).sort(), ["Content-Type", "X-BCS-Token"]);
+      assert.equal(calls[0].headers["Content-Type"], "text/plain");
+      assert.deepEqual(Object.keys(env.storage.reportHistory[0]).sort(), ["n", "t", "type", "url"]);
+      env.close();
+    }
   });
 
-  test("helpers: v2Record, historyKey (v2 by id, v1 by url), prodAccount", async () => {
+  test("helpers: v2Record, historyKey (v2 by id, v1 by url), accountFor", async () => {
     const { env } = await bootV2({ respond: () => json(500, {}) });
     const r = env.internals("report");
     assert.deepEqual(JSON.parse(JSON.stringify(r.v2Record(201, { id: "r_x", url: "https://biboost.app/x" }, "feature", 5))), { id: "r_x", url: "https://biboost.app/x", t: 5, type: "feature", v: 2 });
@@ -295,16 +298,19 @@ describe("report v2 (account_login on)", () => {
     assert.throws(() => r.v2Record(409, { error: "bad" }, "bug", 1), /bad/);
     assert.equal(r.historyKey({ v: 2, id: "r_x", url: null }), "r_x");
     assert.equal(r.historyKey({ n: 3, url: "https://gh/3" }), "https://gh/3");
-    assert.equal(r.prodAccount({ cloudAccount: { api: "https://api.biboost.app", token: "t" } }).token, "t");
-    assert.equal(r.prodAccount({ cloudAccount: { api: "https://api.biboost.app" } }), null);
-    assert.equal(r.prodAccount({}), null);
+    assert.equal(r.accountFor({ cloudAccount: { api: PROD, token: "t" } }, PROD).token, "t");
+    assert.equal(r.accountFor({ cloudAccount: { api: PROD, token: "t" } }, STAGING), null);
+    assert.equal(r.accountFor({ cloudAccount: { api: PROD } }, PROD), null);
+    assert.equal(r.accountFor({}, PROD), null);
     env.close();
   });
 
-  test("two v2 reports sent while signed out (url null) are both kept", async () => {
+  test("two v2 reports the server did not attach (url null) are both kept, shown without a link", async () => {
     let n = 0;
     const { env } = await bootV2({ respond: () => json(200, { id: "r_1_" + (++n), url: null }) });
     await submit(env);
+    assert.equal(env.document.getElementById("resultText").textContent, msg(env, "reportDoneNoIssue") + "  (r_1_1)");
+    assert.equal(env.document.getElementById("resultLink").textContent, "");
     env.document.getElementById("form").style.display = "";
     env.document.getElementById("submitBtn").disabled = false;
     await submit(env, "again");

@@ -635,6 +635,9 @@
   "reportDoneAccount": {
     "message": "Track progress and replies on your account page:"
   },
+  "reportLoginRequired": {
+    "message": "Please sign in before sending a report: click “Sign in / Sign up” at the bottom of the extension window. If you can’t sign in, click “Settings” at the top right of the extension window, then “Contact support” at the bottom left."
+  },
   "reportFailTitle": {
     "message": "Sending failed"
   },

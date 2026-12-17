@@ -1494,9 +1494,10 @@ describe("report history links", () => {
     assert.equal(p.reportLabel({ v: 2, id: "r_1_abc" }), "abc");
     assert.equal(p.reportKey({ v: 2, id: "r_1_abc", url: null }), "r_1_abc");
     assert.equal(p.reportKey(legacy(3)), legacy(3).url);
-    assert.equal(p.reportAccountUrl("r_1_a"), "https://biboost.app/en/account/reports?id=r_1_a");
+    assert.equal(p.reportAccountUrl("r_1_a", false), "https://biboost.app/en/account/reports?id=r_1_a");
+    assert.equal(p.reportAccountUrl("r_1_a", true), "http://localhost:3202/en/account/reports?id=r_1_a", "dev build: local site");
     assert.deepEqual(plain(p.reportIdsOf({ reports: [{ id: "r_1_a", legacyIssueNumber: 30 }, { id: "r_1_b", legacyIssueNumber: null }, { id: "r_1_c", legacyIssueNumber: "31", url: "https://biboost.app/ja/account/reports?id=r_1_c" }, { legacyIssueNumber: 32 }, { id: "r_1_d", legacyIssueNumber: 33, url: "http://evil" }] })),
-      { 30: { id: "r_1_a" }, 31: { id: "r_1_c", url: "https://biboost.app/ja/account/reports?id=r_1_c" }, 33: { id: "r_1_d" } });
+      { 30: { id: "r_1_a" }, 31: { id: "r_1_c" }, 33: { id: "r_1_d" } }, "the API's url is not kept: links are built from the id");
     assert.deepEqual(plain(p.reportIdsOf([{ id: "r_1_a", legacyIssueNumber: 30 }])), { 30: { id: "r_1_a" } });
     assert.deepEqual(plain(p.reportIdsOf({ items: [{ id: "r_1_a", legacyIssueNumber: 30 }] })), { 30: { id: "r_1_a" } });
     assert.deepEqual(plain(p.reportIdsOf(null)), {});
@@ -1504,6 +1505,8 @@ describe("report history links", () => {
     assert.equal(p.reportHref(legacy(31), { 30: "https://biboost.app/x" }), legacy(31).url, "unmapped keeps GitHub");
     assert.equal(p.reportHref(legacy(31), null), legacy(31).url);
     assert.equal(p.reportHref({ v: 2, id: "r", url: null }, {}), null);
+    assert.equal(p.reportHref({ v: 2, id: "r", url: "https://biboost.app/ja/account/reports?id=r" }, null, true), "http://localhost:3202/en/account/reports?id=r", "v2: built from the id (dev build: local site)");
+    assert.equal(p.reportLinksOf({ 30: { id: "r_1_a" } }, true)[30], "http://localhost:3202/en/account/reports?id=r_1_a");
     env.close();
   });
 

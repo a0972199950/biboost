@@ -6,15 +6,17 @@
  *    加上目前設定、版本、瀏覽器、IP／ISP（B 站 zone API），組成一份可讀的純文字診斷資料
  *  - bug 類一律附上診斷資料（不可取消）；「功能許願」不附
  *  - 送到哪裡看功能開關 account_login（features.js 的快取，不另外問 API；頁面沒載入 features.js 就當關著）：
- *      關著：POST /v1/report（同以前）：伺服器開 GitHub issue，回 { ok, issueNumber, issueUrl, emailed }，本機記 { n, url, t, type }
- *      開著：POST /v2/reports，body 跟 v1 一樣；登入正式環境（cloudAccount.api＝正式環境的 API）時多帶 Authorization，回報直接掛到帳號。
- *        X-BCS-Token 照樣帶：沒登入也能回報（登入壞掉的人才有地方回報）；帶了 token 卻被回 401 就不帶 token 再送一次。
- *        回 { id, url }（url＝帳號頁那一筆，沒登入時 null），本機記 { id, url, t, type, v: 2 }。不寄確認信
+ *      關著：POST /v1/report（同以前，一律送正式環境，開發版也是）：伺服器開 GitHub issue，回 { ok, issueNumber, issueUrl, emailed }，本機記 { n, url, t, type }
+ *      開著：POST <API>/v2/reports，API 照 common.js 的 bbApiBase（上架版正式環境、開發版測試環境），body 跟 v1 一樣，帶 Authorization，回報直接掛到帳號。
+ *        一定要登入：有這個 API 的登入（cloudAccount.api＝這次送的 API）才送；沒有就擋在表單、不送任何請求、不退回 v1，
+ *        提示登入（沒辦法登入的人用進階設定的「聯絡客服」）。伺服器不收這個登入（401）也一樣提示，不會不帶登入再送。
+ *        X-BCS-Token 照樣帶。回 { id, url }，本機記 { id, url, t, type, v: 2 }。不寄確認信
+ *        成功視窗的連結用 id＋介面語言自己組（common.js 的 bbReportPageUrl：開發版連本機網站），API 回的 url 一律是正式網站、只拿來判斷有沒有連到帳號
  *      v2 是 JSON 請求（同 cloud.js）；v1 照舊 text/plain（X-BCS-Token 本來就會觸發 preflight，兩版伺服器都要允許這些標頭）
  *  - 失敗時提供「複製診斷資料」當退路
  */
-var REPORT_ENDPOINT = BB_API_PROD + "/v1/report"; // 問題回報一律送正式環境（開發版也是），網址在 common.js
-var REPORT_ENDPOINT_V2 = BB_API_PROD + "/v2/reports";
+var REPORT_ENDPOINT = BB_API_PROD + "/v1/report"; // v1 一律送正式環境（開發版也是），網址在 common.js
+var REPORT_PATH_V2 = "/v2/reports"; // v2 接 bbApiBase()
 var REPORT_TOKEN = "bcs-f302715d682c1c7864032e45"; // 與 Worker 的 REPORT_TOKEN 相同：弱驗證，只擋無差別掃描
 var PRIVACY_URL = "https://github.com/a0972199950/biboost/blob/master/PRIVACY.md";
 var ISSUES_URL = "https://github.com/a0972199950/biboost/issues/new";
@@ -353,17 +355,15 @@ function useV2() {
   if (typeof BBFeatures === "undefined") return Promise.resolve(false);
   return BBFeatures.load().then(function (flags) { return BBFeatures.enabled(flags, "account_login"); }, function () { return false; });
 }
-// v2 要帶的登入：只認正式環境的登入（回報一律送正式環境；開發版登入的是測試環境，不帶）
-function prodAccount(stored) {
+// v2 要帶的登入：只認這次要送的 API 的登入（開發版接測試環境、上架版接正式環境）；沒有＝沒登入
+function accountFor(stored, api) {
   var acc = stored && stored.cloudAccount;
-  return acc && acc.token && acc.api === BB_API_PROD ? acc : null;
+  return acc && acc.token && api && acc.api === api ? acc : null;
 }
-// 這一版的網址與標頭
-function reportRequest(v2, token) {
+// 這一版的網址與標頭（v2：api＝bbApiBase()，token 一定有）
+function reportRequest(v2, token, api) {
   if (!v2) return { url: REPORT_ENDPOINT, headers: { "Content-Type": "text/plain", "X-BCS-Token": REPORT_TOKEN } };
-  var headers = { "Content-Type": "application/json", "X-BCS-Token": REPORT_TOKEN };
-  if (token) headers.Authorization = "Bearer " + token;
-  return { url: REPORT_ENDPOINT_V2, headers: headers };
+  return { url: api + REPORT_PATH_V2, headers: { "Content-Type": "application/json", "X-BCS-Token": REPORT_TOKEN, Authorization: "Bearer " + token } };
 }
 // v2 的回應 → 本機紀錄（沒有 id 就是失敗，丟伺服器的錯誤代碼）。url 只收 https 網址，其他當作沒有
 function v2Record(status, j, type, now) {
@@ -373,8 +373,10 @@ function v2Record(status, j, type, now) {
   return { id: j.id, url: url, t: now, type: type, v: 2 };
 }
 
+var LOGIN_REQUIRED = "login-required"; // v2 沒登入（或伺服器不收這個登入）：擋在表單
 $("form").addEventListener("submit", function (ev) {
   ev.preventDefault();
+  $("formErr").textContent = "";
   var desc = $("desc").value.trim();
   if (!desc) { $("descErr").textContent = t("reportDescRequired"); $("desc").focus(); return; }
   var contact = $("contact").value.trim();
@@ -427,23 +429,28 @@ $("form").addEventListener("submit", function (ev) {
       }
       else showResult(true, t("reportDoneTitle"), t("reportDoneNoIssue") + (j.id ? "  (" + j.id + ")" : ""), null, false);
     }
-    // v2：有帳號頁那一筆的網址就連過去；沒有（沒登入）只顯示收到與編號
-    function doneV2(res) {
+    // v2：連到帳號頁那一筆（網址自己組，開發版連本機網站）；伺服器沒掛到帳號（url 是 null）只顯示收到與編號
+    function doneV2(res, dev) {
       var rec = v2Record(res.status, res.j, curType, Date.now());
       rememberReport(rec);
-      if (rec.url) showResult(true, t("reportDoneTitle"), t("reportDoneAccount"), rec.url, false);
+      if (rec.url) showResult(true, t("reportDoneTitle"), t("reportDoneAccount"), bbReportPageUrl(rec.id, dev), false);
       else showResult(true, t("reportDoneTitle"), t("reportDoneNoIssue") + "  (" + rec.id + ")", null, false);
     }
-    Promise.all([useV2(), storageGet(chrome.storage.local, "cloudAccount")])
+    Promise.all([useV2(), storageGet(chrome.storage.local, "cloudAccount"), bbApiBase(), bbIsDevBuild()])
       .then(function (a) {
         if (!a[0]) return post(reportRequest(false)).then(doneV1);
-        var acc = prodAccount(a[1]);
-        return post(reportRequest(true, acc && acc.token), true).then(function (res) {
-          // 伺服器不收這個登入：不帶 token 再送一次（回報照樣收到，只是不掛到帳號）
-          return res.status === 401 && acc ? post(reportRequest(true, null), true) : res;
-        }).then(doneV2);
+        var api = a[2], dev = a[3], acc = accountFor(a[1], api);
+        if (!acc) return LOGIN_REQUIRED;
+        return post(reportRequest(true, acc.token, api), true).then(function (res) {
+          // 伺服器不收這個登入：當成沒登入，不會不帶登入再送
+          return res.status === 401 ? LOGIN_REQUIRED : doneV2(res, dev);
+        });
       })
-      .then(function () { clearTimeout(timer); })
+      .then(function (r) {
+        clearTimeout(timer);
+        // 沒登入：留在表單，提示登入，可以登入後再按送出
+        if (r === LOGIN_REQUIRED) { btn.disabled = false; btn.textContent = t("reportSubmit"); $("formErr").textContent = t("reportLoginRequired"); }
+      })
       .catch(function (e) {
         clearTimeout(timer);
         var code = (e && e.message) || "";
@@ -459,6 +466,6 @@ if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "func
   globalThis.__BCS_TEST__.register("report", {
     detectPattern: detectPattern, buildDiag: buildDiag, zoneInfo: zoneInfo, newestSnapshot: newestSnapshot, kv: kv, fmtDetail: fmtDetail, spdShort: spdShort,
     detectBrowser: detectBrowser, errText: errText, includeDiag: includeDiag, diag: function () { return diag; },
-    historyKey: historyKey, prodAccount: prodAccount, reportRequest: reportRequest, v2Record: v2Record, useV2: useV2
+    historyKey: historyKey, accountFor: accountFor, reportRequest: reportRequest, v2Record: v2Record, useV2: useV2
   });
 }

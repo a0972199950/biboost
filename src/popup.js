@@ -544,10 +544,9 @@ if (reviewUrl) {
 var DONATE_DEV_ONLY = false;
 // 開發版開本機的網站，避免開發時打到正式的付款
 var DONATE_URLS = { prod: "https://biboost.app/donate", dev: "http://localhost:3200/donate" };
-// uiLangCode() → 網站 ?lang= 認得的語言（對應 _locales 的資料夾，zh_HK 是粵語）
-var DONATE_LANGS = { zhtw: "zh-TW", zhhk: "zh-HK", zhcn: "zh-CN", en: "en", ja: "ja", ko: "ko" };
+// ?lang= 用 common.js 的 BB_SITE_LANGS（uiLangCode() → 網站認得的語言，zh_HK 是粵語）
 function donateUrl(dev) {
-  return DONATE_URLS[dev ? "dev" : "prod"] + "?lang=" + DONATE_LANGS[uiLangCode()];
+  return DONATE_URLS[dev ? "dev" : "prod"] + "?lang=" + BB_SITE_LANGS[uiLangCode()];
 }
 function bindDonateBtn() {
   els.donateBtn.addEventListener("click", function () {
@@ -715,18 +714,18 @@ els.feedbackBtn.addEventListener("click", function () {
 });
 
 // 回報紀錄列：storage.local.reportHistory，由 report.js 送出成功時寫入：
-//   舊的（v1）{ n, url, t, type }：url 是 GitHub issue；v2 的 { id, url, t, type, v: 2 }：url 是帳號頁那一筆（沒登入時送的是 null）。
+//   舊的（v1）{ n, url, t, type }：url 是 GitHub issue；v2 的 { id, url, t, type, v: 2 }：url 是 API 回的帳號頁那一筆（以前沒登入時送的是 null）。
 // 永久保留，只有使用者按 × 才移除（舊的以 url 認、v2 的以 id 認）；擴充更新不會清掉。
 // 標籤：舊的「#issue 編號」；v2 沒有編號，顯示 id 最後一段（r_20261215_8936b4 → 8936b4）。
 // 連到哪裡：
-//   功能開關 account_login 關著（或沒登入）：舊的照舊連 GitHub；v2 的連它自己的 url
-//   開著而且登入：每一筆都連帳號頁那一筆。v2 的用存著的 url；舊的用 GET /me/reports（每筆有 id 與 legacyIssueNumber）
-//     把 issue 編號換成 id → https://biboost.app/<網站語言>/account/reports?id=<id>（回應那一筆有 https 的 url 就用它）；
-//     對不到的（沒認領到）照舊連 GitHub。沒有網址的（沒登入時送的 v2）只顯示標籤，滑過說明
+//   功能開關 account_login 關著（或沒登入）：舊的照舊連 GitHub；v2 的連帳號頁那一筆
+//   開著而且登入：每一筆都連帳號頁那一筆。舊的用 GET /me/reports（每筆有 id 與 legacyIssueNumber）把 issue 編號換成 id；
+//     對不到的（沒認領到）照舊連 GitHub。沒有網址的（以前沒登入時送的 v2）只顯示標籤，滑過說明
+//   帳號頁的網址一律用 id＋目前的介面語言自己組（common.js 的 bbReportPageUrl）：開發版連本機網站，上架版連 https://biboost.app。
+//     API 回的網址一律是正式網站，所以不用；v2 存著的 url 只拿來判斷這筆有沒有連到帳號
 //   對照表（issue 編號 → id）存 storage.session 的 reportLinkCache = { api, email, at, ids }，10 分鐘內不再問，
 //     免得每次開 popup 都打 API；問失敗也存一份空的（同樣 10 分鐘），伺服器還沒部署時不會一直重問。
 //     background 認領成功時把它刪掉，下次開 popup 就重問。綁 api＋email，換了帳號就不算
-var REPORT_SITE = "https://biboost.app";
 var REPORT_LINK_CACHE = "reportLinkCache";
 var REPORT_LINK_TTL_MS = 10 * 60 * 1000;
 var REPORT_LINK_STORE = chrome.storage.session || chrome.storage.local;
@@ -738,38 +737,36 @@ function shortReportId(id) {
   return m ? m[1] : s.slice(-6);
 }
 function reportLabel(rec) { return isV2Report(rec) ? shortReportId(rec.id) : "#" + rec.n; }
-// 帳號頁那一筆的網址：語言跟贊助頁一樣（DONATE_LANGS，popup 目前的介面語言）
-function reportAccountUrl(id) {
-  return REPORT_SITE + "/" + DONATE_LANGS[uiLangCode()] + "/account/reports?id=" + encodeURIComponent(id);
-}
-// GET /me/reports 的回應 → { issue 編號: { id, url? } }（快取存這個，語言換了網址跟著換）。
-// 回應可能是 { reports: [...] }、{ items: [...] } 或陣列；每筆要有 id 與 legacyIssueNumber，有 https 的 url 就一起記
+// 帳號頁那一筆的網址（dev：是不是開發版，bbIsDevBuild）
+function reportAccountUrl(id, dev) { return bbReportPageUrl(id, dev); }
+// GET /me/reports 的回應 → { issue 編號: { id } }（快取存這個，語言換了網址跟著換）。
+// 回應可能是 { reports: [...] }、{ items: [...] } 或陣列；每筆要有 id 與 legacyIssueNumber
 function reportIdsOf(j) {
   var items = Array.isArray(j) ? j : j && (Array.isArray(j.reports) ? j.reports : Array.isArray(j.items) ? j.items : null);
   var ids = {};
   (items || []).forEach(function (it) {
     var n = it && Number(it.legacyIssueNumber);
     if (!Number.isSafeInteger(n) || n <= 0 || typeof it.id !== "string" || !it.id) return;
-    ids[n] = typeof it.url === "string" && /^https:\/\//.test(it.url) ? { id: it.id, url: it.url } : { id: it.id };
+    ids[n] = { id: it.id };
   });
   return ids;
 }
-// { issue 編號: { id, url? } } → { issue 編號: 網址 }
-function reportLinksOf(ids) {
+// { issue 編號: { id } } → { issue 編號: 網址 }
+function reportLinksOf(ids, dev) {
   var map = {};
-  for (var n in ids || {}) if (ids[n] && ids[n].id) map[n] = ids[n].url || reportAccountUrl(ids[n].id);
+  for (var n in ids || {}) if (ids[n] && ids[n].id) map[n] = reportAccountUrl(ids[n].id, dev);
   return map;
 }
 // 一筆要連到哪裡（沒有＝null）。links：帳號模式的對照表；null＝不是帳號模式
-function reportHref(rec, links) {
-  if (isV2Report(rec)) return rec.url || null;
+function reportHref(rec, links, dev) {
+  if (isV2Report(rec)) return rec.url ? reportAccountUrl(rec.id, dev) : null;
   if (links && links[rec.n]) return links[rec.n];
   return rec.url || null;
 }
 function sessionGet(key) { return new Promise(function (r) { try { REPORT_LINK_STORE.get(key, function (s) { r((s || {})[key]); }); } catch (e) { r(undefined); } }); }
 function sessionSet(obj) { return new Promise(function (r) { try { REPORT_LINK_STORE.set(obj, function () { void chrome.runtime.lastError; r(); }); } catch (e) { r(); } }); }
 // 帳號模式的對照表：沒登入、開關關著、沒有舊的紀錄 → null（舊的照舊連 GitHub）
-function reportLinks(list) {
+function reportLinks(list, dev) {
   if (!accountLogin || typeof BBCloud === "undefined") return Promise.resolve(null);
   if (!list.some(function (r) { return r && !isV2Report(r) && r.n; })) return Promise.resolve(null);
   return BBCloud.account().then(function (acc) {
@@ -782,27 +779,29 @@ function reportLinks(list) {
         return sessionSet(o).then(function () { return ids; });
       });
     });
-  }).then(function (ids) { return ids ? reportLinksOf(ids) : null; }).catch(function () { return null; });
+  }).then(function (ids) { return ids ? reportLinksOf(ids, dev) : null; }).catch(function () { return null; });
 }
 var reportRender = 0;
 function renderReportHistory() {
   var render = ++reportRender;
   chrome.storage.local.get({ reportHistory: [] }, function (items) {
     var list = (Array.isArray(items.reportHistory) ? items.reportHistory : []).filter(function (r) { return r && (isV2Report(r) ? r.id : r.url); });
-    reportLinks(list).then(function (links) {
-      if (render !== reportRender) return;
-      drawReportHistory(list, links);
+    bbIsDevBuild().then(function (dev) {
+      return reportLinks(list, dev).then(function (links) {
+        if (render !== reportRender) return;
+        drawReportHistory(list, links, dev);
+      });
     });
   });
 }
-function drawReportHistory(list, links) {
+function drawReportHistory(list, links, dev) {
   var box = document.getElementById("reportHistory");
   box.textContent = "";
   if (!list.length) { box.style.display = "none"; return; }
   box.style.display = "";
   var lbl = document.createElement("span"); lbl.textContent = t("reportHistoryLabel"); box.appendChild(lbl);
   list.slice().reverse().forEach(function (rec) {
-    var key = reportKey(rec), href = reportHref(rec, links);
+    var key = reportKey(rec), href = reportHref(rec, links, dev);
     var chip = document.createElement("span"); chip.className = "rhChip";
     var when = rec.t ? new Date(rec.t).toLocaleString() : "";
     var a;

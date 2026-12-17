@@ -635,6 +635,9 @@
   "reportDoneAccount": {
     "message": "可以在账号页查看处理进度和回复："
   },
+  "reportLoginRequired": {
+    "message": "请先登录再提交反馈：点扩展窗口最下面的「登录／注册」。无法登录的话，请点扩展窗口右上角的「高级设置」，再点左下角的「联系客服」。"
+  },
   "reportFailTitle": {
     "message": "提交失败"
   },

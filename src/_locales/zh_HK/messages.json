@@ -635,6 +635,9 @@
   "reportDoneAccount": {
     "message": "可以喺帳戶頁睇處理進度同回覆："
   },
+  "reportLoginRequired": {
+    "message": "請先登入再提交回報：撳擴充視窗最下面嘅「登入／註冊」。登入唔到嘅話，請撳擴充視窗右上角嘅「進階設定」，再撳左下角嘅「搵客服」。"
+  },
   "reportFailTitle": {
     "message": "提交失敗"
   },
