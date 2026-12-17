@@ -203,17 +203,21 @@ describe("report v2 (account_login on)", () => {
     await env.settle(40);
   }
   const msg = (env, k) => env.chrome.i18n.getMessage(k);
-  // 沒登入：擋在表單、提示登入、沒有紀錄
+  // 登入警告：標題下面的警告框＋整個表單停用（fieldset）
+  const gated = (env) => ({ warn: !env.document.getElementById("loginWarn").hidden, disabled: env.document.getElementById("fields").disabled });
+  // 沒登入：警告、表單停用、沒有結果畫面也沒有紀錄
   function assertLoginRequired(env) {
-    assert.equal(env.document.getElementById("formErr").textContent, msg(env, "reportLoginRequired"));
+    assert.deepEqual(gated(env), { warn: true, disabled: true });
+    assert.equal(env.document.getElementById("loginWarn").textContent, msg(env, "reportLoginRequired"));
+    assert.equal(env.document.getElementById("formErr").textContent, "");
     assert.equal(env.document.getElementById("result").style.display, "");
-    assert.equal(env.document.getElementById("submitBtn").disabled, false);
     assert.equal(env.storage.reportHistory, undefined);
   }
 
   test("signed in (store build): sends to production with the token, stores { id, url, t, type, v: 2 }, links to the production site", async () => {
     const id = "r_20261215_abc123";
     const { env, calls } = await bootV2({ respond: () => json(200, { ok: true, id, url: "https://biboost.app/en/account/reports?id=" + id }) });
+    assert.deepEqual(gated(env), { warn: false, disabled: false });
     await submit(env);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, V2);
@@ -244,14 +248,24 @@ describe("report v2 (account_login on)", () => {
     env.close();
   });
 
-  test("not signed in, or signed in to the other environment: blocked in the form, nothing is sent (not even v1)", async () => {
+  test("not signed in, or signed in to the other environment: warned and disabled on open; a forced submit sends nothing (not even v1)", async () => {
     for (const storage of [{}, { cloudAccount: { api: STAGING, token: "stg", email: "a@b.c" } }]) {
       const { env, calls } = await bootV2({ storage, respond: () => json(200, { id: "r_x", url: null }) });
+      assertLoginRequired(env);
       await submit(env);
       assert.equal(calls.length, 0);
       assertLoginRequired(env);
       env.close();
     }
+  });
+
+  test("signing in while the window is open lifts the warning", async () => {
+    const { env } = await bootV2({ storage: {}, respond: () => json(200, { id: "r_x", url: null }) });
+    assert.deepEqual(gated(env), { warn: true, disabled: true });
+    await env.chrome.storage.local.set(SIGNED_IN);
+    await env.settle(20);
+    assert.deepEqual(gated(env), { warn: false, disabled: false });
+    env.close();
   });
 
   test("the server rejects the sign-in (401): not sent again without the token, asks to sign in", async () => {
@@ -272,13 +286,15 @@ describe("report v2 (account_login on)", () => {
     env.close();
   });
 
-  test("account_login off: still v1 to production, exactly as before (text/plain, no Authorization), also in the dev build", async () => {
+  test("account_login off: still v1 to production, exactly as before (text/plain, no Authorization, no sign-in needed), also in the dev build", async () => {
     for (const devBuild of [false, true]) {
       const { env, calls } = await bootV2({
         features: null,
         devBuild,
+        storage: {}, // 沒登入也不擋
         respond: () => json(200, { ok: true, issueUrl: "https://gh/issues/40", issueNumber: 40 })
       });
+      assert.deepEqual(gated(env), { warn: false, disabled: false });
       await submit(env);
       assert.equal(calls[0].url, PROD + "/v1/report");
       assert.deepEqual(Object.keys(calls[0].headers).sort(), ["Content-Type", "X-BCS-Token"]);

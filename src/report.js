@@ -8,8 +8,9 @@
  *  - 送到哪裡看功能開關 account_login（features.js 的快取，不另外問 API；頁面沒載入 features.js 就當關著）：
  *      關著：POST /v1/report（同以前，一律送正式環境，開發版也是）：伺服器開 GitHub issue，回 { ok, issueNumber, issueUrl, emailed }，本機記 { n, url, t, type }
  *      開著：POST <API>/v2/reports，API 照 common.js 的 bbApiBase（上架版正式環境、開發版測試環境），body 跟 v1 一樣，帶 Authorization，回報直接掛到帳號。
- *        一定要登入：有這個 API 的登入（cloudAccount.api＝這次送的 API）才送；沒有就擋在表單、不送任何請求、不退回 v1，
- *        提示登入（沒辦法登入的人用進階設定的「聯絡客服」）。伺服器不收這個登入（401）也一樣提示，不會不帶登入再送。
+ *        一定要登入：有這個 API 的登入（cloudAccount.api＝這次送的 API）才送。沒有的話一打開就在標題下面顯示登入警告（reportLoginRequired：
+ *        沒辦法登入的人用進階設定的「聯絡客服」），整個表單停用（fieldset disabled，關閉照常）；登入或開關變了（storage.onChanged）就重新判斷。
+ *        送出時再檢查一次（第二道防線）：沒登入不送任何請求、不退回 v1。伺服器不收這個登入（401）也一樣顯示警告、停用表單，不會不帶登入再送。
  *        X-BCS-Token 照樣帶。回 { id, url }，本機記 { id, url, t, type, v: 2 }。不寄確認信
  *        成功視窗的連結用 id＋介面語言自己組（common.js 的 bbReportPageUrl：開發版連本機網站），API 回的 url 一律是正式網站、只拿來判斷有沒有連到帳號
  *      v2 是 JSON 請求（同 cloud.js）；v1 照舊 text/plain（X-BCS-Token 本來就會觸發 preflight，兩版伺服器都要允許這些標頭）
@@ -373,7 +374,21 @@ function v2Record(status, j, type, now) {
   return { id: j.id, url: url, t: now, type: type, v: 2 };
 }
 
-var LOGIN_REQUIRED = "login-required"; // v2 沒登入（或伺服器不收這個登入）：擋在表單
+var LOGIN_REQUIRED = "login-required"; // v2 沒登入（或伺服器不收這個登入）：不送
+// 登入警告：顯示時整個表單停用。need＝要先登入
+function setLoginGate(need) {
+  $("loginWarn").textContent = need ? t("reportLoginRequired") : "";
+  $("loginWarn").hidden = !need;
+  $("fields").disabled = need;
+}
+// v2（account_login 開著）而且沒有這次要送的 API 的登入 → 要先登入
+function syncLoginGate() {
+  return Promise.all([useV2(), storageGet(chrome.storage.local, "cloudAccount"), bbApiBase()])
+    .then(function (a) { setLoginGate(!!a[0] && !accountFor(a[1], a[2])); }, function () {});
+}
+syncLoginGate();
+// 視窗開著時登入（或開關變了）：重新判斷
+try { chrome.storage.onChanged.addListener(function (ch, area) { if (area === "local" && (ch.cloudAccount || ch.featureFlags)) syncLoginGate(); }); } catch (e) {}
 $("form").addEventListener("submit", function (ev) {
   ev.preventDefault();
   $("formErr").textContent = "";
@@ -448,8 +463,8 @@ $("form").addEventListener("submit", function (ev) {
       })
       .then(function (r) {
         clearTimeout(timer);
-        // 沒登入：留在表單，提示登入，可以登入後再按送出
-        if (r === LOGIN_REQUIRED) { btn.disabled = false; btn.textContent = t("reportSubmit"); $("formErr").textContent = t("reportLoginRequired"); }
+        // 沒登入：留在表單，顯示登入警告、停用表單（登入之後 storage.onChanged 會解除）
+        if (r === LOGIN_REQUIRED) { btn.disabled = false; btn.textContent = t("reportSubmit"); setLoginGate(true); }
       })
       .catch(function (e) {
         clearTimeout(timer);

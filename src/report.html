@@ -68,6 +68,11 @@
     /* 按鈕不被壓縮；旁邊的錯誤訊息（例如很長的登入提示）佔剩下的寬度、自己換行 */
     .actions button.primary { flex-shrink: 0; white-space: nowrap; }
     .actions #formErr { flex: 1 1 auto; min-width: 0; line-height: 1.5; }
+    /* 功能開關 account_login 開著而沒登入：標題下面的警告框，整個表單停用（fieldset disabled；隱私權政策的連結照樣能點） */
+    .loginWarn { margin: 0 0 14px; padding: 10px 12px; border-left: 3px solid var(--warn); border-radius: 6px; background: var(--warn-bg); color: var(--warn); font-size: 13.5px; line-height: 1.55; }
+    fieldset.fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+    fieldset.fields:disabled { opacity: .55; }
+    fieldset.fields:disabled label, fieldset.fields:disabled button { cursor: default; }
     button.primary { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 9px 22px; background: var(--primary); color: var(--primary-text); cursor: pointer; }
     button.primary:hover { background: var(--primary-hover); }
     button.primary[disabled] { opacity: .55; cursor: default; }
@@ -91,8 +96,10 @@
   <div class="card">
     <button class="close" id="closeBtn" type="button" aria-label="close">×</button>
     <h1 id="title"></h1>
+    <div class="loginWarn" id="loginWarn" role="alert" hidden></div>
 
     <form id="form" novalidate>
+      <fieldset class="fields" id="fields">
       <label class="lbl" id="typeLabel"></label>
       <div class="types" id="types"></div>
 
@@ -119,6 +126,7 @@
         <button type="submit" class="primary" id="submitBtn"></button>
         <span class="err" id="formErr"></span>
       </div>
+      </fieldset>
     </form>
 
     <div class="result" id="result">
