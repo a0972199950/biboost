@@ -65,6 +65,9 @@
     .fieldErr { font-size: 12.5px; }
     .note a { color: var(--link); }
     .actions { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+    /* 按鈕不被壓縮；旁邊的錯誤訊息（例如很長的登入提示）佔剩下的寬度、自己換行 */
+    .actions button.primary { flex-shrink: 0; white-space: nowrap; }
+    .actions #formErr { flex: 1 1 auto; min-width: 0; line-height: 1.5; }
     button.primary { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: 9px 22px; background: var(--primary); color: var(--primary-text); cursor: pointer; }
     button.primary:hover { background: var(--primary-hover); }
     button.primary[disabled] { opacity: .55; cursor: default; }
