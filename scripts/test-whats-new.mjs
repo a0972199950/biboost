@@ -42,7 +42,18 @@ try {
   const storageSet = (v) => page.evaluate((val) => new Promise((r) => (val === undefined ? chrome.storage.local.clear(r) : chrome.storage.local.set({ installedVersion: val }, r))), v);
   const overlayShown = () => page.$eval("#whatsNew", (el) => el.classList.contains("show"));
   // popup 內的 storage 讀寫都是非同步，給它一點時間跑完
-  const settle = () => new Promise((r) => setTimeout(r, 500));
+  // 測試環境沒登入、拿不到節點清單，popup 會跳「清單載入失敗」遮罩（z-index 200，蓋在更新提示上面）；這個測試只管更新提示，所以把它藏起來
+  const settle = async () => {
+    await new Promise((r) => setTimeout(r, 500));
+    await page.evaluate(() => {
+      if (!document.getElementById("hideListFailForTest")) {
+        const st = document.createElement("style");
+        st.id = "hideListFailForTest";
+        st.textContent = "#listFail{display:none !important}";
+        document.head.appendChild(st);
+      }
+    });
+  };
 
   // 先開一次 popup 取得 chrome.* 環境來預先設定 storage，再 reload 才是「真的開啟」那一次
   async function openWith(stored) {
