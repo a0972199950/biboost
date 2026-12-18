@@ -1108,7 +1108,7 @@ describe("speed test import with account_login on", () => {
   // 開關打開而沒有登入：本機的自訂節點清掉，不管原本用哪個節點結果都一樣；登出的當下也清；開關關著不清（登入的人不清見下一個測試）
   test("switch on and signed out: local custom nodes are cleared to the same result every time", async () => {
     const DEFAULT = cdnListStorage().cdnListMeta.defaultHost;
-    const LOCAL = { cdnMode: "custom", customHosts: ["x.custom.host", C], autoSpeedHosts: ["x.custom.host", C] };
+    const LOCAL = { cdnMode: "custom", customHosts: ["x.custom.host", C], autoSpeedHosts: ["x.custom.host", C], speedOrder: { video: ["x.custom.host", C], live: ["ov"] } };
     for (const cdnHost of ["x.custom.host", C]) {
       const env = await bootOn({ ...LOCAL, cdnHost });
       const bg = env.internals("background");
@@ -1116,6 +1116,7 @@ describe("speed test import with account_login on", () => {
       assert.deepEqual(plain(env.storage.customHosts), []);
       assert.equal(env.storage.cdnHost, DEFAULT, cdnHost);
       assert.deepEqual(plain(env.storage.autoSpeedHosts), []);
+      assert.deepEqual(plain(env.storage.speedOrder), { video: [C], live: ["ov"] }, "only list nodes stay in the speed order");
       assert.equal(await bg.interventionAllowed(), true);
       env.close();
     }

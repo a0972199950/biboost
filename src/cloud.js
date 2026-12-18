@@ -747,6 +747,7 @@ var BBCloud = (function () {
   }
   // 功能開關 account_login 開著而沒有登入：本機的自訂節點全部清掉，結果只看設定、不看當下用的是哪個節點：
   //   customHosts 清空；用自訂節點列表時目前的節點（cdnHost）改成所在國家的第一個（沒有就全域預設）、自動測速（autoSpeedHosts）不測任何節點。
+  //   上次測速的排序（speedOrder.video）只留節點清單裡的節點。
   //   沒用自訂節點列表時自動測速裡的自訂節點由 background 的 accountNodeFix 拿掉。customNodeList（依帳號記）不動。
   // background（頁面要設定前）與 popup（打開時、開關打開、登出）都呼叫這一個，開關要由呼叫端先確認是開著的。
   // 回 Promise<寫進 storage 的 patch | null（登入中、沒有節點清單、本來就是乾淨的）>
@@ -758,10 +759,17 @@ var BBCloud = (function () {
       if (host && s.cdnHost !== host) patch.cdnHost = host;
       if (!Array.isArray(s.autoSpeedHosts) || s.autoSpeedHosts.length) patch.autoSpeedHosts = [];
     }
+    var order = s.speedOrder;
+    if (order && Array.isArray(order.video)) {
+      var known = {};
+      (data.options || []).forEach(function (o) { if (o && typeof o.value === "string") known[o.value] = true; });
+      var video = order.video.filter(function (h) { return known[h] === true; });
+      if (video.length !== order.video.length) patch.speedOrder = Object.assign({}, order, { video: video });
+    }
     return Object.keys(patch).length ? patch : null;
   }
   function clearSignedOutCustom() {
-    return Promise.all([get({ cloudAccount: null, cdnMode: null, cdnHost: null, cdnCountry: null, customHosts: [], autoSpeedHosts: [] }), BBCdnList.load()]).then(function (a) {
+    return Promise.all([get({ cloudAccount: null, cdnMode: null, cdnHost: null, cdnCountry: null, customHosts: [], autoSpeedHosts: [], speedOrder: null }), BBCdnList.load()]).then(function (a) {
       var s = a[0];
       if (s.cloudAccount && s.cloudAccount.token || !a[1]) return null;
       var patch = signedOutCustomPatch(s, a[1].data);
