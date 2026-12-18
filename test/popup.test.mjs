@@ -1752,9 +1752,13 @@ describe("custom list from the account (account_login on)", () => {
     failed.env.close();
   });
 
-  test("signed out, failed, empty: a hint and the local list untouched; the tool button opens the website", async () => {
-    const out = await bootOn({ cdnMode: "custom", customHosts: ["x.custom.host"], cdnHost: "x.custom.host" });
+  test("signed out: the local custom nodes are cleared on open; failed, empty: a hint and the local list untouched; the tool button opens the website", async () => {
+    const out = await bootOn({ cdnMode: "custom", customHosts: ["x.custom.host"], cdnHost: "x.custom.host", autoSpeedHosts: ["x.custom.host"] });
     assert.equal(out.calls.length, 0);
+    assert.deepEqual(plain(out.env.storage.customHosts), []);
+    assert.equal(out.env.storage.cdnHost, DEFAULT_HOST);
+    assert.deepEqual(plain(out.env.storage.autoSpeedHosts), []);
+    assert.equal(out.p.state().cdnSelectValue, DEFAULT_HOST, "the popup shows the cleared setting");
     assert.equal(shown(out.p.els.nodeListLogin), true);
     assert.equal(out.p.els.nodeListHint.textContent, out.p.t("nodeListSignedOut"));
     out.env.document.getElementById("autoDetectBtn").click();

@@ -1105,6 +1105,41 @@ describe("speed test import with account_login on", () => {
     off.close();
   });
 
+  // 開關打開而沒有登入：本機的自訂節點清掉，不管原本用哪個節點結果都一樣；登出的當下也清；開關關著不清（登入的人不清見下一個測試）
+  test("switch on and signed out: local custom nodes are cleared to the same result every time", async () => {
+    const DEFAULT = cdnListStorage().cdnListMeta.defaultHost;
+    const LOCAL = { cdnMode: "custom", customHosts: ["x.custom.host", C], autoSpeedHosts: ["x.custom.host", C] };
+    for (const cdnHost of ["x.custom.host", C]) {
+      const env = await bootOn({ ...LOCAL, cdnHost });
+      const bg = env.internals("background");
+      assert.equal(await bg.interventionAllowed(), false);
+      assert.deepEqual(plain(env.storage.customHosts), []);
+      assert.equal(env.storage.cdnHost, DEFAULT, cdnHost);
+      assert.deepEqual(plain(env.storage.autoSpeedHosts), []);
+      assert.equal(await bg.interventionAllowed(), true);
+      env.close();
+    }
+    const out = await bootOn({ cloudAccount: ACC, ...LOCAL, cdnHost: "x.custom.host" });
+    await new Promise((r) => out.chrome.storage.local.remove("cloudAccount", r));
+    await out.settle(50);
+    assert.deepEqual(plain(out.storage.customHosts), [], "cleared when signing out");
+    assert.equal(out.storage.cdnHost, DEFAULT);
+    out.close();
+    // 清掉之後再登入：照舊自動接手搬過去的那一份、用它的節點，不保留任何東西
+    const back = await bootOn({ cdnMode: "custom", customHosts: [], cdnHost: DEFAULT, autoSpeedHosts: [] }, true, { lists: () => ({ lists: [...LISTS.lists, { id: MIGRATED, name: "Moved", source: "migrated", hosts: [C] }] }) });
+    await new Promise((r) => back.chrome.storage.local.set({ cloudAccount: ACC }, r));
+    await back.internals("background").interventionAllowed();
+    await back.settle(30);
+    assert.deepEqual(entry(back), { id: MIGRATED, hosts: [C] }, "no kept node");
+    assert.equal(back.storage.cdnHost, C);
+    back.close();
+    const off = await bootOn({ ...LOCAL, cdnHost: "x.custom.host" }, false);
+    assert.equal(await off.internals("background").interventionAllowed(), true);
+    assert.deepEqual(plain(off.storage.customHosts), ["x.custom.host", C]);
+    assert.equal(off.storage.cdnHost, "x.custom.host");
+    off.close();
+  });
+
   // 開關打開時本機的舊節點（customHosts）一律不能生效：頁面要設定前 background 先把節點換成選的那一份（或節點清單裡的），這一次不介入
   test("switch on: local custom hosts never take effect; only the list picked from the account does", async () => {
     const DEFAULT = cdnListStorage().cdnListMeta.defaultHost;

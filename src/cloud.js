@@ -30,7 +30,8 @@
 //   cloudSync = { auto, rev: { ns: n }, snap: { 欄位: JSON }, dirty: [欄位], lastUp, lastDown, lastErr }
 //   cloudAppliedAt：還原（從雲端恢復設定）寫進本機的時間；popup 開著時看到它變了就重新載入，畫面才會是新的設定
 //   customNodeList = { "<api>|account:<帳號 id>"（沒有帳號 id 時是 "<api>|session:<token 的 SHA-256>"）: { id, hosts, at, kept? } }：每個帳號各記一份（最近的 10 個），這個瀏覽器選用的帳號節點清單與它能用的節點（功能開關 account_login 開著時，useNodeList 寫）。
-//     開關開著時自訂節點列表只用這裡的 hosts（selectedNodeHosts），本機的 customHosts 不生效也不改（開關關回去時原本的節點還在）。
+//     開關開著時自訂節點列表只用這裡的 hosts（selectedNodeHosts），登入時本機的 customHosts 不生效也不改（開關關回去時原本的節點還在）；
+//     沒登入時本機的自訂節點清掉（clearSignedOutCustom）。
 //     同一個帳號重新登入、換別的帳號再換回來選擇都還在。email 可能是空的，不拿來當 key；不在雲端備份的欄位裡（每個瀏覽器各自選，選的節點不會經由雲端帶到別台）
 // storage.session（沒有就 local）：
 //   nodeListCache = { api, session, at, lists }：GET /me/node-lists 的結果，10 分鐘內不再問（cachedNodeLists）；選了清單（useNodeList）就刪掉
@@ -675,7 +676,7 @@ var BBCloud = (function () {
     return selectionKey(stored && stored.cloudAccount).then(function (key) { return nodeListHosts(pickOf(stored, key)) || []; });
   }
   // 接手時保留的節點（那個帳號那一筆的 kept）：開關打開後第一次自動選清單時，原本用自訂節點列表、目前的節點不在選的那一份裡，
-  // 就不改目前的節點、記在這裡（useNodeList 的 keep）。只有這一個節點、而且是目前的節點時才放行（background 的 accountNodeFix），
+  // 而且它是本機自訂節點列表（customHosts）裡的，就不改目前的節點、記在這裡（useNodeList 的 keep）。只有這一個節點、而且是目前的節點時才放行（background 的 accountNodeFix），
   // 不放進可選的節點、也不測。選的那一份要有節點、這個節點要過網域白名單（cdn-list.js 的 isHost）、不在那一份裡，否則不算（""）。
   // 使用者自己修改（換伺服器、換清單、從網頁匯入清單）之後就不算：換清單與匯入重寫那一筆、不帶 kept；目前的節點換了由 dropKeptNodes 清掉
   function keptOf(entry) {
@@ -710,13 +711,15 @@ var BBCloud = (function () {
   // 清單的快取刪掉，下次重新拿。回能用的節點（null＝拿不到）
   function useNodeList(list, acc, keep) {
     var hosts = nodeListHosts(list);
-    return Promise.all([selectionKey(acc), get(["cdnMode", "cdnHost"])]).then(function (a) {
+    return Promise.all([selectionKey(acc), get(["cdnMode", "cdnHost", "customHosts"])]).then(function (a) {
       var key = a[0], items = a[1], patch = {};
       if (!key) throw CloudError("no_token");
       var entry = { id: list.id, hosts: hosts || [], at: Date.now() };
       if (hosts && hosts.length && items.cdnMode === "custom") {
         if (hosts.indexOf(items.cdnHost) < 0) {
-          if (keep && typeof items.cdnHost === "string" && BBCdnList.isHost(items.cdnHost)) entry.kept = items.cdnHost;
+          // 只保留使用者自己的自訂節點（還在本機的 customHosts 裡）；沒登入時清掉之後的節點是國家清單的，不保留
+          var own = Array.isArray(items.customHosts) && items.customHosts.indexOf(items.cdnHost) >= 0;
+          if (keep && own && typeof items.cdnHost === "string" && BBCdnList.isHost(items.cdnHost)) entry.kept = items.cdnHost;
           else patch.cdnHost = hosts[0];
         }
         patch.autoSpeedHosts = hosts;
@@ -740,6 +743,29 @@ var BBCloud = (function () {
       }
       if (cur) return useNodeList(cur, acc, !!keep && !pick).then(function () { return cur.id; });
       return (pick ? updatePicks(key, null) : Promise.resolve()).then(function () { return ""; });
+    });
+  }
+  // 功能開關 account_login 開著而沒有登入：本機的自訂節點全部清掉，結果只看設定、不看當下用的是哪個節點：
+  //   customHosts 清空；用自訂節點列表時目前的節點（cdnHost）改成所在國家的第一個（沒有就全域預設）、自動測速（autoSpeedHosts）不測任何節點。
+  //   沒用自訂節點列表時自動測速裡的自訂節點由 background 的 accountNodeFix 拿掉。customNodeList（依帳號記）不動。
+  // background（頁面要設定前）與 popup（打開時、開關打開、登出）都呼叫這一個，開關要由呼叫端先確認是開著的。
+  // 回 Promise<寫進 storage 的 patch | null（登入中、沒有節點清單、本來就是乾淨的）>
+  function signedOutCustomPatch(s, data) {
+    var patch = {};
+    if (!Array.isArray(s.customHosts) || s.customHosts.length) patch.customHosts = [];
+    if (s.cdnMode === "custom") {
+      var host = BBCdnList.countryHosts(data, s.cdnCountry)[0] || BBCdnList.defaultHost(data);
+      if (host && s.cdnHost !== host) patch.cdnHost = host;
+      if (!Array.isArray(s.autoSpeedHosts) || s.autoSpeedHosts.length) patch.autoSpeedHosts = [];
+    }
+    return Object.keys(patch).length ? patch : null;
+  }
+  function clearSignedOutCustom() {
+    return Promise.all([get({ cloudAccount: null, cdnMode: null, cdnHost: null, cdnCountry: null, customHosts: [], autoSpeedHosts: [] }), BBCdnList.load()]).then(function (a) {
+      var s = a[0];
+      if (s.cloudAccount && s.cloudAccount.token || !a[1]) return null;
+      var patch = signedOutCustomPatch(s, a[1].data);
+      return patch ? set(patch).then(function () { return patch; }) : null;
     });
   }
   // background：開關開著、用自訂節點列表、目前的登入還沒選過清單時，自動接手搬過去的那一份（settleNodeList，保留目前的節點）。
@@ -774,6 +800,7 @@ var BBCloud = (function () {
     collect: collect, patchFrom: patchFrom, lastBackup: lastBackup, challengeOf: challengeOf,
     nodeLists: nodeLists, cachedNodeLists: cachedNodeLists, forgetNodeLists: forgetNodeLists, nodeListHosts: nodeListHosts, selectedNodeListId: selectedNodeListId,
     selectedNodeHosts: selectedNodeHosts, keptNode: keptNode, dropKeptNodes: dropKeptNodes, useNodeList: useNodeList, settleNodeList: settleNodeList, autoPickNodeList: autoPickNodeList,
+    clearSignedOutCustom: clearSignedOutCustom,
     accountKey: accountKey, sameAccount: sameAccount, NODE_LIST_KEY: NODE_LIST_KEY, NODE_LIST_CACHE: NODE_LIST_CACHE, NODE_LIST_PICK: NODE_LIST_PICK,
     EXT_FIELDS: EXT_FIELDS, SHARED_FIELDS: SHARED_FIELDS, PUSH_DELAY_MS: PUSH_DELAY_MS
   };

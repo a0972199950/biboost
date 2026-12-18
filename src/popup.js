@@ -914,9 +914,15 @@ var nodeSelStore = {}; // { cloudAccount, customNodeList }
 var customHostsSeq = 0;
 // 接手時保留的節點（BBCloud.keptNode，開關開著時才有）：是目前的節點時照用、不換成列表第一個；不放進可選的節點，也不測
 var keptHost = "";
+// 開關開著而沒有登入：先清掉本機的自訂節點（BBCloud.clearSignedOutCustom，跟 background 同一個）；清掉的值經 storage 變動回到畫面
+function clearSignedOutCustom() {
+  if (!accountLogin || typeof BBCloud === "undefined") return Promise.resolve(null);
+  return BBCloud.clearSignedOutCustom().catch(function () { return null; });
+}
 function refreshCustomHosts() {
   var seq = ++customHostsSeq;
   if (!accountLogin || typeof BBCloud === "undefined") { keptHost = ""; return Promise.resolve(applyCustomHosts(localCustomHosts.slice())); }
+  if (!(nodeSelStore.cloudAccount && nodeSelStore.cloudAccount.token)) clearSignedOutCustom();
   return Promise.all([BBCloud.selectedNodeHosts(nodeSelStore), BBCloud.keptNode(nodeSelStore)]).then(function (r) {
     if (seq !== customHostsSeq) return false;
     keptHost = r[1];
@@ -1279,7 +1285,8 @@ function save(patch) {
 // 还没有清单（第一次安装就连不上）→ 盖上关不掉的「载入失败」遮罩，拿到后重新载入 popup
 Promise.all([
   BBCdnList.load(),
-  new Promise(function (res) { chrome.storage.local.get(DEFAULTS, res); }),
+  // 開關讀到之後、讀設定之前先清（沒登入時），畫面一打開就是清過的設定
+  flagsReady.then(clearSignedOutCustom).then(function () { return new Promise(function (res) { chrome.storage.local.get(DEFAULTS, res); }); }),
   flagsReady.then(function () {
     return new Promise(function (res) { chrome.storage.local.get(["cloudAccount", "customNodeList"], res); });
   }).then(function (store) {

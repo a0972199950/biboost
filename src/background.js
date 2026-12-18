@@ -68,6 +68,7 @@ function interventionAllowed() {
 // 用自訂節點列表、還沒選過清單時，先自動接手帳號裡搬過去的那一份（cloud.js 的 autoPickNodeList，保留目前的節點）：
 //   等它做完再檢查一次（最多等 AUTO_PICK_WAIT_MS；等不到就這一次不介入、不改節點，選好時 storage 變動會讓頁面再要一次設定），
 //   免得在接手之前就把要保留的節點換掉。
+// 沒登入時先清掉本機的自訂節點（cloud.js 的 clearSignedOutCustom），有清就這一次不介入（同上，storage 變動後頁面再要一次）。
 // 開關關著不檢查、不改任何東西
 var AUTO_PICK_WAIT_MS = 5000;
 function accountNodeFix(s, data, hosts, kept) {
@@ -86,23 +87,26 @@ function accountNodeFix(s, data, hosts, kept) {
 function accountNodeGate(picked) {
   return accountLoginOn().then(function (on) {
     if (!on) return true;
-    return Promise.all([storageGet(["cdnMode", "cdnHost", "cdnCountry", "autoSpeedHosts", "cloudAccount", BBCloud.NODE_LIST_KEY]), BBCdnList.load()]).then(function (a) {
-      if (!a[1]) return true; // 沒有節點清單時 bridge 本來就不啟用
-      var s = a[0], data = a[1].data;
-      return Promise.all([BBCloud.selectedNodeListId(s, s.cloudAccount), BBCloud.selectedNodeHosts(s), BBCloud.keptNode(s)]).then(function (r) {
-        var fix = function () {
-          var patch = accountNodeFix(s, data, r[1], r[2]);
-          if (!patch) return true;
-          return new Promise(function (done) { chrome.storage.local.set(patch, done); }).then(function () { return false; });
-        };
-        if (picked || r[0] || s.cdnMode !== "custom" || !s.cloudAccount || !s.cloudAccount.token) return fix();
-        var timer;
-        var wait = new Promise(function (done) { timer = setTimeout(function () { done("timeout"); }, AUTO_PICK_WAIT_MS); });
-        return Promise.race([BBCloud.autoPickNodeList(s), wait]).then(function (tried) {
-          clearTimeout(timer);
-          if (tried === "timeout") return false;
-          return tried ? accountNodeGate(true) : fix(); // 試過了：重新讀選好的清單再檢查一次（不再試）
-        });
+    return BBCloud.clearSignedOutCustom().then(function (cleared) { return cleared ? false : accountNodeCheck(picked); });
+  });
+}
+function accountNodeCheck(picked) {
+  return Promise.all([storageGet(["cdnMode", "cdnHost", "cdnCountry", "autoSpeedHosts", "cloudAccount", BBCloud.NODE_LIST_KEY]), BBCdnList.load()]).then(function (a) {
+    if (!a[1]) return true; // 沒有節點清單時 bridge 本來就不啟用
+    var s = a[0], data = a[1].data;
+    return Promise.all([BBCloud.selectedNodeListId(s, s.cloudAccount), BBCloud.selectedNodeHosts(s), BBCloud.keptNode(s)]).then(function (r) {
+      var fix = function () {
+        var patch = accountNodeFix(s, data, r[1], r[2]);
+        if (!patch) return true;
+        return new Promise(function (done) { chrome.storage.local.set(patch, done); }).then(function () { return false; });
+      };
+      if (picked || r[0] || s.cdnMode !== "custom" || !s.cloudAccount || !s.cloudAccount.token) return fix();
+      var timer;
+      var wait = new Promise(function (done) { timer = setTimeout(function () { done("timeout"); }, AUTO_PICK_WAIT_MS); });
+      return Promise.race([BBCloud.autoPickNodeList(s), wait]).then(function (tried) {
+        clearTimeout(timer);
+        if (tried === "timeout") return false;
+        return tried ? accountNodeGate(true) : fix(); // 試過了：重新讀選好的清單再檢查一次（不再試）
       });
     });
   });
@@ -111,6 +115,10 @@ function accountNodeGate(picked) {
 try {
   chrome.storage.onChanged.addListener(function (changes, area) {
     if (area === "local" && changes.cdnHost) BBCloud.dropKeptNodes(changes.cdnHost.newValue).catch(function () {});
+    // 登出了：開關開著就清掉本機的自訂節點（不用等下一次播放）
+    if (area === "local" && changes.cloudAccount && !(changes.cloudAccount.newValue && changes.cloudAccount.newValue.token)) {
+      accountLoginOn().then(function (on) { if (on) return BBCloud.clearSignedOutCustom(); }).catch(function () {});
+    }
   });
 } catch (e) {}
 
