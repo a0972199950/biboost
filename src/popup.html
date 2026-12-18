@@ -486,23 +486,10 @@
       color: var(--tag-gray-text);
     }
 
+    /* 跟單選鈕同一個主題色（淺色粉紅、深色藍） */
     .nodeStepDot.current {
-      background: var(--primary);
-      color: var(--primary-text);
-    }
-
-    .nodeStepDot.done {
-      background: var(--tag-green-bg);
-      color: var(--tag-green-text);
-    }
-
-    .nodeStepDot.done::before {
-      content: "";
-      width: 12px;
-      height: 12px;
-      background-color: currentColor;
-      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
-      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+      background: var(--accent);
+      color: var(--accent-text);
     }
 
     .nodeStepLine {
@@ -618,7 +605,13 @@
       color: var(--tag-yellow-text);
     }
 
-    #nodeKeptHint {
+    /* 帳號的清單還沒有伺服器：第 3 步顯示實際在用的伺服器（不能展開），字用一般顏色而不是 placeholder */
+    #nodeStepServerSlot .cdnSelect.empty .cdnSelectName {
+      color: var(--text);
+    }
+
+    #nodeKeptHint,
+    #nodeFallbackHint {
       margin: 6px 0 0;
     }
 
@@ -3390,6 +3383,7 @@
               <div class="nodeStepTitle"><span id="nodeStep3Title"></span><span class="nodeKeptBadge" id="nodeKeptBadge" style="display:none"></span></div>
               <div id="nodeStepServerSlot"></div>
               <div class="hint" id="nodeKeptHint" style="display:none"></div>
+              <div class="hint" id="nodeFallbackHint" style="display:none"></div>
             </div>
           </div>
         </div>

@@ -605,6 +605,9 @@
   "nodeKeptHint": {
     "message": "You're still using your previous server. It isn't in this list or among the choices. It keeps working, but once you switch to a server in the list, you can't pick it again."
   },
+  "nodeFallbackHint": {
+    "message": "For now, this server from \"List\" is used. Once you choose a list from your account that can be used, its servers are used instead."
+  },
   "nodeListNoAccess": {
     "message": "The servers in this list can't be used right now."
   },

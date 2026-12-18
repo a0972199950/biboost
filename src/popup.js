@@ -82,6 +82,7 @@ var els = {
   nodeStepServerSlot: document.getElementById("nodeStepServerSlot"),
   nodeKeptBadge: document.getElementById("nodeKeptBadge"),
   nodeKeptHint: document.getElementById("nodeKeptHint"),
+  nodeFallbackHint: document.getElementById("nodeFallbackHint"),
   cdnSelectHome: document.getElementById("cdnSelectHome"),
   customDesc: document.getElementById("customDesc"),
   customCountRow: document.getElementById("customCountRow"),
@@ -1219,7 +1220,12 @@ function syncModeUI() {
   var empty = isCustom && !hasCustom;
   els.cdnSelect.classList.toggle("empty", empty);
   els.cdnSelectTrigger.disabled = empty;
-  if (empty) {
+  // 帳號的清單還沒有伺服器時，影片照舊走「清單選擇」的伺服器（背景放行官方節點）：顯示實際在用的那一個，不寫「空列表」
+  var fallback = empty && accountLogin ? fallbackHost() : "";
+  els.nodeFallbackHint.style.display = fallback ? "" : "none";
+  if (fallback) {
+    els.cdnSelectName.textContent = nodeLabel(fallback);
+  } else if (empty) {
     els.cdnSelectName.textContent = t("customListEmpty");
   } else {
     renderCdnSelectTrigger();
@@ -1228,6 +1234,12 @@ function syncModeUI() {
   renderKeptNode();
 }
 
+// 跟 background 的 accountNodeFix 一樣：選的伺服器是節點清單裡的（或 base、backup）就用它，否則用所在國家的第一個、再不然用預設
+function fallbackHost() {
+  var h = cdnSelectValue;
+  if (h && (h === "base" || h === "backup" || findCdnOpt(h))) return h;
+  return countryHosts(countrySel)[0] || globalDefaultHost;
+}
 // 换了节点那份（国家清单 ↔ 自订节点列表、自订列表增删）：重建下拉、选取值、自动测速的节点
 function rebuildCdnList() {
   customHint("");
@@ -1685,6 +1697,7 @@ document.getElementById("nodeStep2Title").textContent = t("nodeStep2Title");
 document.getElementById("nodeStep3Title").textContent = t("nodeStep3Title");
 els.nodeKeptBadge.textContent = t("nodeKeptBadge");
 els.nodeKeptHint.textContent = t("nodeKeptHint");
+els.nodeFallbackHint.textContent = t("nodeFallbackHint");
 function findNodeList(lists, id) {
   for (var i = 0; i < (lists || []).length; i++) if (lists[i].id === id) return lists[i];
   return null;
@@ -1711,7 +1724,7 @@ function loadNodeLists(keep) {
 function stepDot(i, state) {
   var dot = els.nodeStepDots[i - 1];
   dot.className = "nodeStepDot" + (state ? " " + state : "");
-  dot.textContent = state === "done" ? "" : String(i);
+  dot.textContent = String(i);
 }
 function renderNodeLists() {
   var st = nodeListState || { loading: true }, lists = st.lists || [], sel = els.nodeListSelect;
@@ -1722,7 +1735,7 @@ function renderNodeLists() {
   // ① 帳號裡有清單就算做完；確定還沒有清單時，下載按鈕是這一區最主要的動作
   els.nodeStep1Hint.textContent = hasLists ? t("nodeStep1Saved").replace("{n}", lists.length) : "";
   els.nodeStep1Hint.style.display = hasLists ? "" : "none";
-  stepDot(1, hasLists ? "done" : "current");
+  stepDot(1, "current");
   stepDot(2, st.lists && !hasLists ? "" : "current");
   stepDot(3, usable && usable.length ? "current" : "");
   // ② 清單選單（讀取中是一條骨架）＋說明；沒登入有登入按鈕、讀不到有重試按鈕（黃色框）
