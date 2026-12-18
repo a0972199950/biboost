@@ -552,18 +552,6 @@
       background: var(--secondary-hover-bg);
     }
 
-    /* 還沒有清單：第 1 步是要做的事，按鈕改成主要按鈕 */
-    .nodeStepBtn.primary {
-      border-color: var(--primary);
-      background: var(--primary);
-      color: var(--primary-text);
-      font-weight: 600;
-    }
-
-    .nodeStepBtn.primary:hover {
-      background: var(--primary-hover);
-    }
-
     #nodeListSelect,
     .nodeListSkel {
       width: 100%;
@@ -601,6 +589,14 @@
 
     .nodeStepNote:not(.warn) {
       margin-top: 4px;
+    }
+
+    #nodeStepToolSlot {
+      margin-top: 4px;
+    }
+
+    #nodeStepToolSlot .autoDetectCard {
+      margin-bottom: 0;
     }
 
     #nodeStepServerSlot {
@@ -3369,8 +3365,8 @@
             <div class="nodeStepRail"><span class="nodeStepDot" id="nodeStepDot1"></span><span class="nodeStepLine"></span></div>
             <div class="nodeStepBody">
               <div class="nodeStepTitle" id="nodeStep1Title"></div>
-              <div class="hint nodeStepHint" id="nodeStep1Hint"></div>
-              <div class="nodeStepAction"><button type="button" class="nodeStepBtn" id="nodeStepToolBtn"></button></div>
+              <div class="hint nodeStepHint" id="nodeStep1Hint" style="display:none"></div>
+              <div id="nodeStepToolSlot"></div>
             </div>
           </div>
           <div class="nodeStep">
@@ -3414,7 +3410,7 @@
       <div class="hint" id="autoHostHint" style="display:none"></div>
       <div class="hint" id="countryHint"></div>
       <div id="customAddBox" style="display:none">
-        <div class="autoDetectCard">
+        <div class="autoDetectCard" id="autoDetectCard">
           <p id="autoDetectText"></p>
           <button type="button" id="autoDetectBtn"></button>
         </div>

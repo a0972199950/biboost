@@ -77,7 +77,8 @@ var els = {
   nodeListSkel: document.getElementById("nodeListSkel"),
   nodeStepDots: [1, 2, 3].map(function (i) { return document.getElementById("nodeStepDot" + i); }),
   nodeStep1Hint: document.getElementById("nodeStep1Hint"),
-  nodeStepToolBtn: document.getElementById("nodeStepToolBtn"),
+  nodeStepToolSlot: document.getElementById("nodeStepToolSlot"),
+  autoDetectCard: document.getElementById("autoDetectCard"),
   nodeStepServerSlot: document.getElementById("nodeStepServerSlot"),
   nodeKeptBadge: document.getElementById("nodeKeptBadge"),
   nodeKeptHint: document.getElementById("nodeKeptHint"),
@@ -1203,6 +1204,9 @@ function syncModeUI() {
   els.customDesc.style.display = steps ? "none" : "";
   els.customCountRow.style.display = steps ? "none" : "";
   els.nodeListBox.style.display = steps ? "" : "none";
+  // 第 1 步的下載入口沿用原本的測速工具推廣卡（文字與按鈕由 renderAutoDetect 依開關設定）
+  if (steps && els.autoDetectCard.parentNode !== els.nodeStepToolSlot) els.nodeStepToolSlot.appendChild(els.autoDetectCard);
+  else if (!steps && els.autoDetectCard.parentNode === els.nodeStepToolSlot) els.customAddBox.insertBefore(els.autoDetectCard, els.customAddBox.firstChild);
   if (steps && els.cdnSelect.parentNode !== els.nodeStepServerSlot) els.nodeStepServerSlot.appendChild(els.cdnSelect);
   else if (!steps && els.cdnSelect.parentNode === els.nodeStepServerSlot) els.cdnSelectHome.parentNode.insertBefore(els.cdnSelect, els.cdnSelectHome.nextSibling);
   if (steps && !nodeListLoad) loadNodeLists(!nodeListByUser);
@@ -1679,8 +1683,6 @@ els.nodeListRetry.addEventListener("click", function () { loadNodeLists(!nodeLis
 document.getElementById("nodeStep1Title").textContent = t("nodeStep1Title");
 document.getElementById("nodeStep2Title").textContent = t("nodeStep2Title");
 document.getElementById("nodeStep3Title").textContent = t("nodeStep3Title");
-els.nodeStepToolBtn.textContent = t("nodeListToolBtn");
-els.nodeStepToolBtn.addEventListener("click", openSpeedtestTool);
 els.nodeKeptBadge.textContent = t("nodeKeptBadge");
 els.nodeKeptHint.textContent = t("nodeKeptHint");
 function findNodeList(lists, id) {
@@ -1718,8 +1720,8 @@ function renderNodeLists() {
   var key = st.loading ? "nodeListLoading" : st.signedOut ? "nodeListSignedOut" : st.error ? "nodeListFail" : !hasLists ? "nodeListNone"
     : !cur ? "nodeListChoose" : usable === null ? "nodeListNoAccess" : !usable.length ? "nodeListNoHosts" : "";
   // ① 帳號裡有清單就算做完；確定還沒有清單時，下載按鈕是這一區最主要的動作
-  els.nodeStep1Hint.textContent = hasLists ? t("nodeStep1Saved").replace("{n}", lists.length) : t("nodeListToolText");
-  els.nodeStepToolBtn.classList.toggle("primary", !!st.lists && !hasLists);
+  els.nodeStep1Hint.textContent = hasLists ? t("nodeStep1Saved").replace("{n}", lists.length) : "";
+  els.nodeStep1Hint.style.display = hasLists ? "" : "none";
   stepDot(1, hasLists ? "done" : "current");
   stepDot(2, st.lists && !hasLists ? "" : "current");
   stepDot(3, usable && usable.length ? "current" : "");
