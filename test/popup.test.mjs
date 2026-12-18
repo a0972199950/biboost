@@ -1761,6 +1761,7 @@ describe("custom list from the account (account_login on)", () => {
     assert.equal(env.storage.customNodeList[KEY].kept, HWOV);
     assert.equal(p.state().cdnSelectValue, HWOV);
     assert.equal(shown(p.els.nodeKeptBadge), true);
+    assert.equal(p.els.cdnSelectName.textContent, "hwov", "the kept node shows its short name, not 'Unlisted server'");
     env.close();
   });
   test("signed out: the local custom nodes are cleared on open; failed, empty: a hint and the local list untouched; the tool button opens the website", async () => {

@@ -927,6 +927,7 @@ function refreshCustomHosts() {
     if (seq !== customHostsSeq) return false;
     keptHost = r[1];
     var changed = applyCustomHosts(r[0]);
+    if (!changed && cdnMode === "custom" && customHosts.length) renderCdnSelectTrigger();
     renderKeptNode();
     return changed;
   });
@@ -1126,9 +1127,14 @@ function findCdnOpt(value) {
   for (var i = 0; i < cdnList.length; i++) if (cdnList[i].value === value) return cdnList[i];
   return null;
 }
+// 接手時保留的節點不在節點清單裡（例如已經拿掉的 hwov）：顯示簡稱（跟清單的名稱一樣去掉 upos-sz-mirror 與 .bilivideo.com），不是 B 站網域就顯示主機名
+function keptLabel(h) {
+  var name = h.replace(/\.bilivideo\.(com|cn)$/i, "");
+  return name === h ? h : name.replace(/^upos-sz-mirror/i, "");
+}
 function renderCdnSelectTrigger() {
   var o = findCdnOpt(cdnSelectValue);
-  els.cdnSelectName.textContent = o ? cdnDisplayName(o) : nodeLabel(cdnSelectValue);
+  els.cdnSelectName.textContent = o ? cdnDisplayName(o) : keptHost && cdnSelectValue === keptHost ? keptLabel(keptHost) : nodeLabel(cdnSelectValue);
 }
 function closeCdnSelect() { els.cdnSelect.classList.remove("open"); }
 function selectCdnValue(value) {
