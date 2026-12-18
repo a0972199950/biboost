@@ -29,7 +29,7 @@
 //   cloudSessionRejected = { api, session, code, at }：伺服器用其他 401（bad_token、no_token、沒見過的）拒絕了目前的登入；session 是 token 的 SHA-256，換了登入就不算
 //   cloudSync = { auto, rev: { ns: n }, snap: { 欄位: JSON }, dirty: [欄位], lastUp, lastDown, lastErr }
 //   cloudAppliedAt：還原（從雲端恢復設定）寫進本機的時間；popup 開著時看到它變了就重新載入，畫面才會是新的設定
-//   customNodeList = { "<api>|account:<帳號 id>"（沒有帳號 id 時是 "<api>|session:<token 的 SHA-256>"）: { id, hosts, at } }：每個帳號各記一份（最近的 10 個），這個瀏覽器選用的帳號節點清單與它能用的節點（功能開關 account_login 開著時，useNodeList 寫）。
+//   customNodeList = { "<api>|account:<帳號 id>"（沒有帳號 id 時是 "<api>|session:<token 的 SHA-256>"）: { id, hosts, at, kept? } }：每個帳號各記一份（最近的 10 個），這個瀏覽器選用的帳號節點清單與它能用的節點（功能開關 account_login 開著時，useNodeList 寫）。
 //     開關開著時自訂節點列表只用這裡的 hosts（selectedNodeHosts），本機的 customHosts 不生效也不改（開關關回去時原本的節點還在）。
 //     同一個帳號重新登入、換別的帳號再換回來選擇都還在。email 可能是空的，不拿來當 key；不在雲端備份的欄位裡（每個瀏覽器各自選，選的節點不會經由雲端帶到別台）
 // storage.session（沒有就 local）：
@@ -674,25 +674,61 @@ var BBCloud = (function () {
   function selectedNodeHosts(stored) {
     return selectionKey(stored && stored.cloudAccount).then(function (key) { return nodeListHosts(pickOf(stored, key)) || []; });
   }
+  // 接手時保留的節點（那個帳號那一筆的 kept）：開關打開後第一次自動選清單時，原本用自訂節點列表、目前的節點不在選的那一份裡，
+  // 就不改目前的節點、記在這裡（useNodeList 的 keep）。只有這一個節點、而且是目前的節點時才放行（background 的 accountNodeFix），
+  // 不放進可選的節點、也不測。選的那一份要有節點、這個節點要過網域白名單（cdn-list.js 的 isHost）、不在那一份裡，否則不算（""）。
+  // 使用者自己修改（換伺服器、換清單、從網頁匯入清單）之後就不算：換清單與匯入重寫那一筆、不帶 kept；目前的節點換了由 dropKeptNodes 清掉
+  function keptOf(entry) {
+    var hosts = nodeListHosts(entry) || [], k = entry && entry.kept;
+    return typeof k === "string" && hosts.length > 0 && hosts.indexOf(k) < 0 && BBCdnList.isHost(k) ? k : "";
+  }
+  function keptNode(stored) {
+    return selectionKey(stored && stored.cloudAccount).then(function (key) { return keptOf(pickOf(stored, key)); });
+  }
+  // 目前的節點（cdnHost）換了：每個帳號保留的節點只要不是新的節點就清掉（換回來也不再放行）
+  function dropKeptNodes(cdnHost) {
+    return get(NODE_LIST_KEY).then(function (stored) {
+      var m = stored[NODE_LIST_KEY], next = {}, changed = false;
+      if (!m || typeof m !== "object" || Array.isArray(m)) return;
+      Object.keys(m).forEach(function (k) {
+        var e = m[k];
+        if (e && typeof e === "object" && "kept" in e && e.kept !== cdnHost) {
+          e = Object.assign({}, e);
+          delete e.kept;
+          changed = true;
+        }
+        next[k] = e;
+      });
+      if (!changed) return;
+      var o = {}; o[NODE_LIST_KEY] = next;
+      return set(o);
+    });
+  }
   // 選用一份清單：記下這個帳號的選擇與它能用的節點（customNodeList，不寫 customHosts）。拿不到節點（null）或一個都不能用：列表是空的。
   // 正在用自訂節點列表、列表不是空的時，目前的節點不在新的列表裡就改用第一個，自動測速也改測新的列表
-  // （其他情況由 background 的 accountNodeFix 換掉不能用的節點）。清單的快取刪掉，下次重新拿。回能用的節點（null＝拿不到）
-  function useNodeList(list, acc) {
+  // （其他情況由 background 的 accountNodeFix 換掉不能用的節點）。keep（接手時自動選的）：目前的節點過得了白名單就不改，記成保留的節點（keptOf）。
+  // 清單的快取刪掉，下次重新拿。回能用的節點（null＝拿不到）
+  function useNodeList(list, acc, keep) {
     var hosts = nodeListHosts(list);
     return Promise.all([selectionKey(acc), get(["cdnMode", "cdnHost"])]).then(function (a) {
       var key = a[0], items = a[1], patch = {};
       if (!key) throw CloudError("no_token");
+      var entry = { id: list.id, hosts: hosts || [], at: Date.now() };
       if (hosts && hosts.length && items.cdnMode === "custom") {
-        if (hosts.indexOf(items.cdnHost) < 0) patch.cdnHost = hosts[0];
+        if (hosts.indexOf(items.cdnHost) < 0) {
+          if (keep && typeof items.cdnHost === "string" && BBCdnList.isHost(items.cdnHost)) entry.kept = items.cdnHost;
+          else patch.cdnHost = hosts[0];
+        }
         patch.autoSpeedHosts = hosts;
       }
-      return Promise.all([updatePicks(key, { id: list.id, hosts: hosts || [], at: Date.now() }, patch), forgetNodeLists()]).then(function () { return hosts; });
+      return Promise.all([updatePicks(key, entry, patch), forgetNodeLists()]).then(function () { return hosts; });
     });
   }
   // 拿到帳號的清單（lists，成功的才傳進來）之後決定用哪一份，回選的編號（""＝沒選）：
   //   選的那一份還在：節點跟記下的不一樣（例如測速工具重新存過）就換成新的；
   //   還沒選、或選的那一份在帳號裡被刪掉了：有 source 是 "migrated" 的那一份就選它，沒有就清掉選擇（列表是空的）
-  function settleNodeList(lists, acc, stored) {
+  // keep：這是開關打開後自動接手（不是使用者自己切到自訂節點列表）；這個帳號還沒選過時才保留目前的節點（useNodeList 的 keep）
+  function settleNodeList(lists, acc, stored, keep) {
     return selectionKey(acc).then(function (key) {
       var pick = pickOf(stored, key), cur = null;
       lists.forEach(function (l) { if (!cur && pick && l.id === pick.id) cur = l; });
@@ -702,22 +738,23 @@ var BBCloud = (function () {
       } else {
         lists.forEach(function (l) { if (!cur && l.source === "migrated") cur = l; });
       }
-      if (cur) return useNodeList(cur, acc).then(function () { return cur.id; });
+      if (cur) return useNodeList(cur, acc, !!keep && !pick).then(function () { return cur.id; });
       return (pick ? updatePicks(key, null) : Promise.resolve()).then(function () { return ""; });
     });
   }
-  // background：開關開著、用自訂節點列表、目前的登入還沒選過清單時，自動選搬過去的那一份（settleNodeList）。
-  // 同一個登入 10 分鐘內只試一次（不管成功失敗，免得拿不到清單時每次頁面要設定都重打）；同時只跑一個。不等它：選好了寫進 storage，頁面會重新要設定
+  // background：開關開著、用自訂節點列表、目前的登入還沒選過清單時，自動接手搬過去的那一份（settleNodeList，保留目前的節點）。
+  // 同一個登入 10 分鐘內只試一次（不管成功失敗，免得拿不到清單時每次頁面要設定都重打）；同時只跑一個。回 Promise<這次有沒有試>
   var autoPicking = null;
   function autoPickNodeList(stored) {
     if (autoPicking) return autoPicking;
     var acc = stored && stored.cloudAccount;
     autoPicking = Promise.all([accountKey(acc), sessionGet(NODE_LIST_PICK)]).then(function (a) {
       var key = a[0], last = a[1];
-      if (!key || sameAccount(last, key) && Date.now() - last.at < NODE_LIST_TTL_MS) return;
+      if (!key || sameAccount(last, key) && Date.now() - last.at < NODE_LIST_TTL_MS) return false;
       var o = {}; o[NODE_LIST_PICK] = { api: key.api, session: key.session, at: Date.now() };
-      return sessionSet(o).then(function () { return cachedNodeLists(acc); }).then(function (lists) { return settleNodeList(lists, acc, stored); });
-    }).catch(function () {}).then(function () { autoPicking = null; });
+      return sessionSet(o).then(function () { return cachedNodeLists(acc); }).then(function (lists) { return settleNodeList(lists, acc, stored, true); })
+        .then(function () { return true; }, function () { return true; });
+    }).catch(function () { return false; }).then(function (tried) { autoPicking = null; return tried; });
     return autoPicking;
   }
 
@@ -736,7 +773,7 @@ var BBCloud = (function () {
     remoteInfo: remoteInfo, backup: backup, restore: restore, setAuto: setAuto, push: push, onLocalChange: onLocalChange, attachBackground: attachBackground,
     collect: collect, patchFrom: patchFrom, lastBackup: lastBackup, challengeOf: challengeOf,
     nodeLists: nodeLists, cachedNodeLists: cachedNodeLists, forgetNodeLists: forgetNodeLists, nodeListHosts: nodeListHosts, selectedNodeListId: selectedNodeListId,
-    selectedNodeHosts: selectedNodeHosts, useNodeList: useNodeList, settleNodeList: settleNodeList, autoPickNodeList: autoPickNodeList,
+    selectedNodeHosts: selectedNodeHosts, keptNode: keptNode, dropKeptNodes: dropKeptNodes, useNodeList: useNodeList, settleNodeList: settleNodeList, autoPickNodeList: autoPickNodeList,
     accountKey: accountKey, sameAccount: sameAccount, NODE_LIST_KEY: NODE_LIST_KEY, NODE_LIST_CACHE: NODE_LIST_CACHE, NODE_LIST_PICK: NODE_LIST_PICK,
     EXT_FIELDS: EXT_FIELDS, SHARED_FIELDS: SHARED_FIELDS, PUSH_DELAY_MS: PUSH_DELAY_MS
   };

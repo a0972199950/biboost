@@ -1173,8 +1173,7 @@ describe("speed test import with account_login on", () => {
     const moved = () => ({ lists: [...LISTS.lists, { id: MIGRATED, name: "Moved", source: "migrated", hosts: [C] }] });
     const env = await bootOn(LOCAL, true, { lists: moved });
     const bg = env.internals("background");
-    assert.equal(await bg.interventionAllowed(), false, "this request falls back to the node list");
-    await env.settle(30);
+    assert.equal(await bg.interventionAllowed(), true, "waits for the takeover, then checks once more");
     assert.deepEqual(entry(env), { id: MIGRATED, hosts: [C] });
     assert.equal(env.storage.cdnHost, C);
     assert.deepEqual(env.storage.autoSpeedHosts, [C]);
@@ -1221,5 +1220,59 @@ describe("speed test import with account_login on", () => {
     assert.ok(keys.includes(PROD + "|account:acct-a"));
     assert.ok(!keys.includes(PROD + "|account:old-0"), "the oldest one goes");
     full.close();
+  });
+
+  // 接手時保留的節點：只有記下的那一個、是目前的節點、用自訂節點列表、過白名單時才放行；使用者一修改就不再放行
+  const K = "upos-sz-mirrorali.bilivideo.com", Z = "upos-sz-mirrorcos.bilivideo.com";
+  const keptPick = (kept, key = KEY) => ({ [key]: { id: MIGRATED, hosts: [C], at: 1, kept } });
+  const moved = () => ({ lists: [...LISTS.lists, { id: MIGRATED, name: "Moved", source: "migrated", hosts: [C] }] });
+  test("takeover keeps the current node only as that one exception, never as a pass for any other node", async () => {
+    const DEFAULT = cdnListStorage().cdnListMeta.defaultHost;
+    const env = await bootOn({ cloudAccount: ACC, cdnMode: "custom", cdnHost: K, customHosts: [K] }, true, { lists: moved });
+    assert.equal(await env.internals("background").interventionAllowed(), true);
+    assert.equal(env.storage.cdnHost, K, "the node in use stays");
+    assert.equal(env.storage.customNodeList[KEY].kept, K);
+    assert.deepEqual(env.storage.autoSpeedHosts, [C], "not tested by the auto speed test");
+    env.close();
+    const cases = [
+      ["another node than the kept one", { cdnMode: "custom", cdnHost: Z, customNodeList: keptPick(K) }, C],
+      ["a kept node outside the whitelist", { cdnMode: "custom", cdnHost: "evil.example", customNodeList: keptPick("evil.example") }, C],
+      ["another account's kept node", { cdnMode: "custom", cdnHost: K, customNodeList: { ...pick(MIGRATED, [C]), ...keptPick(K, PROD + "|account:someone") } }, C],
+      ["not using the custom list", { cdnMode: "list", cdnHost: K, customNodeList: keptPick(K) }, DEFAULT]
+    ];
+    for (const [name, storage, want] of cases) {
+      const e = await bootOn({ cloudAccount: ACC, ...storage }, true, { lists: moved });
+      assert.equal(await e.internals("background").interventionAllowed(), false, name);
+      assert.equal(e.storage.cdnHost, want, name);
+      e.close();
+    }
+    // 沒有資格（拿不到節點）：不保留，照舊換掉
+    const none = await bootOn({ cloudAccount: ACC, cdnMode: "custom", cdnHost: K }, true, { lists: () => ({ lists: [{ id: MIGRATED, name: "Moved", source: "migrated", hosts: null, hostCount: 2 }] }) });
+    assert.equal(await none.internals("background").interventionAllowed(), false);
+    assert.equal(none.storage.cdnHost, DEFAULT);
+    assert.equal(none.storage.customNodeList[KEY].kept, undefined);
+    none.close();
+  });
+
+  test("once the user changes the node or the list, the kept node no longer applies", async () => {
+    // 換了伺服器之後再換回來：不再放行
+    const env = await bootOn({ cloudAccount: ACC, cdnMode: "custom", cdnHost: K, autoSpeedHosts: [C], customNodeList: keptPick(K) });
+    const bg = env.internals("background");
+    assert.equal(await bg.interventionAllowed(), true);
+    env.chrome.storage.local.set({ cdnHost: C });
+    await env.settle(20);
+    assert.equal(env.storage.customNodeList[KEY].kept, undefined);
+    env.chrome.storage.local.set({ cdnHost: K });
+    await env.settle(20);
+    assert.equal(await bg.interventionAllowed(), false);
+    assert.equal(env.storage.cdnHost, C);
+    env.close();
+    // 從網頁匯入（或換）清單：那一份不帶保留的節點，目前的節點換成清單的第一個
+    const imp = await bootOn({ cloudAccount: ACC, cdnMode: "custom", cdnHost: K, customNodeList: keptPick(K) });
+    assert.equal((await imp.internals("background").importNodeList(ID)).ok, true);
+    assert.equal(imp.storage.customNodeList[KEY].kept, undefined);
+    assert.equal(imp.storage.cdnHost, A);
+    assert.equal(await imp.internals("background").interventionAllowed(), true);
+    imp.close();
   });
 });

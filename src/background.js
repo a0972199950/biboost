@@ -63,36 +63,56 @@ function interventionAllowed() {
 //   用自訂節點列表、而且選了一份有節點的：目前的節點（cdnHost）要在那一份裡，自動測速（autoSpeedHosts）測的就是那一份；
 //   其他情況（沒用自訂節點列表，包括 cdnMode 是空的；或還沒選、選的那一份是空的）：節點要是節點清單裡的（或選的那一份裡的），
 //     否則改用目前國家的第一個節點；自動測速只留節點清單裡的（或選的那一份裡的）
+//   用自訂節點列表時，接手時保留的那一個節點（cloud.js 的 keptNode：每個帳號各記、只有那一個、要是目前的節點）也放行，但自動測速不測它。
 // 不對的就改寫 storage、這一次回「不允許」（頁面這次先不介入），改寫觸發 storage 變動，bridge 再要一次設定時就是對的。
-// 用自訂節點列表、還沒選過清單時，順便在背景自動選帳號裡搬過去的那一份（cloud.js 的 autoPickNodeList，不等它）。
+// 用自訂節點列表、還沒選過清單時，先自動接手帳號裡搬過去的那一份（cloud.js 的 autoPickNodeList，保留目前的節點）：
+//   等它做完再檢查一次（最多等 AUTO_PICK_WAIT_MS；等不到就這一次不介入、不改節點，選好時 storage 變動會讓頁面再要一次設定），
+//   免得在接手之前就把要保留的節點換掉。
 // 開關關著不檢查、不改任何東西
-function accountNodeFix(s, data, hosts) {
+var AUTO_PICK_WAIT_MS = 5000;
+function accountNodeFix(s, data, hosts, kept) {
   var known = { base: true, backup: true };
   (data.options || []).forEach(function (o) { if (o && typeof o.value === "string") known[o.value] = true; });
   var strict = s.cdnMode === "custom" && hosts.length > 0;
   var ok = function (h) { return hosts.indexOf(h) >= 0 || !strict && known[h] === true; };
   var patch = {}, host = s.cdnHost;
-  if (host && !ok(host)) patch.cdnHost = strict ? hosts[0] : BBCdnList.countryHosts(data, s.cdnCountry)[0] || BBCdnList.defaultHost(data);
+  var isKept = strict && !!kept && host === kept;
+  if (host && !ok(host) && !isKept) patch.cdnHost = strict ? hosts[0] : BBCdnList.countryHosts(data, s.cdnCountry)[0] || BBCdnList.defaultHost(data);
   var auto = Array.isArray(s.autoSpeedHosts) ? s.autoSpeedHosts : [];
   var want = s.cdnMode === "custom" ? hosts : auto.filter(ok);
   if (auto.join("|") !== want.join("|")) patch.autoSpeedHosts = want;
   return Object.keys(patch).length ? patch : null;
 }
-function accountNodeGate() {
+function accountNodeGate(picked) {
   return accountLoginOn().then(function (on) {
     if (!on) return true;
     return Promise.all([storageGet(["cdnMode", "cdnHost", "cdnCountry", "autoSpeedHosts", "cloudAccount", BBCloud.NODE_LIST_KEY]), BBCdnList.load()]).then(function (a) {
       if (!a[1]) return true; // 沒有節點清單時 bridge 本來就不啟用
       var s = a[0], data = a[1].data;
-      return Promise.all([BBCloud.selectedNodeListId(s, s.cloudAccount), BBCloud.selectedNodeHosts(s)]).then(function (r) {
-        if (!r[0] && s.cdnMode === "custom" && s.cloudAccount && s.cloudAccount.token) BBCloud.autoPickNodeList(s);
-        var patch = accountNodeFix(s, data, r[1]);
-        if (!patch) return true;
-        return new Promise(function (r) { chrome.storage.local.set(patch, r); }).then(function () { return false; });
+      return Promise.all([BBCloud.selectedNodeListId(s, s.cloudAccount), BBCloud.selectedNodeHosts(s), BBCloud.keptNode(s)]).then(function (r) {
+        var fix = function () {
+          var patch = accountNodeFix(s, data, r[1], r[2]);
+          if (!patch) return true;
+          return new Promise(function (done) { chrome.storage.local.set(patch, done); }).then(function () { return false; });
+        };
+        if (picked || r[0] || s.cdnMode !== "custom" || !s.cloudAccount || !s.cloudAccount.token) return fix();
+        var timer;
+        var wait = new Promise(function (done) { timer = setTimeout(function () { done("timeout"); }, AUTO_PICK_WAIT_MS); });
+        return Promise.race([BBCloud.autoPickNodeList(s), wait]).then(function (tried) {
+          clearTimeout(timer);
+          if (tried === "timeout") return false;
+          return tried ? accountNodeGate(true) : fix(); // 試過了：重新讀選好的清單再檢查一次（不再試）
+        });
       });
     });
   });
 }
+// 目前的節點換了（使用者自己換、自動測速換、上面改掉不能用的）：接手時保留的節點就不再放行
+try {
+  chrome.storage.onChanged.addListener(function (changes, area) {
+    if (area === "local" && changes.cdnHost) BBCloud.dropKeptNodes(changes.cdnHost.newValue).catch(function () {});
+  });
+} catch (e) {}
 
 // 7) 雲端備份（cloud.js）：自動同步在這裡跑（監看設定變動、上傳到雲端）
 BBCloud.attachBackground();

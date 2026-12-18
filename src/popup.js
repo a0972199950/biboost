@@ -687,7 +687,7 @@ function showSignedOut() {
 try {
   chrome.storage.onChanged.addListener(function (ch, area) {
     if (area !== "local") return;
-    if (ch.cloudAccount) { showAccount(); renderReportHistory(); if (nodeListLoad) loadNodeLists(); }
+    if (ch.cloudAccount) { showAccount(); renderReportHistory(); if (nodeListLoad) loadNodeLists(true); }
     if (ch.cloudSignedOut && ch.cloudSignedOut.newValue) showSignedOut();
   });
 } catch (e) {}
@@ -897,16 +897,22 @@ var localCustomHosts = [];
 var nodeSelStore = {}; // { cloudAccount, customNodeList }
 // 重新算一次並套用，回 Promise<有沒有換>。開關關著：當下就套用本機的列表（跟以前一樣）；開著：帳號選的那一份（非同步，只套用最後一次）
 var customHostsSeq = 0;
+// 接手時保留的節點（BBCloud.keptNode，開關開著時才有）：是目前的節點時照用、不換成列表第一個；不放進可選的節點，也不測
+var keptHost = "";
 function refreshCustomHosts() {
   var seq = ++customHostsSeq;
-  if (!accountLogin || typeof BBCloud === "undefined") return Promise.resolve(applyCustomHosts(localCustomHosts.slice()));
-  return BBCloud.selectedNodeHosts(nodeSelStore).then(function (next) { return seq === customHostsSeq && applyCustomHosts(next); });
+  if (!accountLogin || typeof BBCloud === "undefined") { keptHost = ""; return Promise.resolve(applyCustomHosts(localCustomHosts.slice())); }
+  return Promise.all([BBCloud.selectedNodeHosts(nodeSelStore), BBCloud.keptNode(nodeSelStore)]).then(function (r) {
+    if (seq !== customHostsSeq) return false;
+    keptHost = r[1];
+    return applyCustomHosts(r[0]);
+  });
 }
-// 換成另一份自訂節點列表（開關切換、選了別的清單、本機的列表被改）：用自訂節點列表時目前的節點不在新列表裡就改用第一個。回傳有沒有換
+// 換成另一份自訂節點列表（開關切換、選了別的清單、本機的列表被改）：用自訂節點列表時目前的節點不在新列表裡就改用第一個（保留的節點除外）。回傳有沒有換
 function applyCustomHosts(next) {
   if (next.join("|") === customHosts.join("|")) return false;
   customHosts = next;
-  if (cdnMode === "custom" && customHosts.length && customHosts.indexOf(cdnSelectValue) < 0) {
+  if (cdnMode === "custom" && customHosts.length && customHosts.indexOf(cdnSelectValue) < 0 && !(keptHost && cdnSelectValue === keptHost)) {
     var patch = {};
     useHost(customHosts[0], patch);
     save(patch);
@@ -1178,7 +1184,7 @@ function syncModeUI() {
   els.customAddRow.style.display = accountLogin ? "none" : "";
   if (accountLogin) customHint("");
   els.nodeListBox.style.display = isCustom && accountLogin ? "" : "none";
-  if (isCustom && accountLogin && !nodeListLoad) loadNodeLists();
+  if (isCustom && accountLogin && !nodeListLoad) loadNodeLists(!nodeListByUser);
   els.customCount.textContent = t("countryNodeCount").replace("{n}", customHosts.length); // 跟國家清單同一個樣式與文字
   els.customClearBtn.disabled = !hasCustom;
   els.videoOffHint.style.display = isOff ? "block" : "none";
@@ -1242,7 +1248,8 @@ Promise.all([
     nodeSelStore = store || {};
     var login = accountLogin;
     // 開關關著：本機的列表（下面讀完設定才有）
-    return login && typeof BBCloud !== "undefined" ? BBCloud.selectedNodeHosts(nodeSelStore).then(function (hosts) { return { login: true, hosts: hosts }; }) : { login: false, hosts: null };
+    if (!login || typeof BBCloud === "undefined") return { login: false, hosts: null, kept: "" };
+    return Promise.all([BBCloud.selectedNodeHosts(nodeSelStore), BBCloud.keptNode(nodeSelStore)]).then(function (r) { return { login: true, hosts: r[0], kept: r[1] }; });
   })
 ]).then(function (arr) {
   if (!arr[0]) { showListFail(); return; }
@@ -1288,7 +1295,8 @@ Promise.all([
   // 開關在算完之後又變了（第二次讀到的開關不一樣）：先用安全的那一份，載入完再重算
   var sel = arr[2];
   customHosts = sel.login !== accountLogin ? (accountLogin ? [] : localCustomHosts.slice()) : sel.hosts || localCustomHosts.slice();
-  if (cdnMode === "custom" && customHosts.length && customHosts.indexOf(cfg.cdnHost) < 0) {
+  keptHost = sel.login === accountLogin ? sel.kept : "";
+  if (cdnMode === "custom" && customHosts.length && customHosts.indexOf(cfg.cdnHost) < 0 && !(keptHost && cfg.cdnHost === keptHost)) {
     cfg.cdnHost = customHosts[0]; // 列表原本是空的、後來才加入（例如測速工具匯入）：改用列表第一個
     save({ cdnHost: cfg.cdnHost });
   }
@@ -1544,6 +1552,7 @@ els.modeCustom.addEventListener("change", function () {
   if (!els.modeCustom.checked) return;
   videoOn = true;
   var patch = { videoEnabled: true, cdnMode: "custom", installTestPending: false };
+  nodeListByUser = true;
   if ((cdnMode !== "custom" || customHosts.indexOf(cdnSelectValue) < 0) && customHosts.length) useHost(customHosts[0], patch);
   cdnMode = "custom";
   currentCdnHost = cdnSelectValue;
@@ -1647,14 +1656,16 @@ function findNodeList(lists, id) {
   for (var i = 0; i < (lists || []).length; i++) if (lists[i].id === id) return lists[i];
   return null;
 }
-function loadNodeLists() {
+// keep：自動接手（打開 popup 時已經在用自訂節點列表、換了登入的帳號），還沒選過的帳號保留目前的節點；使用者自己切到自訂節點列表時不保留
+var nodeListByUser = false;
+function loadNodeLists(keep) {
   var load = ++nodeListLoad;
   nodeListState = { loading: true };
   renderNodeLists();
   BBCloud.account().then(function (acc) {
     if (!acc) return { signedOut: true };
     return Promise.all([BBCloud.cachedNodeLists(acc), new Promise(function (r) { chrome.storage.local.get(BBCloud.NODE_LIST_KEY, r); })]).then(function (a) {
-      return BBCloud.settleNodeList(a[0], acc, a[1] || {}).then(function (selected) { return { acc: acc, lists: a[0], selected: selected }; });
+      return BBCloud.settleNodeList(a[0], acc, a[1] || {}, keep).then(function (selected) { return { acc: acc, lists: a[0], selected: selected }; });
     }, function () { return { acc: acc, error: true }; });
   }).catch(function () { return { error: true }; }).then(function (st) {
     if (load !== nodeListLoad) return;
