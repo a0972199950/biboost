@@ -469,7 +469,7 @@ function importCustomHostsToList(hosts) {
 // 2) 新版測速工具把清單存進帳號，再開只帶清單編號的匯入網址（bridge.js）：只在功能開關 account_login 開著時處理（關著回 off，頁面什麼都不做）。
 //    編號只是挑帳號裡的哪一份，節點一律從 GET /me/node-lists 拿（cloud.js 的 useNodeList：只採用網域白名單內的節點），所以別人做出來的網址最多讓使用者換成自己帳號裡的另一份。
 //    沒登入 signed-out；不在這個帳號的清單裡（別的帳號的、刪掉的）not-found；拿不到節點（hosts 是 null）no-access、沒有能用的節點 empty（這兩種照樣記下選擇）；
-//    讀不到清單 ok: false
+//    讀不到清單 ok: false。成功時 active＝現在就在用自訂節點列表（頁面的提示不用再叫使用者去選）
 function importNodeList(id) {
   return accountLoginOn().then(function (on) {
     if (!on) return { ok: false, off: true };
@@ -481,7 +481,7 @@ function importNodeList(id) {
         return BBCloud.useNodeList(list, acc).then(function (hosts) {
           if (hosts === null) return { ok: false, reason: "no-access", name: list.name };
           if (!hosts.length) return { ok: false, reason: "empty", name: list.name };
-          return { ok: true, name: list.name, total: hosts.length };
+          return storageGet("cdnMode").then(function (m) { return { ok: true, name: list.name, total: hosts.length, active: m.cdnMode === "custom" }; });
         });
       });
     });

@@ -226,7 +226,8 @@
         void chrome.runtime.lastError;
         if (r && r.off) return;
         try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
-        importToast(r && r.ok ? "importListToastOk" : (r && IMPORT_LIST_TOAST[r.reason]) || "importToastFail", r && r.total, r && r.name);
+        // 成功：已經在用自訂節點列表就是「現在就會使用」，否則提示去擴充選單選它
+        importToast(r && r.ok ? (r.active ? "importListToastInUse" : "importListToastOk") : (r && IMPORT_LIST_TOAST[r.reason]) || "importToastFail", r && r.total, r && r.name);
       });
     } catch (e) {}
   }

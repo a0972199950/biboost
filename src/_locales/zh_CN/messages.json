@@ -536,6 +536,9 @@
   "importListToastOk": {
     "message": "已将「自定义服务器列表」换成账号里的「{name}」（{n} 个服务器），在扩展菜单选择它即可使用。"
   },
+  "importListToastInUse": {
+    "message": "已将「自定义服务器列表」换成账号里的「{name}」（{n} 个服务器），现在就会使用。"
+  },
   "importListToastSignedOut": {
     "message": "请先在扩展登录 BiBoost 账号，测速工具保存的列表才会套用。"
   },
@@ -573,13 +576,34 @@
     "message": "读取不到账号里的服务器列表，请稍后再试。"
   },
   "nodeListNone": {
-    "message": "账号里还没有服务器列表。用下面的官方测速工具测完存进账号，就能在这里选用。"
+    "message": "账号里还没有服务器列表。完成第 1 步、把测速结果存进账号，就能在这里选用。"
   },
   "nodeListPick": {
     "message": "选择一份列表"
   },
   "nodeListChoose": {
     "message": "选一份账号里的服务器列表，就会用它的服务器。"
+  },
+  "nodeStep1Title": {
+    "message": "测速并存进账号"
+  },
+  "nodeStep1Saved": {
+    "message": "账号里已有 {n} 份列表。想更新就再测一次。"
+  },
+  "nodeStep2Title": {
+    "message": "选一份列表"
+  },
+  "nodeStep3Title": {
+    "message": "选要用的服务器"
+  },
+  "nodeListRetry": {
+    "message": "重试"
+  },
+  "nodeKeptBadge": {
+    "message": "保留的旧服务器"
+  },
+  "nodeKeptHint": {
+    "message": "当前用的是之前的服务器，它不在这份列表里，也不在可选的项目中。它会照常使用；换成列表里的服务器之后，就选不回它。"
   },
   "nodeListNoAccess": {
     "message": "目前无法使用这份列表里的服务器。"

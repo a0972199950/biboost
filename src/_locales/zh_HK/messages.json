@@ -536,6 +536,9 @@
   "importListToastOk": {
     "message": "已經將「自訂伺服器列表」換成帳戶入面嘅「{name}」（{n} 個伺服器），喺擴充選單揀佢就用得。"
   },
+  "importListToastInUse": {
+    "message": "已經將「自訂伺服器列表」換成帳戶入面嘅「{name}」（{n} 個伺服器），而家就會用。"
+  },
   "importListToastSignedOut": {
     "message": "請先喺擴充登入 BiBoost 帳戶，測速工具儲存嘅清單先會套用。"
   },
@@ -573,13 +576,34 @@
     "message": "讀唔到帳戶入面嘅伺服器清單，請遲啲再試。"
   },
   "nodeListNone": {
-    "message": "帳戶入面仲未有伺服器清單。用下面嘅官方測速工具測完存入帳戶，就可以喺度揀嚟用。"
+    "message": "帳戶入面仲未有伺服器清單。做完第 1 步、將測速結果存入帳戶，就可以喺度揀嚟用。"
   },
   "nodeListPick": {
     "message": "揀一份清單"
   },
   "nodeListChoose": {
     "message": "揀一份帳戶入面嘅伺服器清單，就會用佢啲伺服器。"
+  },
+  "nodeStep1Title": {
+    "message": "測速再存入帳戶"
+  },
+  "nodeStep1Saved": {
+    "message": "帳戶入面已經有 {n} 份清單。想更新就再測一次。"
+  },
+  "nodeStep2Title": {
+    "message": "揀一份清單"
+  },
+  "nodeStep3Title": {
+    "message": "揀要用嘅伺服器"
+  },
+  "nodeListRetry": {
+    "message": "再試一次"
+  },
+  "nodeKeptBadge": {
+    "message": "保留咗嘅舊伺服器"
+  },
+  "nodeKeptHint": {
+    "message": "而家用緊之前嘅伺服器，佢唔喺呢份清單入面，亦唔喺選項度。佢會照常使用；轉咗做清單入面嘅伺服器之後，就揀唔返佢。"
   },
   "nodeListNoAccess": {
     "message": "暫時用唔到呢份清單入面嘅伺服器。"

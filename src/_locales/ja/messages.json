@@ -536,6 +536,9 @@
   "importListToastOk": {
     "message": "「カスタムサーバーリスト」をアカウントの「{name}」（{n} サーバー）に切り替えました。拡張機能のメニューで「カスタム」を選ぶと使えます。"
   },
+  "importListToastInUse": {
+    "message": "「カスタムサーバーリスト」をアカウントの「{name}」（{n} サーバー）に切り替えました。すぐに使われます。"
+  },
   "importListToastSignedOut": {
     "message": "先に拡張機能で BiBoost アカウントにログインしてください。速度テストツールで保存したリストが適用されます。"
   },
@@ -573,13 +576,34 @@
     "message": "アカウントのサーバーリストを読み込めませんでした。しばらくしてからもう一度お試しください。"
   },
   "nodeListNone": {
-    "message": "アカウントにはまだサーバーリストがありません。下の公式速度テストツールでテストしてアカウントに保存すると、ここで選べます。"
+    "message": "アカウントにはまだサーバーリストがありません。手順 1 でテストしてアカウントに保存すると、ここで選べます。"
   },
   "nodeListPick": {
     "message": "リストを選択"
   },
   "nodeListChoose": {
     "message": "アカウントのサーバーリストを選ぶと、そのサーバーが使われます。"
+  },
+  "nodeStep1Title": {
+    "message": "速度を測ってアカウントに保存"
+  },
+  "nodeStep1Saved": {
+    "message": "アカウントに保存したリスト：{n} 件。更新するにはもう一度テストしてください。"
+  },
+  "nodeStep2Title": {
+    "message": "リストを選ぶ"
+  },
+  "nodeStep3Title": {
+    "message": "使うサーバーを選ぶ"
+  },
+  "nodeListRetry": {
+    "message": "再試行"
+  },
+  "nodeKeptBadge": {
+    "message": "以前のサーバー"
+  },
+  "nodeKeptHint": {
+    "message": "以前のサーバーをそのまま使っています。このリストにはなく、選択肢にも出てきません。引き続き使えますが、リストのサーバーに切り替えると、もう選べなくなります。"
   },
   "nodeListNoAccess": {
     "message": "このリストのサーバーは現在使用できません。"

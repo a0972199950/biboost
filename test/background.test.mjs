@@ -1083,7 +1083,7 @@ describe("speed test import with account_login on", () => {
     const bg = env.internals("background");
     assert.deepEqual(plain(await bg.importCustomHosts([A])), { ok: false, reason: "account" });
     assert.deepEqual(env.storage.customHosts, ["x.custom.host"]);
-    assert.deepEqual(plain(await bg.importNodeList(ID)), { ok: true, name: "L", total: 2 });
+    assert.deepEqual(plain(await bg.importNodeList(ID)), { ok: true, name: "L", total: 2, active: true });
     assert.deepEqual(entry(env), { id: ID, hosts: [A, C] });
     assert.deepEqual(env.storage.customHosts, ["x.custom.host"], "the local list is never touched (it comes back when the switch is off)");
     assert.equal(env.storage.cdnHost, A);

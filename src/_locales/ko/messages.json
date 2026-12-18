@@ -536,6 +536,9 @@
   "importListToastOk": {
     "message": "'사용자 지정 서버 목록'을 계정의 '{name}'(서버 {n}개)(으)로 바꿨습니다. 메뉴에서 '사용자 지정'을 선택하면 사용할 수 있습니다."
   },
+  "importListToastInUse": {
+    "message": "'사용자 지정 서버 목록'을 계정의 '{name}'(서버 {n}개)(으)로 바꿨습니다. 지금부터 사용합니다."
+  },
   "importListToastSignedOut": {
     "message": "먼저 확장 프로그램에서 BiBoost 계정에 로그인해야 속도 테스트 도구로 저장한 목록이 적용됩니다."
   },
@@ -573,13 +576,34 @@
     "message": "계정의 서버 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."
   },
   "nodeListNone": {
-    "message": "계정에 아직 서버 목록이 없습니다. 아래 공식 속도 테스트 도구로 테스트한 뒤 계정에 저장하면 여기에서 선택할 수 있습니다."
+    "message": "계정에 아직 서버 목록이 없습니다. 1단계에서 테스트하고 계정에 저장하면 여기에서 선택할 수 있습니다."
   },
   "nodeListPick": {
     "message": "목록 선택"
   },
   "nodeListChoose": {
     "message": "계정의 서버 목록을 하나 선택하면 그 서버를 사용합니다."
+  },
+  "nodeStep1Title": {
+    "message": "속도 측정 후 계정에 저장"
+  },
+  "nodeStep1Saved": {
+    "message": "계정에 저장된 목록: {n}개. 업데이트하려면 다시 테스트하세요."
+  },
+  "nodeStep2Title": {
+    "message": "목록 선택"
+  },
+  "nodeStep3Title": {
+    "message": "사용할 서버 선택"
+  },
+  "nodeListRetry": {
+    "message": "다시 시도"
+  },
+  "nodeKeptBadge": {
+    "message": "이전 서버"
+  },
+  "nodeKeptHint": {
+    "message": "이전 서버를 계속 사용하고 있습니다. 이 목록에 없어서 선택 항목에도 나오지 않습니다. 그대로 사용할 수 있지만, 목록의 서버로 바꾸면 다시 선택할 수 없습니다."
   },
   "nodeListNoAccess": {
     "message": "지금은 이 목록의 서버를 사용할 수 없습니다."

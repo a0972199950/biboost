@@ -1757,7 +1757,7 @@ describe("custom list from the account (account_login on)", () => {
     assert.equal(out.calls.length, 0);
     assert.equal(shown(out.p.els.nodeListLogin), true);
     assert.equal(out.p.els.nodeListHint.textContent, out.p.t("nodeListSignedOut"));
-    out.env.document.getElementById("autoDetectBtn").click();
+    out.env.document.getElementById("nodeStepToolBtn").click();
     await out.env.settle(20);
     assert.equal(out.env.createdTabs.at(-1).url.split("?")[0], "https://biboost.app/en/speedtest");
     out.env.close();

@@ -536,6 +536,9 @@
   "importListToastOk": {
     "message": "Your Custom server list now uses \"{name}\" from your account ({n} servers). Choose \"Custom\" in the extension menu to use it."
   },
+  "importListToastInUse": {
+    "message": "Your Custom server list now uses \"{name}\" from your account ({n} servers), starting now."
+  },
   "importListToastSignedOut": {
     "message": "Sign in to your BiBoost account in the extension first, then the list saved by the speed test tool can be applied."
   },
@@ -573,13 +576,34 @@
     "message": "Couldn't load the server lists in your account. Please try again later."
   },
   "nodeListNone": {
-    "message": "There are no server lists in your account yet. Test with the official speed test tool below and save the result to your account to pick it here."
+    "message": "There are no server lists in your account yet. Finish step 1 and save the test result to your account to pick it here."
   },
   "nodeListPick": {
     "message": "Choose a list"
   },
   "nodeListChoose": {
     "message": "Choose a server list from your account to use its servers."
+  },
+  "nodeStep1Title": {
+    "message": "Test and save to your account"
+  },
+  "nodeStep1Saved": {
+    "message": "Lists saved in your account: {n}. Test again to update them."
+  },
+  "nodeStep2Title": {
+    "message": "Choose a list"
+  },
+  "nodeStep3Title": {
+    "message": "Choose a server"
+  },
+  "nodeListRetry": {
+    "message": "Retry"
+  },
+  "nodeKeptBadge": {
+    "message": "Previous server"
+  },
+  "nodeKeptHint": {
+    "message": "You're still using your previous server. It isn't in this list or among the choices. It keeps working, but once you switch to a server in the list, you can't pick it again."
   },
   "nodeListNoAccess": {
     "message": "The servers in this list can't be used right now."

@@ -456,15 +456,174 @@
       margin-top: 6px;
     }
 
-    .nodeListBox {
-      margin: 0 0 8px;
+    /* 功能開關 account_login 開著的自訂伺服器列表：三個步驟。左邊是步驟的圓點與連線，右邊標題與說明靠左、按鈕置中 */
+    .nodeSteps {
+      margin: 8px 0 4px;
     }
 
-    .nodeListBox select {
+    .nodeStep {
+      display: flex;
+      gap: 10px;
+    }
+
+    .nodeStepRail {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      flex: 0 0 auto;
+    }
+
+    .nodeStepDot {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--tag-gray-bg);
+      color: var(--tag-gray-text);
+    }
+
+    .nodeStepDot.current {
+      background: var(--primary);
+      color: var(--primary-text);
+    }
+
+    .nodeStepDot.done {
+      background: var(--tag-green-bg);
+      color: var(--tag-green-text);
+    }
+
+    .nodeStepDot.done::before {
+      content: "";
+      width: 12px;
+      height: 12px;
+      background-color: currentColor;
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+
+    .nodeStepLine {
+      flex: 1;
+      width: 2px;
+      margin: 3px 0;
+      background: var(--line);
+    }
+
+    .nodeStepBody {
+      flex: 1;
+      min-width: 0;
+      padding-bottom: 12px;
+    }
+
+    .nodeStepTitle {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      line-height: 22px;
+    }
+
+    .nodeStepHint,
+    .nodeStepNote .hint {
+      margin: 0 0 6px;
+    }
+
+    .nodeStepAction {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 6px;
+    }
+
+    .nodeStepBtn {
+      padding: 4px 14px;
+      border: 1px solid var(--secondary-border);
+      border-radius: 6px;
+      background: var(--control-bg);
+      color: var(--secondary-text);
+      font: inherit;
+      cursor: pointer;
+    }
+
+    .nodeStepBtn:hover {
+      background: var(--secondary-hover-bg);
+    }
+
+    /* 還沒有清單：第 1 步是要做的事，按鈕改成主要按鈕 */
+    .nodeStepBtn.primary {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: var(--primary-text);
+      font-weight: 600;
+    }
+
+    .nodeStepBtn.primary:hover {
+      background: var(--primary-hover);
+    }
+
+    #nodeListSelect,
+    .nodeListSkel {
       width: 100%;
       box-sizing: border-box;
-      padding: 5px 6px;
+      margin-top: 4px;
+      padding: 5px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--control-bg);
+      color: var(--text);
       font: inherit;
+    }
+
+    .nodeListSkel span {
+      display: block;
+      width: 60%;
+      height: 10px;
+      margin: 4px 0;
+      border-radius: 4px;
+      background: var(--line);
+    }
+
+    /* 讀不到清單：跟其他警告一樣的黃色框 */
+    .nodeStepNote.warn {
+      margin-top: 4px;
+      padding: 8px 10px;
+      border-left: 3px solid var(--warn-bar);
+      border-radius: 6px;
+      background: var(--warn-bg);
+    }
+
+    .nodeStepNote.warn .hint {
+      color: var(--text);
+    }
+
+    .nodeStepNote:not(.warn) {
+      margin-top: 4px;
+    }
+
+    #nodeStepServerSlot {
+      margin-top: 4px;
+    }
+
+    #nodeStepServerSlot .cdnSelect {
+      margin-bottom: 0;
+    }
+
+    .nodeKeptBadge {
+      font-size: 10px;
+      line-height: 16px;
+      padding: 0 6px;
+      border-radius: 999px;
+      font-weight: 600;
+      white-space: nowrap;
+      background: var(--tag-yellow-bg);
+      color: var(--tag-yellow-text);
+    }
+
+    #nodeKeptHint {
+      margin: 6px 0 0;
     }
 
     /* 自訂節點列表是空的：仍顯示下拉外框，但不能展開，文字當 placeholder（不套用按鈕的停用變淡） */
@@ -3044,8 +3203,7 @@
     }
 
     :root[data-theme="light"] .customAddRow input,
-    :root[data-theme="light"] .customAddRow button,
-    :root[data-theme="light"] .nodeListBox select {
+    :root[data-theme="light"] .customAddRow button {
       border: 1px solid var(--border);
       border-radius: 6px;
       background: var(--control-bg);
@@ -3204,16 +3362,46 @@
       </div>
       <div id="customBox" style="display:none">
         <div class="customDesc" id="customDesc"></div>
-        <!-- 功能開關 account_login 開著：從帳號存的節點清單選一份（popup.js 的 renderNodeLists） -->
-        <div class="nodeListBox" id="nodeListBox" style="display:none">
-          <select id="nodeListSelect" style="display:none"></select>
-          <div class="hint" id="nodeListHint" style="display:none"></div>
-          <button type="button" class="linkBtn" id="nodeListLogin" style="display:none"></button>
+        <!-- 功能開關 account_login 開著：三個步驟（下載測速工具存進帳號 → 選一份清單 → 選伺服器；popup.js 的 renderNodeLists）。
+             第 3 步的伺服器下拉就是下面的 #cdnSelect，開著時由 popup.js 搬進 #nodeStepServerSlot -->
+        <div class="nodeSteps" id="nodeListBox" style="display:none">
+          <div class="nodeStep">
+            <div class="nodeStepRail"><span class="nodeStepDot" id="nodeStepDot1"></span><span class="nodeStepLine"></span></div>
+            <div class="nodeStepBody">
+              <div class="nodeStepTitle" id="nodeStep1Title"></div>
+              <div class="hint nodeStepHint" id="nodeStep1Hint"></div>
+              <div class="nodeStepAction"><button type="button" class="nodeStepBtn" id="nodeStepToolBtn"></button></div>
+            </div>
+          </div>
+          <div class="nodeStep">
+            <div class="nodeStepRail"><span class="nodeStepDot" id="nodeStepDot2"></span><span class="nodeStepLine"></span></div>
+            <div class="nodeStepBody">
+              <div class="nodeStepTitle" id="nodeStep2Title"></div>
+              <div class="nodeListSkel" id="nodeListSkel" style="display:none"><span></span></div>
+              <select id="nodeListSelect" style="display:none"></select>
+              <div class="nodeStepNote" id="nodeListNote" style="display:none">
+                <div class="hint" id="nodeListHint"></div>
+                <div class="nodeStepAction">
+                  <button type="button" class="nodeStepBtn" id="nodeListLogin" style="display:none"></button>
+                  <button type="button" class="nodeStepBtn" id="nodeListRetry" style="display:none"></button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="nodeStep">
+            <div class="nodeStepRail"><span class="nodeStepDot" id="nodeStepDot3"></span></div>
+            <div class="nodeStepBody">
+              <div class="nodeStepTitle"><span id="nodeStep3Title"></span><span class="nodeKeptBadge" id="nodeKeptBadge" style="display:none"></span></div>
+              <div id="nodeStepServerSlot"></div>
+              <div class="hint" id="nodeKeptHint" style="display:none"></div>
+            </div>
+          </div>
         </div>
-        <div class="countryRow">
+        <div class="countryRow" id="customCountRow">
           <span class="countryCount" id="customCount"></span>
         </div>
       </div>
+      <span id="cdnSelectHome" hidden></span>
       <div class="cdnSelect" id="cdnSelect">
         <button type="button" class="cdnSelectTrigger" id="cdnSelectTrigger">
           <span class="cdnSelectText">

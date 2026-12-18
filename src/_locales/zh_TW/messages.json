@@ -536,6 +536,9 @@
   "importListToastOk": {
     "message": "已將「自訂伺服器列表」換成帳號裡的「{name}」（{n} 個伺服器），在擴充選單選擇它即可使用。"
   },
+  "importListToastInUse": {
+    "message": "已將「自訂伺服器列表」換成帳號裡的「{name}」（{n} 個伺服器），現在就會使用。"
+  },
   "importListToastSignedOut": {
     "message": "請先在擴充登入 BiBoost 帳號，測速工具存的清單才會套用。"
   },
@@ -573,13 +576,34 @@
     "message": "讀不到帳號裡的伺服器清單，請稍後再試。"
   },
   "nodeListNone": {
-    "message": "帳號裡還沒有伺服器清單。用下面的官方測速工具測完存進帳號，就能在這裡選用。"
+    "message": "帳號裡還沒有伺服器清單。完成第 1 步、把測速結果存進帳號，就能在這裡選用。"
   },
   "nodeListPick": {
     "message": "選擇一份清單"
   },
   "nodeListChoose": {
     "message": "選一份帳號裡的伺服器清單，就會用它的伺服器。"
+  },
+  "nodeStep1Title": {
+    "message": "測速並存進帳號"
+  },
+  "nodeStep1Saved": {
+    "message": "帳號裡已有 {n} 份清單。想更新就再測一次。"
+  },
+  "nodeStep2Title": {
+    "message": "選一份清單"
+  },
+  "nodeStep3Title": {
+    "message": "選要用的伺服器"
+  },
+  "nodeListRetry": {
+    "message": "重試"
+  },
+  "nodeKeptBadge": {
+    "message": "保留的舊伺服器"
+  },
+  "nodeKeptHint": {
+    "message": "目前用的是之前的伺服器，它不在這份清單裡，也不在可選的項目中。它會照常使用；換成清單裡的伺服器之後，就選不回它。"
   },
   "nodeListNoAccess": {
     "message": "目前無法使用這份清單裡的伺服器。"

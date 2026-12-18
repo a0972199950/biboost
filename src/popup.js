@@ -72,6 +72,18 @@ var els = {
   nodeListSelect: document.getElementById("nodeListSelect"),
   nodeListHint: document.getElementById("nodeListHint"),
   nodeListLogin: document.getElementById("nodeListLogin"),
+  nodeListRetry: document.getElementById("nodeListRetry"),
+  nodeListNote: document.getElementById("nodeListNote"),
+  nodeListSkel: document.getElementById("nodeListSkel"),
+  nodeStepDots: [1, 2, 3].map(function (i) { return document.getElementById("nodeStepDot" + i); }),
+  nodeStep1Hint: document.getElementById("nodeStep1Hint"),
+  nodeStepToolBtn: document.getElementById("nodeStepToolBtn"),
+  nodeStepServerSlot: document.getElementById("nodeStepServerSlot"),
+  nodeKeptBadge: document.getElementById("nodeKeptBadge"),
+  nodeKeptHint: document.getElementById("nodeKeptHint"),
+  cdnSelectHome: document.getElementById("cdnSelectHome"),
+  customDesc: document.getElementById("customDesc"),
+  customCountRow: document.getElementById("customCountRow"),
   showDebug: document.getElementById("showDebug"),
   debug: document.getElementById("debug"),
   mainView: document.getElementById("mainView"),
@@ -212,10 +224,11 @@ function renderAutoDetect() {
   document.getElementById("autoDetectBtn").textContent = t(accountLogin ? "nodeListToolBtn" : "autoDetectBtn");
 }
 renderAutoDetect();
-document.getElementById("autoDetectBtn").addEventListener("click", function () {
+function openSpeedtestTool() {
   if (!accountLogin) { openTab(withUtm(SPEEDTEST_DOC_URL, "custom_list")); return; }
   bbIsDevBuild().then(function (dev) { openTab(withUtm(bbSitePageUrl(SPEEDTEST_SITE_PATH, dev), "custom_list")); });
-});
+}
+document.getElementById("autoDetectBtn").addEventListener("click", openSpeedtestTool);
 
 // 國家清單下方：「沒有你的國家？試試最接近的國家，或是{link}」，{link} 是切到自訂節點列表的按鈕
 (function renderCountryHint() {
@@ -905,7 +918,9 @@ function refreshCustomHosts() {
   return Promise.all([BBCloud.selectedNodeHosts(nodeSelStore), BBCloud.keptNode(nodeSelStore)]).then(function (r) {
     if (seq !== customHostsSeq) return false;
     keptHost = r[1];
-    return applyCustomHosts(r[0]);
+    var changed = applyCustomHosts(r[0]);
+    renderKeptNode();
+    return changed;
   });
 }
 // 換成另一份自訂節點列表（開關切換、選了別的清單、本機的列表被改）：用自訂節點列表時目前的節點不在新列表裡就改用第一個（保留的節點除外）。回傳有沒有換
@@ -1111,6 +1126,7 @@ function closeCdnSelect() { els.cdnSelect.classList.remove("open"); }
 function selectCdnValue(value) {
   cdnSelectValue = value;
   renderCdnSelectTrigger();
+  renderKeptNode();
   var rows = els.cdnSelectList.children;
   for (var i = 0; i < rows.length; i++) rows[i].classList.toggle("selected", rows[i].bbValue === value);
 }
@@ -1179,12 +1195,17 @@ function syncModeUI() {
   els.countryRow.style.display = (isCustom || isOff) ? "none" : "flex";
   document.getElementById("countryHint").style.display = (isCustom || isOff) ? "none" : "block";
   els.customBox.style.display = isCustom ? "block" : "none";
-  els.customAddBox.style.display = isCustom ? "block" : "none";
-  // 功能開關 account_login 開著：不能手動加入、清空，改從帳號的清單選
+  // 功能開關 account_login 開著：不能手動加入、清空，改成三個步驟從帳號的清單選（伺服器下拉搬進第 3 步）
+  var steps = isCustom && accountLogin;
+  els.customAddBox.style.display = isCustom && !accountLogin ? "block" : "none";
   els.customAddRow.style.display = accountLogin ? "none" : "";
   if (accountLogin) customHint("");
-  els.nodeListBox.style.display = isCustom && accountLogin ? "" : "none";
-  if (isCustom && accountLogin && !nodeListLoad) loadNodeLists(!nodeListByUser);
+  els.customDesc.style.display = steps ? "none" : "";
+  els.customCountRow.style.display = steps ? "none" : "";
+  els.nodeListBox.style.display = steps ? "" : "none";
+  if (steps && els.cdnSelect.parentNode !== els.nodeStepServerSlot) els.nodeStepServerSlot.appendChild(els.cdnSelect);
+  else if (!steps && els.cdnSelect.parentNode === els.nodeStepServerSlot) els.cdnSelectHome.parentNode.insertBefore(els.cdnSelect, els.cdnSelectHome.nextSibling);
+  if (steps && !nodeListLoad) loadNodeLists(!nodeListByUser);
   els.customCount.textContent = t("countryNodeCount").replace("{n}", customHosts.length); // 跟國家清單同一個樣式與文字
   els.customClearBtn.disabled = !hasCustom;
   els.videoOffHint.style.display = isOff ? "block" : "none";
@@ -1200,6 +1221,7 @@ function syncModeUI() {
     renderCdnSelectTrigger();
   }
   if (isOff || empty) closeCdnSelect();
+  renderKeptNode();
 }
 
 // 换了节点那份（国家清单 ↔ 自订节点列表、自订列表增删）：重建下拉、选取值、自动测速的节点
@@ -1652,6 +1674,15 @@ var nodeListState = null; // { loading } | { signedOut } | { acc, error } | { ac
 var nodeListLoad = 0;
 els.nodeListLogin.textContent = t("loginOpen");
 els.nodeListLogin.addEventListener("click", function () { BBCloud.openLogin(); });
+els.nodeListRetry.textContent = t("nodeListRetry");
+els.nodeListRetry.addEventListener("click", function () { loadNodeLists(!nodeListByUser); });
+document.getElementById("nodeStep1Title").textContent = t("nodeStep1Title");
+document.getElementById("nodeStep2Title").textContent = t("nodeStep2Title");
+document.getElementById("nodeStep3Title").textContent = t("nodeStep3Title");
+els.nodeStepToolBtn.textContent = t("nodeListToolBtn");
+els.nodeStepToolBtn.addEventListener("click", openSpeedtestTool);
+els.nodeKeptBadge.textContent = t("nodeKeptBadge");
+els.nodeKeptHint.textContent = t("nodeKeptHint");
 function findNodeList(lists, id) {
   for (var i = 0; i < (lists || []).length; i++) if (lists[i].id === id) return lists[i];
   return null;
@@ -1673,29 +1704,50 @@ function loadNodeLists(keep) {
     renderNodeLists();
   });
 }
+// 三個步驟的呈現：① 下載測速工具存進帳號 ② 選一份清單 ③ 選伺服器（下拉是 #cdnSelect）。
+// 步驟的圓點：做完了打勾（第 1 步：帳號裡有清單）、現在可以做的是主要色、還不能做的是灰色
+function stepDot(i, state) {
+  var dot = els.nodeStepDots[i - 1];
+  dot.className = "nodeStepDot" + (state ? " " + state : "");
+  dot.textContent = state === "done" ? "" : String(i);
+}
 function renderNodeLists() {
   var st = nodeListState || { loading: true }, lists = st.lists || [], sel = els.nodeListSelect;
-  var key = st.loading ? "nodeListLoading" : st.signedOut ? "nodeListSignedOut" : st.error ? "nodeListFail" : !lists.length ? "nodeListNone" : "";
+  var hasLists = lists.length > 0, cur = findNodeList(lists, st.selected);
+  var usable = cur ? BBCloud.nodeListHosts(cur) : null;
+  var key = st.loading ? "nodeListLoading" : st.signedOut ? "nodeListSignedOut" : st.error ? "nodeListFail" : !hasLists ? "nodeListNone"
+    : !cur ? "nodeListChoose" : usable === null ? "nodeListNoAccess" : !usable.length ? "nodeListNoHosts" : "";
+  // ① 帳號裡有清單就算做完；確定還沒有清單時，下載按鈕是這一區最主要的動作
+  els.nodeStep1Hint.textContent = hasLists ? t("nodeStep1Saved").replace("{n}", lists.length) : t("nodeListToolText");
+  els.nodeStepToolBtn.classList.toggle("primary", !!st.lists && !hasLists);
+  stepDot(1, hasLists ? "done" : "current");
+  stepDot(2, st.lists && !hasLists ? "" : "current");
+  stepDot(3, usable && usable.length ? "current" : "");
+  // ② 清單選單（讀取中是一條骨架）＋說明；沒登入有登入按鈕、讀不到有重試按鈕（黃色框）
+  els.nodeListSkel.style.display = st.loading ? "" : "none";
   sel.textContent = "";
-  sel.style.display = lists.length ? "" : "none";
-  els.nodeListLogin.style.display = st.signedOut ? "" : "none";
-  if (lists.length) {
-    var cur = findNodeList(lists, st.selected);
+  sel.style.display = hasLists ? "" : "none";
+  if (hasLists) {
     var opt = function (value, text) { var o = document.createElement("option"); o.value = value; o.textContent = text; sel.appendChild(o); };
-    if (!cur) { opt("", t("nodeListPick")); key = "nodeListChoose"; }
+    if (!cur) opt("", t("nodeListPick"));
     lists.forEach(function (l) {
       var hosts = BBCloud.nodeListHosts(l);
       var n = hosts ? hosts.length : typeof l.hostCount === "number" ? l.hostCount : 0;
       opt(l.id, l.name + " · " + t("countryNodeCount").replace("{n}", n));
     });
     sel.value = cur ? cur.id : "";
-    if (cur) {
-      var usable = BBCloud.nodeListHosts(cur);
-      key = usable === null ? "nodeListNoAccess" : !usable.length ? "nodeListNoHosts" : "";
-    }
   }
   els.nodeListHint.textContent = key ? t(key) : "";
-  els.nodeListHint.style.display = key ? "" : "none";
+  els.nodeListNote.style.display = key ? "" : "none";
+  els.nodeListNote.classList.toggle("warn", !!st.error);
+  els.nodeListLogin.style.display = st.signedOut ? "" : "none";
+  els.nodeListRetry.style.display = st.error ? "" : "none";
+}
+// ③ 接手時保留的舊伺服器正在用：第 3 步標題旁加標籤、下面說明它不在可選的項目裡、換掉就選不回來
+function renderKeptNode() {
+  var on = accountLogin && cdnMode === "custom" && !!keptHost && cdnSelectValue === keptHost && customHosts.indexOf(keptHost) < 0;
+  els.nodeKeptBadge.style.display = on ? "" : "none";
+  els.nodeKeptHint.style.display = on ? "" : "none";
 }
 els.nodeListSelect.addEventListener("change", function () {
   var st = nodeListState, list = st && findNodeList(st.lists, els.nodeListSelect.value);
