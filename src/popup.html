@@ -456,6 +456,17 @@
       margin-top: 6px;
     }
 
+    .nodeListBox {
+      margin: 0 0 8px;
+    }
+
+    .nodeListBox select {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 5px 6px;
+      font: inherit;
+    }
+
     /* 自訂節點列表是空的：仍顯示下拉外框，但不能展開，文字當 placeholder（不套用按鈕的停用變淡） */
     .cdnSelect.empty .cdnSelectTrigger:disabled {
       opacity: 1;
@@ -3033,7 +3044,8 @@
     }
 
     :root[data-theme="light"] .customAddRow input,
-    :root[data-theme="light"] .customAddRow button {
+    :root[data-theme="light"] .customAddRow button,
+    :root[data-theme="light"] .nodeListBox select {
       border: 1px solid var(--border);
       border-radius: 6px;
       background: var(--control-bg);
@@ -3192,6 +3204,12 @@
       </div>
       <div id="customBox" style="display:none">
         <div class="customDesc" id="customDesc"></div>
+        <!-- 功能開關 account_login 開著：從帳號存的節點清單選一份（popup.js 的 renderNodeLists） -->
+        <div class="nodeListBox" id="nodeListBox" style="display:none">
+          <select id="nodeListSelect" style="display:none"></select>
+          <div class="hint" id="nodeListHint" style="display:none"></div>
+          <button type="button" class="linkBtn" id="nodeListLogin" style="display:none"></button>
+        </div>
         <div class="countryRow">
           <span class="countryCount" id="customCount"></span>
         </div>
@@ -3212,7 +3230,7 @@
           <p id="autoDetectText"></p>
           <button type="button" id="autoDetectBtn"></button>
         </div>
-        <div class="customAddRow">
+        <div class="customAddRow" id="customAddRow">
           <input type="text" id="customHost" spellcheck="false" />
           <button type="button" id="customAddBtn"></button>
           <button type="button" class="customClearBtn" id="customClearBtn"></button>

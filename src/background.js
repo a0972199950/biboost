@@ -1,7 +1,8 @@
 /**
  * 背景腳本：
  *  1) 更新時補記「從哪個版本升上來」
- *  2) 收下測速工具（CDNSpeedTest.exe）推薦的節點，接到「自訂節點列表」後面（見 bridge.js 的匯入網址）
+ *  2) 收下測速工具（CDNSpeedTest.exe）推薦的節點，接到「自訂節點列表」後面（見 bridge.js 的匯入網址）；
+ *     功能開關 account_login 開著時改成套用測速工具存進帳號的那一份清單（只帶清單編號的匯入網址）
  *  3) 問題回報用的診斷日誌：收 bridge / popup 送來的事件、採樣與快照，單一寫入者序列化寫進 storage.session，
  *     回報頁（report.html）送出時讀取。關瀏覽器就清空；只保留最近 10 分鐘。
  *  4) popup 按「問題回報」時開獨立視窗顯示回報頁（沒有視窗 API 的環境退回新分頁）
@@ -48,9 +49,48 @@ if (typeof importScripts === "function") {
 }
 
 function interventionAllowed() {
-  return backgroundAccess.then(function (access) {
-    if (!access) return true;
-    return BBFeatures.load().then(access.masterAccess).then(function (result) { return result.ok; });
+  return accountNodeGate().then(function (ok) {
+    if (!ok) return false;
+    return backgroundAccess.then(function (access) {
+      if (!access) return true;
+      return BBFeatures.load().then(access.masterAccess).then(function (result) { return result.ok; });
+    });
+  });
+}
+
+// 功能開關 account_login 開著時，自訂節點列表只用這個瀏覽器在帳號清單裡選的那一份（cloud.js 的 selectedNodeHosts），
+// 本機的 customHosts（手動加的、測速工具匯入的、雲端同步來的）一律不生效。頁面每次要設定（bridge.js 的 CDN_SWITCHER_INTERVENTION_ALLOWED）都先檢查：
+//   用自訂節點列表、而且選了一份有節點的：目前的節點（cdnHost）要在那一份裡，自動測速（autoSpeedHosts）測的就是那一份；
+//   其他情況（沒用自訂節點列表，包括 cdnMode 是空的；或還沒選、選的那一份是空的）：節點要是節點清單裡的（或選的那一份裡的），
+//     否則改用目前國家的第一個節點；自動測速只留節點清單裡的（或選的那一份裡的）
+// 不對的就改寫 storage、這一次回「不允許」（頁面這次先不介入），改寫觸發 storage 變動，bridge 再要一次設定時就是對的。
+// 用自訂節點列表、還沒選過清單時，順便在背景自動選帳號裡搬過去的那一份（cloud.js 的 autoPickNodeList，不等它）。
+// 開關關著不檢查、不改任何東西
+function accountNodeFix(s, data, hosts) {
+  var known = { base: true, backup: true };
+  (data.options || []).forEach(function (o) { if (o && typeof o.value === "string") known[o.value] = true; });
+  var strict = s.cdnMode === "custom" && hosts.length > 0;
+  var ok = function (h) { return hosts.indexOf(h) >= 0 || !strict && known[h] === true; };
+  var patch = {}, host = s.cdnHost;
+  if (host && !ok(host)) patch.cdnHost = strict ? hosts[0] : BBCdnList.countryHosts(data, s.cdnCountry)[0] || BBCdnList.defaultHost(data);
+  var auto = Array.isArray(s.autoSpeedHosts) ? s.autoSpeedHosts : [];
+  var want = s.cdnMode === "custom" ? hosts : auto.filter(ok);
+  if (auto.join("|") !== want.join("|")) patch.autoSpeedHosts = want;
+  return Object.keys(patch).length ? patch : null;
+}
+function accountNodeGate() {
+  return accountLoginOn().then(function (on) {
+    if (!on) return true;
+    return Promise.all([storageGet(["cdnMode", "cdnHost", "cdnCountry", "autoSpeedHosts", "cloudAccount", BBCloud.NODE_LIST_KEY]), BBCdnList.load()]).then(function (a) {
+      if (!a[1]) return true; // 沒有節點清單時 bridge 本來就不啟用
+      var s = a[0], data = a[1].data;
+      return Promise.all([BBCloud.selectedNodeListId(s, s.cloudAccount), BBCloud.selectedNodeHosts(s)]).then(function (r) {
+        if (!r[0] && s.cdnMode === "custom" && s.cloudAccount && s.cloudAccount.token) BBCloud.autoPickNodeList(s);
+        var patch = accountNodeFix(s, data, r[1]);
+        if (!patch) return true;
+        return new Promise(function (r) { chrome.storage.local.set(patch, r); }).then(function () { return false; });
+      });
+    });
   });
 }
 
@@ -367,8 +407,19 @@ if (chrome.runtime.onStartup) {
 }
 
 // 2) 匯入網址任何網站都能做出來，所以只收節點清單裡有的節點（測速工具測的也就是這份），
-//    別人沒辦法藉此把影片導到自己的網域。已經在列表裡的不重複加，新的依序接在後面
+//    別人沒辦法藉此把影片導到自己的網域。已經在列表裡的不重複加，新的依序接在後面。
+//    功能開關 account_login 開著：自訂節點只從帳號的清單來，帶節點的匯入網址一律不收（reason: "account"，頁面提示改用新版測速工具）
+// enabled 是 true 才算開著（沒有這個開關、格式不對都當關著）
+function accountLoginOn() {
+  return BBFeatures.load().then(function (flags) { return !!(flags && flags.account_login && flags.account_login.enabled === true); }, function () { return false; });
+}
 function importCustomHosts(hosts) {
+  return accountLoginOn().then(function (on) {
+    if (on) return { ok: false, reason: "account" };
+    return importCustomHostsToList(hosts);
+  });
+}
+function importCustomHostsToList(hosts) {
   return BBCdnList.load()
     .then(function (list) {
       if (!list) throw new Error("no node list");
@@ -393,6 +444,28 @@ function importCustomHosts(hosts) {
       });
     })
     .catch(function (e) { return { ok: false, err: String(e) }; });
+}
+
+// 2) 新版測速工具把清單存進帳號，再開只帶清單編號的匯入網址（bridge.js）：只在功能開關 account_login 開著時處理（關著回 off，頁面什麼都不做）。
+//    編號只是挑帳號裡的哪一份，節點一律從 GET /me/node-lists 拿（cloud.js 的 useNodeList：只採用網域白名單內的節點），所以別人做出來的網址最多讓使用者換成自己帳號裡的另一份。
+//    沒登入 signed-out；不在這個帳號的清單裡（別的帳號的、刪掉的）not-found；拿不到節點（hosts 是 null）no-access、沒有能用的節點 empty（這兩種照樣記下選擇）；
+//    讀不到清單 ok: false
+function importNodeList(id) {
+  return accountLoginOn().then(function (on) {
+    if (!on) return { ok: false, off: true };
+    return BBCloud.account().then(function (acc) {
+      if (!acc) return { ok: false, reason: "signed-out" };
+      return BBCloud.nodeLists(acc.token).then(function (lists) {
+        var list = lists.filter(function (l) { return l.id === id; })[0];
+        if (!list) return { ok: false, reason: "not-found" };
+        return BBCloud.useNodeList(list, acc).then(function (hosts) {
+          if (hosts === null) return { ok: false, reason: "no-access", name: list.name };
+          if (!hosts.length) return { ok: false, reason: "empty", name: list.name };
+          return { ok: true, name: list.name, total: hosts.length };
+        });
+      });
+    });
+  }).catch(function (e) { return { ok: false, err: String(e) }; });
 }
 
 // 3) 診斷日誌（問題回報用）
@@ -727,6 +800,7 @@ chrome.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
   if (msg.type === "CDN_SWITCHER_HOME_VERSION_GET") { hvEnforce().then(hvInfo).then(sendResponse, function () { sendResponse({ ok: false }); }); return true; }
   if (msg.type === "CDN_SWITCHER_HOME_VERSION_SET") { hvSet(msg.version).then(sendResponse, function () { sendResponse({ ok: false }); }); return true; }
   if (msg.type === "CDN_SWITCHER_IMPORT_CUSTOM") { importCustomHosts(msg.hosts).then(sendResponse); return true; }
+  if (msg.type === "CDN_SWITCHER_IMPORT_LIST") { importNodeList(String(msg.id || "")).then(sendResponse); return true; }
   if (msg.type === "CDN_SWITCHER_SELECT_COUNTRY") { selectCountry("retry").then(function () { sendResponse({ ok: true }); }); return true; }
   // bridge（B 站頁面）、popup 打開時：檢查有沒有新清單（6 小時內不重問）；force＝popup 遮罩的「重試」與每 10 秒的自動重試
   // 雲端備份：popup 的自動同步開關、popup 打開時拉一次（沒開自動同步就什麼都不做）
@@ -793,7 +867,7 @@ if (chrome.storage && chrome.storage.onChanged) {
 // Test seam: only the unit-test harness (test/helpers/load.mjs) defines __BCS_TEST__.
 if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") {
   globalThis.__BCS_TEST__.register("background", {
-    openSurveyFromAnnouncement: openSurveyFromAnnouncement, openRegistrationWindow: openRegistrationWindow, importCustomHosts: importCustomHosts, selectCountry: selectCountry, whenListReady: whenListReady, refreshList: refreshList, syncAutoSpeedHosts: syncAutoSpeedHosts, LIST_RETRY_ALARM: LIST_RETRY_ALARM, appendJournal: appendJournal, appendSample: appendSample, putSnapshot: putSnapshot, pruneOld: pruneOld,
+    openSurveyFromAnnouncement: openSurveyFromAnnouncement, openRegistrationWindow: openRegistrationWindow, importCustomHosts: importCustomHosts, accountNodeFix: accountNodeFix, interventionAllowed: interventionAllowed, importNodeList: importNodeList, selectCountry: selectCountry, whenListReady: whenListReady, refreshList: refreshList, syncAutoSpeedHosts: syncAutoSpeedHosts, LIST_RETRY_ALARM: LIST_RETRY_ALARM, appendJournal: appendJournal, appendSample: appendSample, putSnapshot: putSnapshot, pruneOld: pruneOld,
     JOURNAL_MAX: JOURNAL_MAX, SAMPLES_MAX: SAMPLES_MAX, MERGE_WINDOW_MS: MERGE_WINDOW_MS, DIAG_KEEP_MS: DIAG_KEEP_MS,
     claimReportsOnce: claimReportsOnce, runReportClaim: runReportClaim, scheduleReportClaim: scheduleReportClaim, legacyReportItems: legacyReportItems,
     REPORT_CLAIM_FLAG: REPORT_CLAIM_FLAG, REPORT_CLAIM_MAX: REPORT_CLAIM_MAX, REPORT_CLAIM_DELAY_MS: REPORT_CLAIM_DELAY_MS,

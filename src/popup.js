@@ -67,6 +67,11 @@ var els = {
   customAddBox: document.getElementById("customAddBox"),
   customCount: document.getElementById("customCount"),
   customClearBtn: document.getElementById("customClearBtn"),
+  customAddRow: document.getElementById("customAddRow"),
+  nodeListBox: document.getElementById("nodeListBox"),
+  nodeListSelect: document.getElementById("nodeListSelect"),
+  nodeListHint: document.getElementById("nodeListHint"),
+  nodeListLogin: document.getElementById("nodeListLogin"),
   showDebug: document.getElementById("showDebug"),
   debug: document.getElementById("debug"),
   mainView: document.getElementById("mainView"),
@@ -197,15 +202,20 @@ function withUtm(url, campaign) {
 }
 
 // 「自訂節點列表」：一句說明＋官方測速工具的推廣卡（「自動偵測並加入」開教學文件）
+// 功能開關 account_login 開著：節點改從帳號的清單選（見下面的 renderNodeLists），推廣卡改成「下載測速工具」，開官網的測速工具頁（/<語言>/speedtest；開發版連本機網站）
 var SPEEDTEST_DOC_URL = "https://lazy-cv.com/docs/bilibili-cdn-speedtest";
+var SPEEDTEST_SITE_PATH = "/speedtest";
 document.getElementById("customDesc").textContent = t("customDesc1");
-document.getElementById("autoDetectText").textContent = t("autoDetectText");
-document.getElementById("autoDetectBtn").textContent = t("autoDetectBtn");
+function renderAutoDetect() {
+  // iPhone / iPad 跑不了測速工具：改用說明「在電腦上測，再掃 QR code 加到這台裝置」的文字
+  document.getElementById("autoDetectText").textContent = t(accountLogin ? "nodeListToolText" : isIosSafari() ? "autoDetectTextIos" : "autoDetectText");
+  document.getElementById("autoDetectBtn").textContent = t(accountLogin ? "nodeListToolBtn" : "autoDetectBtn");
+}
+renderAutoDetect();
 document.getElementById("autoDetectBtn").addEventListener("click", function () {
-  openTab(withUtm(SPEEDTEST_DOC_URL, "custom_list"));
+  if (!accountLogin) { openTab(withUtm(SPEEDTEST_DOC_URL, "custom_list")); return; }
+  bbIsDevBuild().then(function (dev) { openTab(withUtm(bbSitePageUrl(SPEEDTEST_SITE_PATH, dev), "custom_list")); });
 });
-// iPhone / iPad 跑不了測速工具：改用說明「在電腦上測，再掃 QR code 加到這台裝置」的文字
-if (isIosSafari()) document.getElementById("autoDetectText").textContent = t("autoDetectTextIos");
 
 // 國家清單下方：「沒有你的國家？試試最接近的國家，或是{link}」，{link} 是切到自訂節點列表的按鈕
 (function renderCountryHint() {
@@ -677,7 +687,7 @@ function showSignedOut() {
 try {
   chrome.storage.onChanged.addListener(function (ch, area) {
     if (area !== "local") return;
-    if (ch.cloudAccount) { showAccount(); renderReportHistory(); }
+    if (ch.cloudAccount) { showAccount(); renderReportHistory(); if (nodeListLoad) loadNodeLists(); }
     if (ch.cloudSignedOut && ch.cloudSignedOut.newValue) showSignedOut();
   });
 } catch (e) {}
@@ -686,16 +696,26 @@ Promise.resolve(BBFeatures.optional ? BBFeatures.optional() : null).catch(functi
   var hooks = window.BBAdvancedHooks;
   if (hooks && typeof hooks.decorate === "function") hooks.decorate(document.getElementById("advExtras"));
 }).catch(function () {});
+// 開關第一次讀到之前，載入流程不算自訂節點列表（不知道該用本機的還是帳號的，算錯會把節點寫成另一份的）
+var flagsReadyDone;
+var flagsReady = new Promise(function (r) { flagsReadyDone = r; });
 BBFeatures.watch(function (flags) {
   if (donateByFlag) setDonateVisible(BBFeatures.enabled(flags, "donate"));
-  var login = BBFeatures.enabled(flags, "account_login");
+  // 跟 background.js 的 accountLoginOn 一樣：enabled 是 true 才算開著
+  var login = !!(flags && flags.account_login && flags.account_login.enabled === true);
   var loginChanged = login !== accountLogin;
   accountLogin = login;
   showAccount();
-  if (loginChanged) renderReportHistory(); // 回報紀錄的連結跟著換（帳號頁或 GitHub）
+  if (loginChanged) {
+    renderReportHistory(); // 回報紀錄的連結跟著換（帳號頁或 GitHub）
+    renderAutoDetect();
+    // 自訂節點列表換成帳號的清單（或換回來）
+    if (journalReady) refreshCustomHosts().then(function (changed) { if (!changed) { buildCdnSelectList(visibleCdnOptions()); selectCdnValue(cdnSelectValue); syncModeUI(); } });
+  }
   showSignedOut();
   BBFeatures.check(flags, "cloud_sync").then(function (r) { setCloudVisible(login ? r : { ok: false, reason: "off" }); });
-});
+  flagsReadyDone();
+}).catch(function () { flagsReadyDone(); });
 // 視窗裡按「從雲端恢復設定」把雲端的設定寫進 storage 後，popup 畫面還是打開時讀的舊值：重新載入（等打勾動畫播完、視窗關掉）
 try {
   chrome.storage.onChanged.addListener(function (ch, area) {
@@ -720,15 +740,21 @@ els.feedbackBtn.addEventListener("click", function () {
 // 連到哪裡：
 //   功能開關 account_login 關著（或沒登入）：舊的照舊連 GitHub；v2 的連帳號頁那一筆
 //   開著而且登入：每一筆都連帳號頁那一筆。舊的用 GET /me/reports（每筆有 id 與 legacyIssueNumber）把 issue 編號換成 id；
-//     對不到的（沒認領到）照舊連 GitHub。沒有網址的（以前沒登入時送的 v2）只顯示標籤，滑過說明
+//     對不到的照舊連 GitHub。沒有網址的（以前沒登入時送的 v2）只顯示標籤，滑過說明
+//   開著而且登入時，舊的紀錄對不到這個帳號的回報（沒認領到、被別的帳號認領）就從本機紀錄刪掉（不是刪 GitHub issue）。
+//     認領只在登記期間（開關打開之前）發生，開關打開之後沒認領到的也不會再被認領，所以不看這台電腦有沒有送過認領。
+//     刪了補不回來，所以下面都成立才刪，否則一律照舊：
+//     - GET /me/reports 成功，回應是看得懂的完整清單（reportListComplete）；失敗、逾時、沒見過的回應都不刪
+//     - 那一筆有正整數的 issue 編號（認不出編號的不動）
 //   帳號頁的網址一律用 id＋目前的介面語言自己組（common.js 的 bbReportPageUrl）：開發版連本機網站，上架版連 https://biboost.app。
 //     API 回的網址一律是正式網站，所以不用；v2 存著的 url 只拿來判斷這筆有沒有連到帳號
-//   對照表（issue 編號 → id）存 storage.session 的 reportLinkCache = { api, email, at, ids }，10 分鐘內不再問，
-//     免得每次開 popup 都打 API；問失敗也存一份空的（同樣 10 分鐘），伺服器還沒部署時不會一直重問。
-//     background 認領成功時把它刪掉，下次開 popup 就重問。綁 api＋email，換了帳號就不算
+//   對照表（issue 編號 → id）存 storage.session 的 reportLinkCache = { api, session, at（發出請求的時間）, ids, complete }，10 分鐘內不再問，
+//     免得每次開 popup 都打 API；問失敗不存（同節點清單），下次開 popup 就重問，這一次舊的照舊連 GitHub、不刪。
+//     background 認領成功時把它刪掉，下次開 popup 就重問。綁目前的登入（api＋token 的 SHA-256，BBCloud.accountKey；email 可能是空的），換了登入就不算
 var REPORT_LINK_CACHE = "reportLinkCache";
 var REPORT_LINK_TTL_MS = 10 * 60 * 1000;
 var REPORT_LINK_STORE = chrome.storage.session || chrome.storage.local;
+var REPORT_LIST_MAX = 200; // GET /me/reports 最多回 200 筆：滿了可能還有更舊的沒列出來
 function isV2Report(rec) { return !!rec && rec.v === 2; }
 function reportKey(rec) { return (rec && (isV2Report(rec) ? rec.id : rec.url)) || ""; }
 function shortReportId(id) {
@@ -751,6 +777,31 @@ function reportIdsOf(j) {
   });
   return ids;
 }
+// GET /me/reports 的回應是不是看得懂、而且沒有被截斷的整份清單：{ reports: [...] }、不到上限，
+// 每筆都有 id、legacyIssueNumber 是 null 或正整數。只有這樣才能拿來判斷「這個帳號沒有那個 issue」
+function reportListComplete(j) {
+  var items = j && !Array.isArray(j) && Array.isArray(j.reports) ? j.reports : null;
+  if (!items || items.length >= REPORT_LIST_MAX) return false;
+  return items.every(function (it) {
+    if (!it || typeof it.id !== "string" || !it.id) return false;
+    var n = it.legacyIssueNumber;
+    return n === null || (Number.isSafeInteger(n) && n > 0);
+  });
+}
+function isLegacyIssue(rec) { return !!rec && !isV2Report(rec) && Number.isSafeInteger(rec.n) && rec.n > 0; }
+// 要從本機紀錄刪掉的舊回報的 issue 編號（條件見上面的說明）。cache：reportLinkCache（已經確認是目前登入的帳號的）
+function unclaimedIssues(list, cache) {
+  if (!cache || cache.complete !== true || !cache.ids) return [];
+  return list.filter(function (r) { return isLegacyIssue(r) && !cache.ids[r.n]; }).map(function (r) { return r.n; });
+}
+function dropLegacyReports(issues, done) {
+  chrome.storage.local.get({ reportHistory: [] }, function (it) {
+    var cur = Array.isArray(it.reportHistory) ? it.reportHistory : [];
+    var next = cur.filter(function (r) { return !(isLegacyIssue(r) && issues.indexOf(r.n) >= 0); });
+    if (next.length === cur.length) { done(); return; }
+    chrome.storage.local.set({ reportHistory: next }, done);
+  });
+}
 // { issue 編號: { id } } → { issue 編號: 網址 }
 function reportLinksOf(ids, dev) {
   var map = {};
@@ -765,21 +816,25 @@ function reportHref(rec, links, dev) {
 }
 function sessionGet(key) { return new Promise(function (r) { try { REPORT_LINK_STORE.get(key, function (s) { r((s || {})[key]); }); } catch (e) { r(undefined); } }); }
 function sessionSet(obj) { return new Promise(function (r) { try { REPORT_LINK_STORE.set(obj, function () { void chrome.runtime.lastError; r(); }); } catch (e) { r(); } }); }
-// 帳號模式的對照表：沒登入、開關關著、沒有舊的紀錄 → null（舊的照舊連 GitHub）
+// 帳號模式：{ links: 對照表, unclaimed: 要刪的 issue 編號 }。沒登入、開關關著、沒有舊的紀錄 → null（舊的照舊連 GitHub，什麼都不刪）
 function reportLinks(list, dev) {
   if (!accountLogin || typeof BBCloud === "undefined") return Promise.resolve(null);
   if (!list.some(function (r) { return r && !isV2Report(r) && r.n; })) return Promise.resolve(null);
   return BBCloud.account().then(function (acc) {
     if (!acc) return null;
-    var email = String(acc.email || "").toLowerCase();
-    return sessionGet(REPORT_LINK_CACHE).then(function (c) {
-      if (c && c.api === acc.api && c.email === email && Date.now() - c.at < REPORT_LINK_TTL_MS && c.ids) return c.ids;
-      return BBCloud.authed("GET", "/me/reports", undefined, acc.token).then(reportIdsOf, function () { return {}; }).then(function (ids) {
-        var o = {}; o[REPORT_LINK_CACHE] = { api: acc.api, email: email, at: Date.now(), ids: ids };
-        return sessionSet(o).then(function () { return ids; });
-      });
+    return Promise.all([BBCloud.accountKey(acc), sessionGet(REPORT_LINK_CACHE)]).then(function (a) {
+      var key = a[0], c = a[1];
+      if (!key) return null;
+      if (BBCloud.sameAccount(c, key) && Date.now() - c.at < REPORT_LINK_TTL_MS && c.ids) return c;
+      var at = Date.now();
+      return BBCloud.authed("GET", "/me/reports", undefined, acc.token).then(function (j) {
+        var o = {}; o[REPORT_LINK_CACHE] = { api: key.api, session: key.session, at: at, ids: reportIdsOf(j), complete: reportListComplete(j) };
+        return sessionSet(o).then(function () { return o[REPORT_LINK_CACHE]; });
+      }, function () { return { ids: {}, complete: false }; });
+    }).then(function (c) {
+      return c && { links: reportLinksOf(c.ids, dev), unclaimed: unclaimedIssues(list, c) };
     });
-  }).then(function (ids) { return ids ? reportLinksOf(ids, dev) : null; }).catch(function () { return null; });
+  }).catch(function () { return null; });
 }
 var reportRender = 0;
 function renderReportHistory() {
@@ -787,9 +842,15 @@ function renderReportHistory() {
   chrome.storage.local.get({ reportHistory: [] }, function (items) {
     var list = (Array.isArray(items.reportHistory) ? items.reportHistory : []).filter(function (r) { return r && (isV2Report(r) ? r.id : r.url); });
     bbIsDevBuild().then(function (dev) {
-      return reportLinks(list, dev).then(function (links) {
+      return reportLinks(list, dev).then(function (found) {
         if (render !== reportRender) return;
-        drawReportHistory(list, links, dev);
+        var gone = found ? found.unclaimed : [];
+        if (gone.length) {
+          // 刪完 storage.onChanged 會再畫一次；這裡先畫刪掉之後的樣子
+          dropLegacyReports(gone, function () {});
+          list = list.filter(function (r) { return !(isLegacyIssue(r) && gone.indexOf(r.n) >= 0); });
+        }
+        drawReportHistory(list, found && found.links, dev);
       });
     });
   });
@@ -829,7 +890,30 @@ try { chrome.storage.onChanged.addListener(function (ch, area) { if (area === "l
 
 var knownValues = {}; // 清单中所有 value（1.6 以前用来判断储存值是否为自行输入，见载入时的迁移）
 var cdnMode = "list"; // 目前用哪份节点（"list" / "custom"）；选「关闭」时保留关闭前的那份
-var customHosts = []; // 自订节点列表
+var customHosts = []; // 自订节点列表（畫面、測速用的那一份，見 refreshCustomHosts）
+// 功能開關 account_login 開著：自訂節點列表是目前帳號在這個瀏覽器選的那一份（BBCloud.selectedNodeHosts），本機的 storage.customHosts 不用、也不改
+// （開關關回去時原本的節點還在）；關著：本機的 storage.customHosts（localCustomHosts）
+var localCustomHosts = [];
+var nodeSelStore = {}; // { cloudAccount, customNodeList }
+// 重新算一次並套用，回 Promise<有沒有換>。開關關著：當下就套用本機的列表（跟以前一樣）；開著：帳號選的那一份（非同步，只套用最後一次）
+var customHostsSeq = 0;
+function refreshCustomHosts() {
+  var seq = ++customHostsSeq;
+  if (!accountLogin || typeof BBCloud === "undefined") return Promise.resolve(applyCustomHosts(localCustomHosts.slice()));
+  return BBCloud.selectedNodeHosts(nodeSelStore).then(function (next) { return seq === customHostsSeq && applyCustomHosts(next); });
+}
+// 換成另一份自訂節點列表（開關切換、選了別的清單、本機的列表被改）：用自訂節點列表時目前的節點不在新列表裡就改用第一個。回傳有沒有換
+function applyCustomHosts(next) {
+  if (next.join("|") === customHosts.join("|")) return false;
+  customHosts = next;
+  if (cdnMode === "custom" && customHosts.length && customHosts.indexOf(cdnSelectValue) < 0) {
+    var patch = {};
+    useHost(customHosts[0], patch);
+    save(patch);
+  }
+  rebuildCdnList();
+  return true;
+}
 var cdnList = []; // 节点清单的 options（全部节点，「全部」选项的顺序），供显示名称与查找
 var cdnPools = {}; // 节点清单的 pools：池类型的多语标签
 var globalDefaultHost = ""; // 全域预设节点 = 节点清单「其他地区」（OTHER）的第一个；没选过节点的人用它
@@ -1026,7 +1110,7 @@ function selectCdnValue(value) {
 }
 function buildCdnSelectList(options) {
   els.cdnSelectList.textContent = "";
-  var custom = cdnMode === "custom";
+  var custom = cdnMode === "custom" && !accountLogin; // 帳號的清單不能在這裡移除節點
   options.forEach(function (o) {
     var row = document.createElement("div");
     row.className = "cdnOptRow" + (custom ? " hasDel" : "");
@@ -1090,6 +1174,11 @@ function syncModeUI() {
   document.getElementById("countryHint").style.display = (isCustom || isOff) ? "none" : "block";
   els.customBox.style.display = isCustom ? "block" : "none";
   els.customAddBox.style.display = isCustom ? "block" : "none";
+  // 功能開關 account_login 開著：不能手動加入、清空，改從帳號的清單選
+  els.customAddRow.style.display = accountLogin ? "none" : "";
+  if (accountLogin) customHint("");
+  els.nodeListBox.style.display = isCustom && accountLogin ? "" : "none";
+  if (isCustom && accountLogin && !nodeListLoad) loadNodeLists();
   els.customCount.textContent = t("countryNodeCount").replace("{n}", customHosts.length); // 跟國家清單同一個樣式與文字
   els.customClearBtn.disabled = !hasCustom;
   els.videoOffHint.style.display = isOff ? "block" : "none";
@@ -1146,7 +1235,15 @@ function save(patch) {
 // 还没有清单（第一次安装就连不上）→ 盖上关不掉的「载入失败」遮罩，拿到后重新载入 popup
 Promise.all([
   BBCdnList.load(),
-  new Promise(function (res) { chrome.storage.local.get(DEFAULTS, res); })
+  new Promise(function (res) { chrome.storage.local.get(DEFAULTS, res); }),
+  flagsReady.then(function () {
+    return new Promise(function (res) { chrome.storage.local.get(["cloudAccount", "customNodeList"], res); });
+  }).then(function (store) {
+    nodeSelStore = store || {};
+    var login = accountLogin;
+    // 開關關著：本機的列表（下面讀完設定才有）
+    return login && typeof BBCloud !== "undefined" ? BBCloud.selectedNodeHosts(nodeSelStore).then(function (hosts) { return { login: true, hosts: hosts }; }) : { login: false, hosts: null };
+  })
 ]).then(function (arr) {
   if (!arr[0]) { showListFail(); return; }
   var data = arr[0].data;
@@ -1179,15 +1276,19 @@ Promise.all([
   els.showDebug.checked = !!cfg.showDebug;
   syncDebugSection();
   cdnList.forEach(function (o) { knownValues[o.value] = true; }); // 不在目前國家清單的節點也算清單內
-  customHosts = Array.isArray(cfg.customHosts) ? cfg.customHosts.slice() : [];
+  localCustomHosts = Array.isArray(cfg.customHosts) ? cfg.customHosts.slice() : [];
   cdnMode = cfg.cdnMode === "custom" || cfg.cdnMode === "list" ? cfg.cdnMode : null;
   if (!cdnMode) {
     // 1.6 以前沒有 cdnMode：節點不在清單內就是當時「自行輸入」的 host，搬進自訂節點列表
     var oldCustom = !!cfg.cdnHost && !knownValues[cfg.cdnHost];
     cdnMode = oldCustom ? "custom" : "list";
-    if (oldCustom && customHosts.indexOf(cfg.cdnHost) < 0) customHosts.unshift(cfg.cdnHost);
-    save({ cdnMode: cdnMode, customHosts: customHosts });
-  } else if (cdnMode === "custom" && customHosts.length && customHosts.indexOf(cfg.cdnHost) < 0) {
+    if (oldCustom && localCustomHosts.indexOf(cfg.cdnHost) < 0) localCustomHosts.unshift(cfg.cdnHost);
+    save({ cdnMode: cdnMode, customHosts: localCustomHosts.slice() });
+  }
+  // 開關在算完之後又變了（第二次讀到的開關不一樣）：先用安全的那一份，載入完再重算
+  var sel = arr[2];
+  customHosts = sel.login !== accountLogin ? (accountLogin ? [] : localCustomHosts.slice()) : sel.hosts || localCustomHosts.slice();
+  if (cdnMode === "custom" && customHosts.length && customHosts.indexOf(cfg.cdnHost) < 0) {
     cfg.cdnHost = customHosts[0]; // 列表原本是空的、後來才加入（例如測速工具匯入）：改用列表第一個
     save({ cdnHost: cfg.cdnHost });
   }
@@ -1209,6 +1310,7 @@ Promise.all([
   loadPresets(cfg);
   for (var jk in cfg) lastCfg[jk] = cfg[jk];
   journalReady = true;
+  if (sel.login !== accountLogin) refreshCustomHosts();
   autoSelectCountry(cfg);
   refreshZoneIfStale(arr[1]);
   maybeAutoSpeedtest();
@@ -1447,7 +1549,7 @@ els.modeCustom.addEventListener("change", function () {
   currentCdnHost = cdnSelectValue;
   save(patch);
   rebuildCdnList();
-  if (!customHosts.length) els.customHost.focus();
+  if (!customHosts.length && !accountLogin) els.customHost.focus();
 });
 els.modeOff.addEventListener("change", function () {
   if (!els.modeOff.checked) return;
@@ -1464,6 +1566,7 @@ function customHint(key) {
 }
 // 可以一次加入多個（空白、逗號、換行分隔，例如貼上測速工具「全部複製」的清單）
 function addCustomHost(text) {
+  if (accountLogin) return;
   var tokens = (text != null ? text : els.customHost.value).split(/[\s,，、]+/).filter(Boolean);
   var added = [], bad = 0, dup = 0;
   tokens.forEach(function (s) {
@@ -1505,6 +1608,7 @@ function clearCustomHosts() {
   rebuildCdnList();
 }
 function removeCustomHost(h) {
+  if (accountLogin) return;
   var i = customHosts.indexOf(h);
   if (i < 0) return;
   if (customHosts.length === 1) { closeCdnSelect(); clearCustomHosts(); return; }
@@ -1516,6 +1620,7 @@ function removeCustomHost(h) {
   els.cdnSelect.classList.add("open"); // 重建後清單還開著，方便連續移除
 }
 els.customClearBtn.addEventListener("click", function () {
+  if (accountLogin) return;
   showWarnDialog({
     plain: true,
     title: t("customClearTitle"),
@@ -1525,6 +1630,85 @@ els.customClearBtn.addEventListener("click", function () {
     onConfirm: clearCustomHosts
   });
 });
+
+// -------- 帳號的節點清單（功能開關 account_login 開著）--------
+// 自訂節點列表改成從帳號存的清單選一份（cloud.js 的 useNodeList：選擇與能用的節點存本機的 customNodeList、綁帳號，不寫 customHosts），
+// 不能手動加入、移除。第一次顯示「自訂伺服器列表」時讀 GET /me/node-lists（BBCloud.cachedNodeLists，10 分鐘的快取；換了帳號重讀）；
+// 選過的那一份在帳號裡改過（例如測速工具重新存過），讀到時就換成新的節點。
+// 還沒選過、或選的那一份在帳號裡被刪掉了：帳號裡有 source 是 "migrated" 的那一份就自動選它；沒有就是空的列表，提示選一份
+// （BBCloud.settleNodeList；拿不到清單時選擇不動）。
+//   沒登入：提示登入＋登入按鈕；讀不到（連不上、失敗、看不懂的回應）：提示稍後再試，選擇不動；帳號裡沒有清單：提示用測速工具建立；
+//   選的那一份拿不到節點（hosts 是 null）或沒有能用的節點：記下選擇、列表是空的、提示
+var nodeListState = null; // { loading } | { signedOut } | { acc, error } | { acc, lists, selected }
+var nodeListLoad = 0;
+els.nodeListLogin.textContent = t("loginOpen");
+els.nodeListLogin.addEventListener("click", function () { BBCloud.openLogin(); });
+function findNodeList(lists, id) {
+  for (var i = 0; i < (lists || []).length; i++) if (lists[i].id === id) return lists[i];
+  return null;
+}
+function loadNodeLists() {
+  var load = ++nodeListLoad;
+  nodeListState = { loading: true };
+  renderNodeLists();
+  BBCloud.account().then(function (acc) {
+    if (!acc) return { signedOut: true };
+    return Promise.all([BBCloud.cachedNodeLists(acc), new Promise(function (r) { chrome.storage.local.get(BBCloud.NODE_LIST_KEY, r); })]).then(function (a) {
+      return BBCloud.settleNodeList(a[0], acc, a[1] || {}).then(function (selected) { return { acc: acc, lists: a[0], selected: selected }; });
+    }, function () { return { acc: acc, error: true }; });
+  }).catch(function () { return { error: true }; }).then(function (st) {
+    if (load !== nodeListLoad) return;
+    nodeListState = st;
+    renderNodeLists();
+  });
+}
+function renderNodeLists() {
+  var st = nodeListState || { loading: true }, lists = st.lists || [], sel = els.nodeListSelect;
+  var key = st.loading ? "nodeListLoading" : st.signedOut ? "nodeListSignedOut" : st.error ? "nodeListFail" : !lists.length ? "nodeListNone" : "";
+  sel.textContent = "";
+  sel.style.display = lists.length ? "" : "none";
+  els.nodeListLogin.style.display = st.signedOut ? "" : "none";
+  if (lists.length) {
+    var cur = findNodeList(lists, st.selected);
+    var opt = function (value, text) { var o = document.createElement("option"); o.value = value; o.textContent = text; sel.appendChild(o); };
+    if (!cur) { opt("", t("nodeListPick")); key = "nodeListChoose"; }
+    lists.forEach(function (l) {
+      var hosts = BBCloud.nodeListHosts(l);
+      var n = hosts ? hosts.length : typeof l.hostCount === "number" ? l.hostCount : 0;
+      opt(l.id, l.name + " · " + t("countryNodeCount").replace("{n}", n));
+    });
+    sel.value = cur ? cur.id : "";
+    if (cur) {
+      var usable = BBCloud.nodeListHosts(cur);
+      key = usable === null ? "nodeListNoAccess" : !usable.length ? "nodeListNoHosts" : "";
+    }
+  }
+  els.nodeListHint.textContent = key ? t(key) : "";
+  els.nodeListHint.style.display = key ? "" : "none";
+}
+els.nodeListSelect.addEventListener("change", function () {
+  var st = nodeListState, list = st && findNodeList(st.lists, els.nodeListSelect.value);
+  if (!list) return;
+  // 寫進 customNodeList：下面的 storage.onChanged 會重建下拉、改用新列表的節點
+  BBCloud.useNodeList(list, st.acc).then(function () {
+    if (nodeListState !== st) return;
+    st.selected = list.id;
+    renderNodeLists();
+  });
+});
+
+// 別的地方（例如 B 站頁面的 #cdnsw-import=2、background 的自動選）換了選的清單：清單選單跟著換。
+// 選的那一份不在畫面上的清單裡（剛建的）就重新拿清單（選清單時快取已經刪了）
+function syncNodeListPick() {
+  var st = nodeListState;
+  if (!st || !st.lists || !st.acc) return;
+  BBCloud.selectedNodeListId(nodeSelStore, st.acc).then(function (id) {
+    if (nodeListState !== st || id === st.selected) return;
+    if (id && !findNodeList(st.lists, id)) { loadNodeLists(); return; }
+    st.selected = id;
+    renderNodeLists();
+  });
+}
 
 // 測速工具在 popup 開著時匯入節點：同步畫面
 chrome.storage.onChanged.addListener(function (changes, area) {
@@ -1538,16 +1722,13 @@ chrome.storage.onChanged.addListener(function (changes, area) {
       if (lastSpeedtestState) renderSpeedtest(lastSpeedtestState);
     }
   }
-  if (!changes.customHosts) return;
-  var next = changes.customHosts.newValue || [];
-  if (next.join("|") === customHosts.join("|")) return;
-  customHosts = next.slice();
-  if (cdnMode === "custom" && customHosts.length && customHosts.indexOf(cdnSelectValue) < 0) {
-    var patch = {};
-    useHost(customHosts[0], patch);
-    save(patch);
+  if (changes.customHosts) localCustomHosts = (changes.customHosts.newValue || []).slice();
+  if (changes.customNodeList) {
+    nodeSelStore.customNodeList = changes.customNodeList.newValue;
+    syncNodeListPick();
   }
-  rebuildCdnList();
+  if (changes.cloudAccount) nodeSelStore.cloudAccount = changes.cloudAccount.newValue;
+  if (journalReady && (changes.customHosts || changes.customNodeList || changes.cloudAccount)) refreshCustomHosts();
 });
 
 // -------- 分頁：影片 / 直播 --------
@@ -2128,6 +2309,7 @@ function resetAllSettings() {
     videoEnabled: true, cdnMode: "list", customHosts: [], cdnCountry: code,
     liveEnabled: true, liveRoute: DEFAULTS.liveRoute
   };
+  if (accountLogin) delete patch.customHosts; // 開關開著時自訂節點列表是帳號的清單，本機的 customHosts 不動
   els.autoFallback.checked = DEFAULTS.autoFallback;
   els.showDebug.checked = DEFAULTS.showDebug;
   syncDebugSection();
@@ -2142,7 +2324,7 @@ function resetAllSettings() {
   // 影片
   videoOn = true;
   cdnMode = "list";
-  customHosts = [];
+  if (!accountLogin) customHosts = [];
   countrySel = code;
   countryAutoPending = false;
   els.modeList.checked = true;
@@ -3032,7 +3214,7 @@ function addFakeCountry() {
 if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") {
   globalThis.__BCS_TEST__.register("popup", {
     els: els, DEFAULTS: DEFAULTS, t: t, uiLangCode: uiLangCode, renderOptimizing: renderOptimizing, localized: localized, cdnDisplayName: cdnDisplayName,
-    reportKey: reportKey, reportLabel: reportLabel, shortReportId: shortReportId, reportAccountUrl: reportAccountUrl, reportIdsOf: reportIdsOf, reportLinksOf: reportLinksOf, reportHref: reportHref,
+    reportKey: reportKey, reportLabel: reportLabel, shortReportId: shortReportId, reportAccountUrl: reportAccountUrl, reportIdsOf: reportIdsOf, reportLinksOf: reportLinksOf, reportHref: reportHref, reportListComplete: reportListComplete, unclaimedIssues: unclaimedIssues,
     renderReportHistory: renderReportHistory, REPORT_LINK_CACHE: REPORT_LINK_CACHE, REPORT_LINK_TTL_MS: REPORT_LINK_TTL_MS,
     normHost: normHost, parseVer: parseVer, cmpVer: cmpVer, changelogText: changelogText, clampLimit: clampLimit, inferPreset: inferPreset,
     showListFail: showListFail, findCountry: findCountry, validCountry: validCountry, countryHosts: countryHosts, activeHosts: activeHosts, visibleCdnOptions: visibleCdnOptions,

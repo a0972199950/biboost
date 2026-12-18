@@ -24,7 +24,7 @@ function fakeServer(docs = {}) {
     if (u.pathname === "/auth/oauth/exchange") {
       srv.exchange = body;
       if (srv.exchangeReply) return reply(...srv.exchangeReply(body, init.headers && init.headers.Authorization));
-      return reply(200, { status: "signed_in", token: TOKEN, account: { email: "me@example.com" } });
+      return reply(200, { status: "signed_in", token: TOKEN, account: { id: "acct-1", email: "me@example.com" } });
     }
     const flow = u.pathname.match(/^\/auth\/flows\/(\w+)$/);
     if (flow && srv.flowReply) return reply(...srv.flowReply(flow[1], body, init.headers || {}));
@@ -99,7 +99,7 @@ describe("login (PKCE)", () => {
     assert.equal(srv.exchange.locale, "en");
     assert.equal("reauth" in srv.exchange || "link" in srv.exchange, false);
     assert.equal(srv.calls.find((c) => c.path === "/auth/oauth/exchange").auth, undefined, "a plain sign-in sends no token");
-    assert.deepEqual(env.storage.cloudAccount, { api: API, token: TOKEN, email: "me@example.com" });
+    assert.deepEqual(env.storage.cloudAccount, { api: API, token: TOKEN, email: "me@example.com", id: "acct-1" }, "the account id is kept (the picked node list is bound to it)");
     assert.equal("cloudAuthPending" in env.storage, false);
     assert.equal("cloudSignedOut" in env.storage, false, "the old sign-out reason is gone");
     await assert.rejects(C.finishLogin({ code: "c1", state }), { code: "bad_state" });

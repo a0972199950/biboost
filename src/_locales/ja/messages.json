@@ -530,6 +530,24 @@
   "importToastFail": {
     "message": "おすすめサーバーを「カスタムサーバーリスト」に追加できませんでした。しばらくしてからもう一度お試しください。"
   },
+  "importToastAccount": {
+    "message": "カスタムサーバーはアカウントのサーバーリストから選ぶようになりました。公式サイトから新しい速度テストツールを入手し、結果をアカウントに保存してください。"
+  },
+  "importListToastOk": {
+    "message": "「カスタムサーバーリスト」をアカウントの「{name}」（{n} サーバー）に切り替えました。拡張機能のメニューで「カスタム」を選ぶと使えます。"
+  },
+  "importListToastSignedOut": {
+    "message": "先に拡張機能で BiBoost アカウントにログインしてください。速度テストツールで保存したリストが適用されます。"
+  },
+  "importListToastNotFound": {
+    "message": "このリストは現在ログインしているアカウントにありません。拡張機能と速度テストツールで同じアカウントにログインしているか確認してください。"
+  },
+  "importListToastNoAccess": {
+    "message": "アカウントの「{name}」を選択しましたが、このリストのサーバーは現在使用できません。"
+  },
+  "importListToastEmpty": {
+    "message": "アカウントの「{name}」を選択しましたが、このリストには使えるサーバーがありません。"
+  },
   "autoDetectText": {
     "message": "どのサーバーが速いかわからない？公式の速度テストツールが 300 以上のサーバーをテストし、最速の 10 個をこのリストに自動で追加します。"
   },
@@ -538,6 +556,36 @@
   },
   "autoDetectBtn": {
     "message": "⚡ 自動検出して追加"
+  },
+  "nodeListToolText": {
+    "message": "どのサーバーが速いかわからない？パソコンで公式の速度テストツールを使って 300 以上のサーバーをテストし、最速のものをアカウントに保存すると、ここで選べます。"
+  },
+  "nodeListToolBtn": {
+    "message": "⚡ 速度テストツールを入手"
+  },
+  "nodeListLoading": {
+    "message": "アカウントのサーバーリストを読み込み中…"
+  },
+  "nodeListSignedOut": {
+    "message": "ログインすると、アカウントに保存したサーバーリストから選んで使えます。"
+  },
+  "nodeListFail": {
+    "message": "アカウントのサーバーリストを読み込めませんでした。しばらくしてからもう一度お試しください。"
+  },
+  "nodeListNone": {
+    "message": "アカウントにはまだサーバーリストがありません。下の公式速度テストツールでテストしてアカウントに保存すると、ここで選べます。"
+  },
+  "nodeListPick": {
+    "message": "リストを選択"
+  },
+  "nodeListChoose": {
+    "message": "アカウントのサーバーリストを選ぶと、そのサーバーが使われます。"
+  },
+  "nodeListNoAccess": {
+    "message": "このリストのサーバーは現在使用できません。"
+  },
+  "nodeListNoHosts": {
+    "message": "このリストには使えるサーバーがありません。"
   },
   "countryMissingHint": {
     "message": "お住まいの国がない、またはどのサーバーも遅い場合は、最も近い国を試すか、{link}でサーバーを追加してください。"
@@ -643,6 +691,12 @@
   },
   "reportFailHint": {
     "message": "しばらくしてから再試行するか、診断データをコピーして GitHub で issue を作成してください。"
+  },
+  "reportFailHintAccount": {
+    "message": "しばらくしてから再試行してください。診断データをコピーして保存しておくこともできます。"
+  },
+  "reportErrPermissionAccount": {
+    "message": "問題を報告するには診断データの添付を許可する必要があります。"
   },
   "reportCopy": {
     "message": "診断データをコピー"

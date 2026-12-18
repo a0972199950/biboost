@@ -310,6 +310,21 @@ describe("import from URL hash (speed test tool)", () => {
     assert.equal(re.test("#other"), false);
     env.close();
   });
+  test("a list id (new speed test tool) is handed to background as an id only; malformed ids are ignored", () => {
+    const env = boot({});
+    const br = env.internals("bridge");
+    const id = "0123456789abcdef".repeat(2);
+    env.window.history.replaceState(null, "", "/video/BV1xx#cdnsw-import=2." + id);
+    br.importFromHash();
+    const msg = env.runtimeMessages.find((m) => m.type === "CDN_SWITCHER_IMPORT_LIST");
+    assert.deepEqual(plain(msg), { type: "CDN_SWITCHER_IMPORT_LIST", id });
+    assert.equal(env.runtimeMessages.some((m) => m.type === "CDN_SWITCHER_IMPORT_CUSTOM"), false);
+    const re = br.IMPORT_LIST_RE;
+    assert.equal(re.test("#cdnsw-import=2." + id.toUpperCase()), false);
+    assert.equal(re.test("#cdnsw-import=2." + id.slice(1)), false);
+    assert.equal(re.test("#cdnsw-import=2." + id + ",a.bilivideo.com"), false);
+    env.close();
+  });
   test("no matching hash → nothing sent", () => {
     const env = boot({});
     env.window.history.replaceState(null, "", "/video/BV1xx#t=12");

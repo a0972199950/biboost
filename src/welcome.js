@@ -93,7 +93,7 @@ function setCloud(on, sync) {
 bbFitWindow({ width: LOGIN_ONLY ? 440 : 472, minHeight: LOGIN_ONLY ? 560 : 0 });
 
 BBFeatures.watch(function (flags) {
-  var login = BBFeatures.enabled(flags, "account_login");
+  var login = !!(flags && flags.account_login && flags.account_login.enabled === true); // enabled 是 true 才算開著（同 background.js 的 accountLoginOn）
   BBFeatures.check(flags, "cloud_sync").then(function (r) {
     var sync = login && r.reason !== "off";
     var access = sync ? r : { ok: true, reason: "" };

@@ -530,6 +530,24 @@
   "importToastFail": {
     "message": "加唔到測速推薦嘅伺服器入「自訂伺服器列表」，請遲啲再試。"
   },
+  "importToastAccount": {
+    "message": "自訂伺服器改咗由帳戶嘅伺服器清單揀。請去官方網站下載新版測速工具，測完存入帳戶。"
+  },
+  "importListToastOk": {
+    "message": "已經將「自訂伺服器列表」換成帳戶入面嘅「{name}」（{n} 個伺服器），喺擴充選單揀佢就用得。"
+  },
+  "importListToastSignedOut": {
+    "message": "請先喺擴充登入 BiBoost 帳戶，測速工具儲存嘅清單先會套用。"
+  },
+  "importListToastNotFound": {
+    "message": "呢份清單唔喺而家登入嘅帳戶入面，請確認擴充同測速工具登入嘅係同一個帳戶。"
+  },
+  "importListToastNoAccess": {
+    "message": "已經揀咗帳戶入面嘅「{name}」，不過暫時用唔到呢份清單入面嘅伺服器。"
+  },
+  "importListToastEmpty": {
+    "message": "已經揀咗帳戶入面嘅「{name}」，不過呢份清單入面冇用得嘅伺服器。"
+  },
   "autoDetectText": {
     "message": "唔知邊啲伺服器快？官方測速工具會測勻 300 幾個伺服器，自動將最快嘅 10 個加入列表。"
   },
@@ -538,6 +556,36 @@
   },
   "autoDetectBtn": {
     "message": "⚡ 自動偵測並加入"
+  },
+  "nodeListToolText": {
+    "message": "唔知邊啲伺服器快？喺電腦用官方測速工具測勻 300 幾個伺服器，將最快嘅存入帳戶，就可以喺度揀嚟用。"
+  },
+  "nodeListToolBtn": {
+    "message": "⚡ 下載測速工具"
+  },
+  "nodeListLoading": {
+    "message": "讀緊帳戶入面嘅伺服器清單…"
+  },
+  "nodeListSignedOut": {
+    "message": "登入之後就可以喺帳戶儲存咗嘅伺服器清單揀一份嚟用。"
+  },
+  "nodeListFail": {
+    "message": "讀唔到帳戶入面嘅伺服器清單，請遲啲再試。"
+  },
+  "nodeListNone": {
+    "message": "帳戶入面仲未有伺服器清單。用下面嘅官方測速工具測完存入帳戶，就可以喺度揀嚟用。"
+  },
+  "nodeListPick": {
+    "message": "揀一份清單"
+  },
+  "nodeListChoose": {
+    "message": "揀一份帳戶入面嘅伺服器清單，就會用佢啲伺服器。"
+  },
+  "nodeListNoAccess": {
+    "message": "暫時用唔到呢份清單入面嘅伺服器。"
+  },
+  "nodeListNoHosts": {
+    "message": "呢份清單入面冇用得嘅伺服器。"
   },
   "countryMissingHint": {
     "message": "冇你嘅國家？全部伺服器都好慢？試吓最近嘅國家，或者{link}。"
@@ -643,6 +691,12 @@
   },
   "reportFailHint": {
     "message": "請遲啲再試，或者複製診斷資料之後去 GitHub 開 issue。"
+  },
+  "reportFailHintAccount": {
+    "message": "請遲啲再試；亦可以先複製診斷資料留住。"
+  },
+  "reportErrPermissionAccount": {
+    "message": "要你允許附上診斷資料先可以提交問題回報。"
   },
   "reportCopy": {
     "message": "複製診斷資料"

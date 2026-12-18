@@ -14,7 +14,7 @@
  *        X-BCS-Token 照樣帶。回 { id, url }，本機記 { id, url, t, type, v: 2 }。不寄確認信
  *        成功視窗的連結用 id＋介面語言自己組（common.js 的 bbReportPageUrl：開發版連本機網站），API 回的 url 一律是正式網站、只拿來判斷有沒有連到帳號
  *      v2 是 JSON 請求（同 cloud.js）；v1 照舊 text/plain（X-BCS-Token 本來就會觸發 preflight，兩版伺服器都要允許這些標頭）
- *  - 失敗時提供「複製診斷資料」當退路
+ *  - 失敗時提供「複製診斷資料」當退路。v1 另外附 GitHub 開 issue 的連結；v2 的回報不在 GitHub，失敗與不同意附上診斷資料的說明都不提 GitHub
  */
 var REPORT_ENDPOINT = BB_API_PROD + "/v1/report"; // v1 一律送正式環境（開發版也是），網址在 common.js
 var REPORT_PATH_V2 = "/v2/reports"; // v2 接 bbApiBase()
@@ -354,7 +354,7 @@ function rememberReport(rec) {
 // 用哪一版：功能開關 account_login 開著＝v2。回傳 Promise<boolean>
 function useV2() {
   if (typeof BBFeatures === "undefined") return Promise.resolve(false);
-  return BBFeatures.load().then(function (flags) { return BBFeatures.enabled(flags, "account_login"); }, function () { return false; });
+  return BBFeatures.load().then(function (flags) { return !!(flags && flags.account_login && flags.account_login.enabled === true); }, function () { return false; }); // enabled 是 true 才算開著（同 background.js 的 accountLoginOn）
 }
 // v2 要帶的登入：只認這次要送的 API 的登入（開發版接測試環境、上架版接正式環境）；沒有＝沒登入
 function accountFor(stored, api) {
@@ -412,7 +412,7 @@ $("form").addEventListener("submit", function (ev) {
   askDc.then(function (granted) {
     if (granted === false) {
       btn.disabled = false; btn.textContent = t("reportSubmit");
-      $("formErr").textContent = t("reportErrPermission");
+      useV2().then(function (v2) { $("formErr").textContent = t(v2 ? "reportErrPermissionAccount" : "reportErrPermission"); });
       return;
     }
     doSend();
@@ -451,8 +451,10 @@ $("form").addEventListener("submit", function (ev) {
       if (rec.url) showResult(true, t("reportDoneTitle"), t("reportDoneAccount"), bbReportPageUrl(rec.id, dev), false);
       else showResult(true, t("reportDoneTitle"), t("reportDoneNoIssue") + "  (" + rec.id + ")", null, false);
     }
+    var sentV2 = false;
     Promise.all([useV2(), storageGet(chrome.storage.local, "cloudAccount"), bbApiBase(), bbIsDevBuild()])
       .then(function (a) {
+        sentV2 = !!a[0];
         if (!a[0]) return post(reportRequest(false)).then(doneV1);
         var api = a[2], dev = a[3], acc = accountFor(a[1], api);
         if (!acc) return LOGIN_REQUIRED;
@@ -471,7 +473,7 @@ $("form").addEventListener("submit", function (ev) {
         var code = (e && e.message) || "";
         if (!code || /Failed to fetch|NetworkError|aborted|network/i.test(code)) code = "network";
         $("form").style.display = "none";
-        showResult(false, t("reportFailTitle") + "：" + errText(code), t("reportFailHint"), ISSUES_URL, true);
+        showResult(false, t("reportFailTitle") + "：" + errText(code), t(sentV2 ? "reportFailHintAccount" : "reportFailHint"), sentV2 ? null : ISSUES_URL, true);
       });
   }
 });

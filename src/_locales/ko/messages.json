@@ -530,6 +530,24 @@
   "importToastFail": {
     "message": "추천 서버를 '사용자 지정 서버 목록'에 추가하지 못했습니다. 잠시 후 다시 시도해 주세요."
   },
+  "importToastAccount": {
+    "message": "사용자 지정 서버는 이제 계정의 서버 목록에서 선택합니다. 공식 웹사이트에서 새 속도 테스트 도구를 받아 결과를 계정에 저장해 주세요."
+  },
+  "importListToastOk": {
+    "message": "'사용자 지정 서버 목록'을 계정의 '{name}'(서버 {n}개)(으)로 바꿨습니다. 메뉴에서 '사용자 지정'을 선택하면 사용할 수 있습니다."
+  },
+  "importListToastSignedOut": {
+    "message": "먼저 확장 프로그램에서 BiBoost 계정에 로그인해야 속도 테스트 도구로 저장한 목록이 적용됩니다."
+  },
+  "importListToastNotFound": {
+    "message": "이 목록은 현재 로그인한 계정에 없습니다. 확장 프로그램과 속도 테스트 도구가 같은 계정으로 로그인했는지 확인해 주세요."
+  },
+  "importListToastNoAccess": {
+    "message": "계정의 '{name}'을(를) 선택했지만 지금은 이 목록의 서버를 사용할 수 없습니다."
+  },
+  "importListToastEmpty": {
+    "message": "계정의 '{name}'을(를) 선택했지만 이 목록에는 사용할 수 있는 서버가 없습니다."
+  },
   "autoDetectText": {
     "message": "어떤 서버가 빠른지 모르겠나요? 공식 속도 테스트 도구가 300개 이상의 서버를 테스트해 가장 빠른 10개를 이 목록에 자동으로 추가합니다."
   },
@@ -538,6 +556,36 @@
   },
   "autoDetectBtn": {
     "message": "⚡ 자동 감지 후 추가"
+  },
+  "nodeListToolText": {
+    "message": "어떤 서버가 빠른지 모르겠나요? 컴퓨터에서 공식 속도 테스트 도구로 300개 이상의 서버를 테스트하고 가장 빠른 서버를 계정에 저장하면 여기에서 선택할 수 있습니다."
+  },
+  "nodeListToolBtn": {
+    "message": "⚡ 속도 테스트 도구 받기"
+  },
+  "nodeListLoading": {
+    "message": "계정의 서버 목록을 불러오는 중…"
+  },
+  "nodeListSignedOut": {
+    "message": "로그인하면 계정에 저장된 서버 목록 중 하나를 골라 사용할 수 있습니다."
+  },
+  "nodeListFail": {
+    "message": "계정의 서버 목록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요."
+  },
+  "nodeListNone": {
+    "message": "계정에 아직 서버 목록이 없습니다. 아래 공식 속도 테스트 도구로 테스트한 뒤 계정에 저장하면 여기에서 선택할 수 있습니다."
+  },
+  "nodeListPick": {
+    "message": "목록 선택"
+  },
+  "nodeListChoose": {
+    "message": "계정의 서버 목록을 하나 선택하면 그 서버를 사용합니다."
+  },
+  "nodeListNoAccess": {
+    "message": "지금은 이 목록의 서버를 사용할 수 없습니다."
+  },
+  "nodeListNoHosts": {
+    "message": "이 목록에는 사용할 수 있는 서버가 없습니다."
   },
   "countryMissingHint": {
     "message": "내 국가가 없거나 모든 서버가 느린가요? 가장 가까운 국가를 사용해 보거나 {link}에서 서버를 추가하세요."
@@ -643,6 +691,12 @@
   },
   "reportFailHint": {
     "message": "잠시 후 다시 시도하거나, 진단 데이터를 복사하여 GitHub에 이슈를 열어 주세요."
+  },
+  "reportFailHintAccount": {
+    "message": "잠시 후 다시 시도해 주세요. 진단 데이터를 복사해 보관해 둘 수도 있습니다."
+  },
+  "reportErrPermissionAccount": {
+    "message": "문제 신고를 보내려면 진단 데이터 첨부를 허용해야 합니다."
   },
   "reportCopy": {
     "message": "진단 데이터 복사"

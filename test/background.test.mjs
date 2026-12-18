@@ -1,5 +1,6 @@
 import { test, describe, after } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { createEnv, plain, closeAll, testKey, CDN_FIXTURE, cdnNodesOf, signCdnList, cdnListStorage } from "./helpers/load.mjs";
 import { signJws } from "../scripts/lib/jws.mjs";
 
@@ -1047,5 +1048,178 @@ describe("claiming legacy reports", () => {
     await env.settle(bg.REPORT_CLAIM_DELAY_MS + 100);
     assert.equal(calls.length, 1, "sent once: the flag stops it");
     env.close();
+  });
+});
+
+// ---- 2) 功能開關 account_login 開著：自訂節點只從帳號的清單來 ----
+describe("speed test import with account_login on", () => {
+  const PROD = "https://api.biboost.app";
+  const ACC = { api: PROD, token: "tok", email: "A@B.c" };
+  const ID = "a".repeat(32), NO_HOSTS = "b".repeat(32), MIGRATED = "c".repeat(32);
+  const SESSION = createHash("sha256").update("tok").digest("hex");
+  const KEY = PROD + "|session:" + SESSION;
+  // customNodeList（每個帳號一份）：pick 做出 storage 的值，entry 讀出某個帳號的那一份（不含時間）
+  const pick = (id, hosts, key = KEY, at = 1) => ({ [key]: { id, hosts, at } });
+  const entry = (env, key = KEY) => { const e = env.storage.customNodeList && env.storage.customNodeList[key]; if (!e) return null; const { at, ...rest } = plain(e); return rest; };
+  const LISTS = { lists: [{ id: ID, name: "L", hosts: [A, "evil.example", "UPOS-SZ-ESTGCOS.bilivideo.com", A, "a.bilivideo.com.evil.example"] }, { id: NO_HOSTS, name: "M", hosts: null, hostCount: 3 }] };
+  // login：account_login 開關（true／false，或整個開關物件）；lists：GET /me/node-lists 的回應（函式；丟錯＝連不上）
+  async function bootOn(storage, login = true, { lists = () => LISTS, session } = {}) {
+    const key = await testKey();
+    const flag = typeof login === "boolean" ? { enabled: login } : login;
+    const jws = await signJws({ iat: 1, features: { account_login: flag } }, key.priv, "t1");
+    const env = createEnv({ url: "chrome-extension://bcs-test/background.js", session, storage: { featureFlags: { api: PROD, jws }, ...storage } });
+    env.nodeListCalls = 0;
+    env.fetchHandler = (url) => {
+      if (url === PROD + "/me/node-lists?product=ext") { env.nodeListCalls++; const body = lists(); return { ok: true, status: 200, json: () => Promise.resolve(body) }; }
+      throw new TypeError("Failed to fetch");
+    };
+    env.load("cdn-list.js").load("features.js");
+    env.window.BBFeatures.PUBLIC_KEYS.t1 = key.pub;
+    env.load("cloud.js").load("background.js");
+    return env;
+  }
+  test("hosts in the URL are refused; a list id applies that account list, whitelisted hosts only", async () => {
+    const env = await bootOn({ cloudAccount: ACC, customHosts: ["x.custom.host"], cdnMode: "custom", cdnHost: "x.custom.host" });
+    const bg = env.internals("background");
+    assert.deepEqual(plain(await bg.importCustomHosts([A])), { ok: false, reason: "account" });
+    assert.deepEqual(env.storage.customHosts, ["x.custom.host"]);
+    assert.deepEqual(plain(await bg.importNodeList(ID)), { ok: true, name: "L", total: 2 });
+    assert.deepEqual(entry(env), { id: ID, hosts: [A, C] });
+    assert.deepEqual(env.storage.customHosts, ["x.custom.host"], "the local list is never touched (it comes back when the switch is off)");
+    assert.equal(env.storage.cdnHost, A);
+    assert.deepEqual(env.storage.autoSpeedHosts, [A, C]);
+    assert.deepEqual(plain(await bg.importNodeList("c".repeat(32))), { ok: false, reason: "not-found" }, "not this account's list");
+    assert.deepEqual(plain(await bg.importNodeList(NO_HOSTS)), { ok: false, reason: "no-access", name: "M" });
+    assert.deepEqual(entry(env), { id: NO_HOSTS, hosts: [] }, "no hosts: an empty list");
+    env.close();
+  });
+  test("signed out → nothing applied; switch off → the id URL is ignored and the old import works as before", async () => {
+    const out = await bootOn({ customHosts: [] });
+    assert.deepEqual(plain(await out.internals("background").importNodeList(ID)), { ok: false, reason: "signed-out" });
+    assert.deepEqual(out.storage.customHosts, []);
+    out.close();
+    const off = await bootOn({ cloudAccount: ACC, customHosts: [] }, false);
+    assert.deepEqual(plain(await off.internals("background").importNodeList(ID)), { ok: false, off: true });
+    assert.deepEqual(off.storage.customHosts, []);
+    assert.equal((await off.internals("background").importCustomHosts([A])).ok, true);
+    off.close();
+  });
+
+  // 開關打開時本機的舊節點（customHosts）一律不能生效：頁面要設定前 background 先把節點換成選的那一份（或節點清單裡的），這一次不介入
+  test("switch on: local custom hosts never take effect; only the list picked from the account does", async () => {
+    const DEFAULT = cdnListStorage().cdnListMeta.defaultHost;
+    const LOCAL = { cdnMode: "custom", customHosts: ["x.custom.host", C], cdnHost: "x.custom.host", autoSpeedHosts: ["x.custom.host", C] };
+    // 還沒選：手動加的節點換成國家的第一個節點，自動測速不測本機的列表
+    const none = await bootOn({ cloudAccount: ACC, ...LOCAL });
+    const bg = none.internals("background");
+    assert.equal(await bg.interventionAllowed(), false, "this request does not intervene");
+    assert.equal(none.storage.cdnHost, DEFAULT);
+    assert.deepEqual(none.storage.autoSpeedHosts, []);
+    assert.equal(await bg.interventionAllowed(), true);
+    assert.deepEqual(none.storage.customHosts, ["x.custom.host", C], "local list kept as is");
+    none.close();
+    // 選了一份：節點與自動測速只能是那一份，連本機列表裡的清單節點（C）也不行
+    const picked = { customNodeList: pick(ID, [A, "evil.example"]) };
+    for (const cdnHost of ["x.custom.host", C]) {
+      const env = await bootOn({ cloudAccount: ACC, ...LOCAL, cdnHost, ...picked });
+      assert.equal(await env.internals("background").interventionAllowed(), false);
+      assert.equal(env.storage.cdnHost, A, cdnHost);
+      assert.deepEqual(env.storage.autoSpeedHosts, [A], "a host outside the whitelist in storage is dropped too");
+      env.close();
+    }
+    // 登入時存了帳號 id：選擇綁帳號 id，同一個帳號重新登入（換了 token）還在，別的帳號不算
+    const byId = { customNodeList: pick(ID, [A], PROD + "|account:acct-1") };
+    for (const [id, kept] of [["acct-1", true], ["acct-2", false]]) {
+      const env = await bootOn({ cloudAccount: { ...ACC, token: "tok2", id }, ...LOCAL, ...byId });
+      assert.equal(await env.internals("background").interventionAllowed(), false);
+      assert.equal(env.storage.cdnHost, kept ? A : DEFAULT, id);
+      env.close();
+    }
+    // 沒有帳號 id（這一版以前就登入的）：綁這次的登入；選的是別的登入的（email 一樣也不算；email 可能是空的）：當成沒選
+    for (const email of [ACC.email, ""]) {
+      const other = await bootOn({ cloudAccount: { ...ACC, token: "tok2", email }, ...LOCAL, ...picked });
+      assert.equal(await other.internals("background").interventionAllowed(), false);
+      assert.equal(other.storage.cdnHost, DEFAULT, email);
+      other.close();
+    }
+    // 沒用自訂節點列表（list、或 1.6 以前沒有 cdnMode）也一樣：節點要是節點清單裡的（或選的那一份裡的），自動測速只留這些
+    for (const cdnMode of ["list", undefined]) {
+      const env = await bootOn({ cloudAccount: ACC, ...LOCAL, cdnMode });
+      assert.equal(await env.internals("background").interventionAllowed(), false, String(cdnMode));
+      assert.equal(env.storage.cdnHost, DEFAULT);
+      assert.deepEqual(env.storage.autoSpeedHosts, [C]);
+      assert.equal(env.nodeListCalls, 0, "not using the custom list: the account's lists are not fetched");
+      env.close();
+    }
+    for (const cdnHost of [C, "backup", A]) {
+      const env = await bootOn({ cloudAccount: ACC, cdnMode: "list", cdnHost, autoSpeedHosts: [C], customNodeList: pick(ID, [A]) });
+      assert.equal(await env.internals("background").interventionAllowed(), true, cdnHost);
+      assert.equal(env.storage.cdnHost, cdnHost);
+      env.close();
+    }
+    // 開關關著（enabled 不是 true 都算關著）：照舊用本機的列表，什麼都不改
+    for (const flag of [false, { enabled: 1 }, { enabled: null }]) {
+      const off = await bootOn({ cloudAccount: ACC, ...LOCAL, ...picked }, flag);
+      assert.equal(await off.internals("background").interventionAllowed(), true, JSON.stringify(flag));
+      assert.equal(off.storage.cdnHost, "x.custom.host");
+      assert.deepEqual(off.storage.autoSpeedHosts, ["x.custom.host", C]);
+      assert.equal((await off.internals("background").importCustomHosts([A])).ok, true);
+      off.close();
+    }
+  });
+
+  test("nothing picked yet: the background picks the list moved over at sign-up; tries once per 10 minutes", async () => {
+    const LOCAL = { cloudAccount: ACC, cdnMode: "custom", customHosts: ["x.custom.host"], cdnHost: "x.custom.host" };
+    const moved = () => ({ lists: [...LISTS.lists, { id: MIGRATED, name: "Moved", source: "migrated", hosts: [C] }] });
+    const env = await bootOn(LOCAL, true, { lists: moved });
+    const bg = env.internals("background");
+    assert.equal(await bg.interventionAllowed(), false, "this request falls back to the node list");
+    await env.settle(30);
+    assert.deepEqual(entry(env), { id: MIGRATED, hosts: [C] });
+    assert.equal(env.storage.cdnHost, C);
+    assert.deepEqual(env.storage.autoSpeedHosts, [C]);
+    assert.equal(await bg.interventionAllowed(), true);
+    assert.equal(env.nodeListCalls, 1);
+    assert.deepEqual(env.storage.customHosts, ["x.custom.host"]);
+    env.close();
+    // 拿不到清單、或帳號裡沒有搬過去的那一份：10 分鐘內不再試
+    for (const lists of [() => { throw new Error("down"); }, () => LISTS]) {
+      const e = await bootOn(LOCAL, true, { lists });
+      for (let i = 0; i < 3; i++) { await e.internals("background").interventionAllowed(); await e.settle(20); }
+      assert.equal(e.nodeListCalls, 1);
+      assert.equal(entry(e), null);
+      e.close();
+    }
+    // 10 分鐘以前試過的：再試（沿用清單的快取，快取也過期了才打 API）
+    const stale = await bootOn(LOCAL, true, { lists: moved, session: { nodeListAutoPick: { api: PROD, session: SESSION, at: Date.now() - 11 * 60 * 1000 } } });
+    await stale.internals("background").interventionAllowed();
+    await stale.settle(30);
+    assert.equal(entry(stale).id, MIGRATED);
+    stale.close();
+  });
+
+  test("each account keeps its own pick: A, then B, then A again still has A's list; only the last 10 accounts are kept", async () => {
+    const accA = { api: PROD, token: "tok-a", email: "a@x.y", id: "acct-a" }, accB = { api: PROD, token: "tok-b", email: "b@x.y", id: "acct-b" };
+    const env = await bootOn({ cloudAccount: accA, cdnMode: "custom" });
+    const bg = env.internals("background"), C2 = env.window.BBCloud;
+    const signIn = async (acc) => { await new Promise((r) => env.chrome.storage.local.set({ cloudAccount: acc }, r)); };
+    assert.equal((await bg.importNodeList(ID)).ok, true);
+    await signIn(accB);
+    await bg.importNodeList(NO_HOSTS);
+    await signIn(accA);
+    assert.equal(await C2.selectedNodeListId(env.storage, accA), ID);
+    assert.equal(await C2.selectedNodeListId(env.storage, accB), NO_HOSTS);
+    assert.deepEqual(plain(await C2.selectedNodeHosts(env.storage)), [A, C]);
+    env.close();
+    // 最多 10 個帳號：選的時候把最久沒選的那個擠掉
+    let old = {};
+    for (let i = 0; i < 10; i++) old = { ...old, ...pick(ID, [A], PROD + "|account:old-" + i, 100 + i) };
+    const full = await bootOn({ cloudAccount: accA, cdnMode: "custom", customNodeList: old });
+    await full.internals("background").importNodeList(ID);
+    const keys = Object.keys(full.storage.customNodeList);
+    assert.equal(keys.length, 10);
+    assert.ok(keys.includes(PROD + "|account:acct-a"));
+    assert.ok(!keys.includes(PROD + "|account:old-0"), "the oldest one goes");
+    full.close();
   });
 });

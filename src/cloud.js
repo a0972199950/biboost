@@ -21,7 +21,7 @@
 //     別台的設定要靠「從雲端恢復設定」拿（使用者決定：自動同步＝本機改動即時同步到雲端，不是定時雙向同步）。
 //     目前節點與國家也一起上傳（使用者決定：自動備份就是隨時備份一切）。兩台同時改不同欄位都保留（rev 樂觀鎖＋欄位層級合併）。
 // storage.local：
-//   cloudAccount = { api, token, email }：登入狀態（token 沒有到期日，登出時作廢）
+//   cloudAccount = { api, token, email, id }：登入狀態（token 沒有到期日，登出時作廢；id 是帳號 id，登入時伺服器有給才存）
 //   cloudAuthPending = { api, state, verifier, t, back, provider, purpose }：登入進行中（auth.html 驗 state、拿 verifier 換 token；
 //     back＝登入完要換回去的擴充頁面，例如 welcome.html；purpose：沒有＝登入、reauth、link）
 //   cloudAuthFlow：email 驗證進行中（auth.js 寫）；cloudAfter：回到帳號視窗後要接著做的事
@@ -29,6 +29,12 @@
 //   cloudSessionRejected = { api, session, code, at }：伺服器用其他 401（bad_token、no_token、沒見過的）拒絕了目前的登入；session 是 token 的 SHA-256，換了登入就不算
 //   cloudSync = { auto, rev: { ns: n }, snap: { 欄位: JSON }, dirty: [欄位], lastUp, lastDown, lastErr }
 //   cloudAppliedAt：還原（從雲端恢復設定）寫進本機的時間；popup 開著時看到它變了就重新載入，畫面才會是新的設定
+//   customNodeList = { "<api>|account:<帳號 id>"（沒有帳號 id 時是 "<api>|session:<token 的 SHA-256>"）: { id, hosts, at } }：每個帳號各記一份（最近的 10 個），這個瀏覽器選用的帳號節點清單與它能用的節點（功能開關 account_login 開著時，useNodeList 寫）。
+//     開關開著時自訂節點列表只用這裡的 hosts（selectedNodeHosts），本機的 customHosts 不生效也不改（開關關回去時原本的節點還在）。
+//     同一個帳號重新登入、換別的帳號再換回來選擇都還在。email 可能是空的，不拿來當 key；不在雲端備份的欄位裡（每個瀏覽器各自選，選的節點不會經由雲端帶到別台）
+// storage.session（沒有就 local）：
+//   nodeListCache = { api, session, at, lists }：GET /me/node-lists 的結果，10 分鐘內不再問（cachedNodeLists）；選了清單（useNodeList）就刪掉
+//   nodeListAutoPick = { api, session, at }：background 替還沒選過清單的人自動選的上一次（autoPickNodeList），10 分鐘內不再試
 var BBCloud = (function () {
   var EXT_FIELDS = ["enabled", "cdnMode", "cdnCountry", "cdnHost", "videoEnabled", "liveEnabled", "liveRoute", "autoFallback", "showDebug", "sortBySpeed",
     "stVideoMb", "stVideoSec", "stLiveRuns", "stLiveSec", "stVideoPreset", "stLivePreset", "uiLang", "uiTheme", "reportHistory"];
@@ -275,15 +281,19 @@ var BBCloud = (function () {
       });
     });
   }
+  // 帳號 id（登入回應的 account.id、/me 的 id）；沒有＝""
+  function accountIdOf(a) { return a && typeof a.id === "string" ? a.id : ""; }
   function saveSignedIn(api, j) {
     if (!j || !j.token) throw CloudError("bad_response");
     var email = (j.account && j.account.email) || j.email || "";
+    var id = accountIdOf(j.account);
+    var saved = function (email, id) { var a = { api: api, token: j.token, email: email }; if (id) a.id = id; return a; };
     return replaceOldLogin(j.token, email).then(function () {
-      return Promise.all([set({ cloudAccount: { api: api, token: j.token, email: email } }), remove("cloudSignedOut")]);
+      return Promise.all([set({ cloudAccount: saved(email, id) }), remove("cloudSignedOut")]);
     }).then(function () {
       if (email) return email;
       return authed("GET", "/me").then(function (me) {
-        return set({ cloudAccount: { api: api, token: j.token, email: me.email || "" } }).then(function () { return me.email || ""; });
+        return set({ cloudAccount: saved(me.email || "", id || accountIdOf(me)) }).then(function () { return me.email || ""; });
       }).catch(function () { return ""; });
     });
   }
@@ -570,6 +580,147 @@ var BBCloud = (function () {
       });
     });
   }
+  // ---- 帳號底下的節點清單（GET /me/node-lists?product=ext）----
+  // 回 lists（建立得早的在前）。形狀看不懂就當成失敗（bad_response），不拿來用
+  var NODE_LIST_KEY = "customNodeList";
+  var NODE_LIST_MAX_HOSTS = 50;
+  function isNodeList(l) {
+    return !!l && typeof l.id === "string" && /^[0-9a-f]{32}$/.test(l.id) && typeof l.name === "string" && (l.hosts === null || Array.isArray(l.hosts));
+  }
+  function nodeLists(expectedToken) {
+    return authed("GET", "/me/node-lists?product=ext", undefined, expectedToken).then(function (j) {
+      var lists = j && Array.isArray(j.lists) ? j.lists : null;
+      if (!lists || !lists.every(isNodeList)) throw CloudError("bad_response");
+      return lists;
+    });
+  }
+  // 一份清單能用的節點：只留過得了節點清單網域白名單（cdn-list.js 的 isHost）的，去重、最多 50 個。拿不到節點（hosts 是 null）→ null
+  function nodeListHosts(list) {
+    if (!list || !Array.isArray(list.hosts)) return null;
+    var out = [];
+    list.hosts.forEach(function (h) {
+      h = typeof h === "string" ? h.trim().toLowerCase() : "";
+      if (out.length < NODE_LIST_MAX_HOSTS && BBCdnList.isHost(h) && out.indexOf(h) < 0) out.push(h);
+    });
+    return out;
+  }
+  // 綁目前的登入用的記號：{ api, session（token 的 SHA-256） }；沒有 token → null。email 可能是空字串，不拿來綁
+  function accountKey(acc) {
+    if (!acc || !acc.token) return Promise.resolve(null);
+    return fingerprint(acc.token).then(function (session) { return { api: acc.api, session: session }; });
+  }
+  function sameAccount(rec, key) { return !!rec && !!key && rec.api === key.api && rec.session === key.session; }
+  // 選的清單（customNodeList）每個帳號各記一份，key 是帳號 id（cloudAccount.id，登入時存的）：同一個帳號重新登入、換帳號再換回來選擇都還在。
+  // 沒有 id（這一版以前就登入的）才退回用這次的登入（token 的 SHA-256）當 key。回 Promise<key | null（沒登入）>
+  var NODE_LIST_MAX_PICKS = 10; // 最多記最近選過的 10 個帳號
+  function selectionKey(acc) {
+    if (acc && acc.token && accountIdOf(acc)) return Promise.resolve(acc.api + "|account:" + acc.id);
+    return accountKey(acc).then(function (key) { return key && key.api + "|session:" + key.session; });
+  }
+  // storage 的 customNodeList → { key: { id, hosts, at } }（格式不對的筆不算）
+  function nodeListPicks(stored) {
+    var m = stored && stored[NODE_LIST_KEY], out = {};
+    if (!m || typeof m !== "object" || Array.isArray(m)) return out;
+    Object.keys(m).forEach(function (k) {
+      var e = m[k];
+      if (e && typeof e === "object" && typeof e.id === "string") out[k] = e;
+    });
+    return out;
+  }
+  function pickOf(stored, key) {
+    var picks = nodeListPicks(stored);
+    return key && Object.prototype.hasOwnProperty.call(picks, key) ? picks[key] : null;
+  }
+  // 改目前的選擇（讀最新的 storage 再寫），只留最近的 NODE_LIST_MAX_PICKS 個帳號
+  function updatePicks(key, entry, extra) {
+    return get(NODE_LIST_KEY).then(function (stored) {
+      var picks = nodeListPicks(stored), patch = extra || {};
+      if (entry) picks[key] = entry; else delete picks[key];
+      var keep = {};
+      Object.keys(picks).sort(function (x, y) { return (Number(picks[y].at) || 0) - (Number(picks[x].at) || 0); })
+        .slice(0, NODE_LIST_MAX_PICKS).forEach(function (k) { keep[k] = picks[k]; });
+      patch[NODE_LIST_KEY] = keep;
+      return set(patch);
+    });
+  }
+  // GET /me/node-lists 的 10 分鐘快取（綁登入）：開 popup 不用每次都查。快取壞掉或是別的登入的就重問；失敗不快取
+  var NODE_LIST_CACHE = "nodeListCache";
+  var NODE_LIST_PICK = "nodeListAutoPick";
+  var NODE_LIST_TTL_MS = 10 * 60 * 1000;
+  var SESSION = chrome.storage.session || chrome.storage.local;
+  function sessionGet(key) { return new Promise(function (r) { SESSION.get(key, function (s) { r((s || {})[key]); }); }); }
+  function sessionSet(o) { return new Promise(function (r) { SESSION.set(o, function () { void chrome.runtime.lastError; r(); }); }); }
+  function cachedNodeLists(acc) {
+    return Promise.all([accountKey(acc), sessionGet(NODE_LIST_CACHE)]).then(function (a) {
+      var key = a[0], c = a[1];
+      if (!key) throw CloudError("no_token");
+      if (sameAccount(c, key) && Date.now() - c.at < NODE_LIST_TTL_MS && Array.isArray(c.lists) && c.lists.every(isNodeList)) return c.lists;
+      var at = Date.now();
+      return nodeLists(acc.token).then(function (lists) {
+        var o = {}; o[NODE_LIST_CACHE] = { api: key.api, session: key.session, at: at, lists: lists };
+        return sessionSet(o).then(function () { return lists; });
+      });
+    });
+  }
+  function forgetNodeLists() {
+    return new Promise(function (r) { SESSION.remove(NODE_LIST_CACHE, function () { void chrome.runtime.lastError; r(); }); });
+  }
+  // 目前的登入的帳號在這個瀏覽器選的是哪一份（沒有＝""）。回 Promise
+  function selectedNodeListId(stored, acc) {
+    return selectionKey(acc).then(function (key) { var e = pickOf(stored, key); return e ? e.id : ""; });
+  }
+  // 開關開著時的自訂節點列表：目前的登入（storage 的 cloudAccount）的帳號在這個瀏覽器選的那一份能用的節點；沒登入、沒選 → []。
+  // stored：{ cloudAccount, customNodeList }。節點再過一次白名單（storage 的內容不當成可信）。回 Promise
+  function selectedNodeHosts(stored) {
+    return selectionKey(stored && stored.cloudAccount).then(function (key) { return nodeListHosts(pickOf(stored, key)) || []; });
+  }
+  // 選用一份清單：記下這個帳號的選擇與它能用的節點（customNodeList，不寫 customHosts）。拿不到節點（null）或一個都不能用：列表是空的。
+  // 正在用自訂節點列表、列表不是空的時，目前的節點不在新的列表裡就改用第一個，自動測速也改測新的列表
+  // （其他情況由 background 的 accountNodeFix 換掉不能用的節點）。清單的快取刪掉，下次重新拿。回能用的節點（null＝拿不到）
+  function useNodeList(list, acc) {
+    var hosts = nodeListHosts(list);
+    return Promise.all([selectionKey(acc), get(["cdnMode", "cdnHost"])]).then(function (a) {
+      var key = a[0], items = a[1], patch = {};
+      if (!key) throw CloudError("no_token");
+      if (hosts && hosts.length && items.cdnMode === "custom") {
+        if (hosts.indexOf(items.cdnHost) < 0) patch.cdnHost = hosts[0];
+        patch.autoSpeedHosts = hosts;
+      }
+      return Promise.all([updatePicks(key, { id: list.id, hosts: hosts || [], at: Date.now() }, patch), forgetNodeLists()]).then(function () { return hosts; });
+    });
+  }
+  // 拿到帳號的清單（lists，成功的才傳進來）之後決定用哪一份，回選的編號（""＝沒選）：
+  //   選的那一份還在：節點跟記下的不一樣（例如測速工具重新存過）就換成新的；
+  //   還沒選、或選的那一份在帳號裡被刪掉了：有 source 是 "migrated" 的那一份就選它，沒有就清掉選擇（列表是空的）
+  function settleNodeList(lists, acc, stored) {
+    return selectionKey(acc).then(function (key) {
+      var pick = pickOf(stored, key), cur = null;
+      lists.forEach(function (l) { if (!cur && pick && l.id === pick.id) cur = l; });
+      if (cur) {
+        var hosts = nodeListHosts(cur) || [];
+        if (Array.isArray(pick.hosts) && hosts.join("|") === pick.hosts.join("|")) return cur.id;
+      } else {
+        lists.forEach(function (l) { if (!cur && l.source === "migrated") cur = l; });
+      }
+      if (cur) return useNodeList(cur, acc).then(function () { return cur.id; });
+      return (pick ? updatePicks(key, null) : Promise.resolve()).then(function () { return ""; });
+    });
+  }
+  // background：開關開著、用自訂節點列表、目前的登入還沒選過清單時，自動選搬過去的那一份（settleNodeList）。
+  // 同一個登入 10 分鐘內只試一次（不管成功失敗，免得拿不到清單時每次頁面要設定都重打）；同時只跑一個。不等它：選好了寫進 storage，頁面會重新要設定
+  var autoPicking = null;
+  function autoPickNodeList(stored) {
+    if (autoPicking) return autoPicking;
+    var acc = stored && stored.cloudAccount;
+    autoPicking = Promise.all([accountKey(acc), sessionGet(NODE_LIST_PICK)]).then(function (a) {
+      var key = a[0], last = a[1];
+      if (!key || sameAccount(last, key) && Date.now() - last.at < NODE_LIST_TTL_MS) return;
+      var o = {}; o[NODE_LIST_PICK] = { api: key.api, session: key.session, at: Date.now() };
+      return sessionSet(o).then(function () { return cachedNodeLists(acc); }).then(function (lists) { return settleNodeList(lists, acc, stored); });
+    }).catch(function () {}).then(function () { autoPicking = null; });
+    return autoPicking;
+  }
+
   // background 呼叫一次：接上 storage 變動；service worker 被收掉前還沒送出的改動，醒來時補送
   function attachBackground() {
     chrome.storage.onChanged.addListener(function (changes, area) { if (area === "local") onLocalChange(changes); });
@@ -584,6 +735,9 @@ var BBCloud = (function () {
     clientInfo: clientInfo, LOGIN_PAGE: LOGIN_PAGE, PROVIDERS: PROVIDERS,
     remoteInfo: remoteInfo, backup: backup, restore: restore, setAuto: setAuto, push: push, onLocalChange: onLocalChange, attachBackground: attachBackground,
     collect: collect, patchFrom: patchFrom, lastBackup: lastBackup, challengeOf: challengeOf,
+    nodeLists: nodeLists, cachedNodeLists: cachedNodeLists, forgetNodeLists: forgetNodeLists, nodeListHosts: nodeListHosts, selectedNodeListId: selectedNodeListId,
+    selectedNodeHosts: selectedNodeHosts, useNodeList: useNodeList, settleNodeList: settleNodeList, autoPickNodeList: autoPickNodeList,
+    accountKey: accountKey, sameAccount: sameAccount, NODE_LIST_KEY: NODE_LIST_KEY, NODE_LIST_CACHE: NODE_LIST_CACHE, NODE_LIST_PICK: NODE_LIST_PICK,
     EXT_FIELDS: EXT_FIELDS, SHARED_FIELDS: SHARED_FIELDS, PUSH_DELAY_MS: PUSH_DELAY_MS
   };
   // Test seam: only the unit-test harness (test/helpers/load.mjs) defines __BCS_TEST__.
