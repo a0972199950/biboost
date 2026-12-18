@@ -1314,7 +1314,11 @@ Promise.all([
     cfg.videoEnabled = false; cfg.cdnHost = globalDefaultHost;
     save({ videoEnabled: false, cdnHost: globalDefaultHost });
   }
-  if (REMOVED_HOSTS.indexOf(cfg.cdnHost) >= 0) {
+  // 開關在算完之後又變了（第二次讀到的開關不一樣）：先用安全的那一份，載入完再重算
+  var sel = arr[2];
+  keptHost = sel.login === accountLogin ? sel.kept : "";
+  // 背景接手時保留的節點（keptHost）就算是清單已經拿掉的舊節點也照用，不當成舊設定換掉
+  if (REMOVED_HOSTS.indexOf(cfg.cdnHost) >= 0 && !(cfg.cdnMode === "custom" && keptHost && cfg.cdnHost === keptHost)) {
     cfg.cdnHost = globalDefaultHost;
     save({ cdnHost: globalDefaultHost });
   }
@@ -1337,10 +1341,7 @@ Promise.all([
     if (oldCustom && localCustomHosts.indexOf(cfg.cdnHost) < 0) localCustomHosts.unshift(cfg.cdnHost);
     save({ cdnMode: cdnMode, customHosts: localCustomHosts.slice() });
   }
-  // 開關在算完之後又變了（第二次讀到的開關不一樣）：先用安全的那一份，載入完再重算
-  var sel = arr[2];
   customHosts = sel.login !== accountLogin ? (accountLogin ? [] : localCustomHosts.slice()) : sel.hosts || localCustomHosts.slice();
-  keptHost = sel.login === accountLogin ? sel.kept : "";
   if (cdnMode === "custom" && customHosts.length && customHosts.indexOf(cfg.cdnHost) < 0 && !(keptHost && cfg.cdnHost === keptHost)) {
     cfg.cdnHost = customHosts[0]; // 列表原本是空的、後來才加入（例如測速工具匯入）：改用列表第一個
     save({ cdnHost: cfg.cdnHost });

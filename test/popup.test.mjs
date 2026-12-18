@@ -1752,6 +1752,17 @@ describe("custom list from the account (account_login on)", () => {
     failed.env.close();
   });
 
+  // 背景接手時保留的節點剛好是已經從清單拿掉的舊節點（hwov）：popup 打開時不可以把它當成舊設定換掉
+  test("the node kept at takeover stays when the popup opens, even a node removed from the list", async () => {
+    const HWOV = "upos-sz-mirrorhwov.bilivideo.com";
+    const { env, p } = await bootOn({ cloudAccount: ACC, cdnMode: "custom", cdnHost: HWOV, customHosts: [HWOV], autoSpeedHosts: [H1, H2], customNodeList: { [KEY]: { id: ID, hosts: [H1, H2], at: 1, kept: HWOV } } });
+    await env.settle(60);
+    assert.equal(env.storage.cdnHost, HWOV);
+    assert.equal(env.storage.customNodeList[KEY].kept, HWOV);
+    assert.equal(p.state().cdnSelectValue, HWOV);
+    assert.equal(shown(p.els.nodeKeptBadge), true);
+    env.close();
+  });
   test("signed out: the local custom nodes are cleared on open; failed, empty: a hint and the local list untouched; the tool button opens the website", async () => {
     const out = await bootOn({ cdnMode: "custom", customHosts: ["x.custom.host"], cdnHost: "x.custom.host", autoSpeedHosts: ["x.custom.host"] });
     assert.equal(out.calls.length, 0);
