@@ -530,6 +530,27 @@
   "importToastFail": {
     "message": "Couldn't add the recommended servers to your Custom server list. Please try again later."
   },
+  "importToastAccount": {
+    "message": "Custom servers now come from the server lists in your account. Get the new speed test tool from the official website and save the result to your account."
+  },
+  "importListToastOk": {
+    "message": "Your Custom server list now uses \"{name}\" from your account ({n} servers). Choose \"Custom\" in the extension menu to use it."
+  },
+  "importListToastInUse": {
+    "message": "Your Custom server list now uses \"{name}\" from your account ({n} servers), starting now."
+  },
+  "importListToastSignedOut": {
+    "message": "Sign in to your BiBoost account in the extension first, then the list saved by the speed test tool can be applied."
+  },
+  "importListToastNotFound": {
+    "message": "This list isn't in the account you're signed in to. Make sure the extension and the speed test tool use the same account."
+  },
+  "importListToastNoAccess": {
+    "message": "\"{name}\" from your account is selected, but its servers can't be used right now."
+  },
+  "importListToastEmpty": {
+    "message": "\"{name}\" from your account is selected, but it has no servers that can be used."
+  },
   "autoDetectText": {
     "message": "Not sure which servers are fast? The official speed test tool tests 300+ servers and adds the 10 fastest to this list for you."
   },
@@ -538,6 +559,60 @@
   },
   "autoDetectBtn": {
     "message": "⚡ Auto-detect & add"
+  },
+  "nodeListToolText": {
+    "message": "Not sure which servers are fast? Run the official speed test tool on a computer to test 300+ servers and save the fastest to your account, then pick that list here."
+  },
+  "nodeListToolBtn": {
+    "message": "⚡ Get the speed test tool"
+  },
+  "nodeListLoading": {
+    "message": "Loading the server lists in your account…"
+  },
+  "nodeListSignedOut": {
+    "message": "Sign in to pick one of the server lists saved in your account."
+  },
+  "nodeListFail": {
+    "message": "Couldn't load the server lists in your account. Please try again later."
+  },
+  "nodeListNone": {
+    "message": "There are no server lists in your account yet. Finish step 1 and save the test result to your account to pick it here."
+  },
+  "nodeListPick": {
+    "message": "Choose a list"
+  },
+  "nodeListChoose": {
+    "message": "Choose a server list from your account to use its servers."
+  },
+  "nodeStep1Title": {
+    "message": "Test and save to your account"
+  },
+  "nodeStep1Saved": {
+    "message": "Lists saved in your account: {n}. Test again to update them."
+  },
+  "nodeStep2Title": {
+    "message": "Choose a list"
+  },
+  "nodeStep3Title": {
+    "message": "Choose a server"
+  },
+  "nodeListRetry": {
+    "message": "Retry"
+  },
+  "nodeKeptBadge": {
+    "message": "Previous server"
+  },
+  "nodeKeptHint": {
+    "message": "You're still using your previous server. It isn't in this list or among the choices. It keeps working, but once you switch to a server in the list, you can't pick it again."
+  },
+  "nodeFallbackHint": {
+    "message": "For now, this server from \"List\" is used. Once you choose a list from your account that can be used, its servers are used instead."
+  },
+  "nodeListNoAccess": {
+    "message": "The servers in this list can't be used right now."
+  },
+  "nodeListNoHosts": {
+    "message": "This list has no servers that can be used."
   },
   "countryMissingHint": {
     "message": "Your country isn't listed, or every server is slow? Try the closest country, or add your own servers under {link}."
@@ -643,6 +718,12 @@
   },
   "reportFailHint": {
     "message": "Please try again later, or copy the diagnostics and open an issue on GitHub."
+  },
+  "reportFailHintAccount": {
+    "message": "Please try again later. You can copy the diagnostics to keep them for now."
+  },
+  "reportErrPermissionAccount": {
+    "message": "Sending a problem report requires permission to attach diagnostics."
   },
   "reportCopy": {
     "message": "Copy diagnostics"

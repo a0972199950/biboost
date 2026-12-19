@@ -1,6 +1,7 @@
 import { test, describe, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { createHash } from "node:crypto";
 import path from "node:path";
 import { createEnv, readSrc, readSrcJson, plain, closeAll, testKey, SRC, CDN_FIXTURE, CDN_DEFAULT_HOST } from "./helpers/load.mjs";
 import { signJws } from "../scripts/lib/jws.mjs";
@@ -1535,42 +1536,69 @@ describe("report history links", () => {
     env.close();
   });
 
-  test("switch on and signed in: legacy entries map to the account page; unmapped keep GitHub; the mapping is cached for 10 minutes", async () => {
+  test("switch on and signed in: the mapping is cached for 10 minutes, per account", async () => {
     const reports = () => ({ reports: [{ id: "r_20261101_aaaaaa", legacyIssueNumber: 30 }, { id: "r_20261215_8936b4", legacyIssueNumber: null }] });
     const { env, calls } = await bootHistory({ storage: { cloudAccount: ACC }, reports });
     assert.equal(calls.length, 1);
     assert.equal(calls[0].auth, "Bearer tok");
-    assert.deepEqual(chips(env), [
-      { label: "00aa11", href: null },
-      { label: "8936b4", href: HISTORY[2].url },
-      { label: "#31", href: legacy(31).url },
-      { label: "#30", href: "https://biboost.app/en/account/reports?id=r_20261101_aaaaaa" }
-    ]);
     const cache = env.sessionStorage.reportLinkCache;
     assert.equal(cache.api, PROD);
-    assert.equal(cache.email, "a@b.c");
+    assert.equal(cache.session, createHash("sha256").update("tok").digest("hex"), "bound to the login (token hash), not the email");
+    assert.equal(cache.email, undefined);
     assert.deepEqual(cache.ids, { 30: { id: "r_20261101_aaaaaa" } });
     env.close();
     // 10 分鐘內再開 popup：用快取，不再問
     const again = await bootHistory({ storage: { cloudAccount: ACC }, session: { reportLinkCache: cache }, reports });
     assert.equal(again.calls.length, 0);
-    assert.equal(chips(again.env)[3].href, "https://biboost.app/en/account/reports?id=r_20261101_aaaaaa");
+    assert.equal(chips(again.env).at(-1).href, "https://biboost.app/en/account/reports?id=r_20261101_aaaaaa");
     again.env.close();
-    // 過期、或是別的帳號的快取：重問
+    // 過期、或是別的登入的快取（email 一樣、或是空的也一樣）：重問
     const stale = await bootHistory({ storage: { cloudAccount: ACC }, session: { reportLinkCache: { ...cache, at: Date.now() - 11 * 60 * 1000 } }, reports });
     assert.equal(stale.calls.length, 1);
     stale.env.close();
-    const other = await bootHistory({ storage: { cloudAccount: ACC }, session: { reportLinkCache: { ...cache, email: "x@y.z" } }, reports });
-    assert.equal(other.calls.length, 1);
-    other.env.close();
+    for (const email of [ACC.email, ""]) {
+      const other = await bootHistory({ storage: { cloudAccount: { ...ACC, token: "tok2", email } }, session: { reportLinkCache: cache }, reports });
+      assert.equal(other.calls.length, 1, email);
+      other.env.close();
+    }
   });
 
-  test("a failed lookup keeps GitHub links and is cached too (no retry on every popup open)", async () => {
+  test("a failed lookup keeps GitHub links and is not cached (asked again next time)", async () => {
     const { env, calls } = await bootHistory({ storage: { cloudAccount: ACC }, reports: () => { throw new TypeError("Failed to fetch"); } });
     assert.equal(calls.length, 1);
     assert.equal(chips(env)[3].href, legacy(30).url);
-    assert.deepEqual(env.sessionStorage.reportLinkCache.ids, {});
+    assert.equal(env.sessionStorage.reportLinkCache, undefined);
     env.close();
+  });
+
+  // 舊的紀錄對不到這個帳號的回報就從本機刪掉：刪了補不回來，所以只有全部條件成立才刪
+  test("legacy entries the account doesn't have are dropped, only with a complete list in hand", async () => {
+    const ok = () => ({ reports: [{ id: "r_20261101_aaaaaa", legacyIssueNumber: 30 }, { id: "r_20261215_8936b4", legacyIssueNumber: null }] });
+    const kept = (env) => env.storage.reportHistory.map((r) => r.id || r.n);
+    const { env } = await bootHistory({ storage: { cloudAccount: ACC }, reports: ok });
+    await env.settle(20);
+    assert.deepEqual(kept(env), [30, "r_20261215_8936b4", "r_20261215_00aa11"], "#31 is gone; v2 entries are never touched");
+    assert.deepEqual(chips(env), [
+      { label: "00aa11", href: null },
+      { label: "8936b4", href: HISTORY[2].url },
+      { label: "#30", href: "https://biboost.app/en/account/reports?id=r_20261101_aaaaaa" }
+    ]);
+    env.close();
+    const all = [30, 31, "r_20261215_8936b4", "r_20261215_00aa11"];
+    const cases = [
+      ["switch off", { login: false, storage: { cloudAccount: ACC }, reports: ok }],
+      ["signed out", { storage: {}, reports: ok }],
+      ["the lookup failed", { storage: { cloudAccount: ACC }, reports: () => { throw new TypeError("Failed to fetch"); } }],
+      ["a response shape we don't know", { storage: { cloudAccount: ACC }, reports: () => ({ items: [{ id: "r_1_a", legacyIssueNumber: 30 }] }) }],
+      ["an entry we can't read", { storage: { cloudAccount: ACC }, reports: () => ({ reports: [{ id: "r_1_a", legacyIssueNumber: 30 }, { id: "r_1_b", legacyIssueNumber: "31" }] }) }],
+      ["the list may be cut off at the server's limit", { storage: { cloudAccount: ACC }, reports: () => ({ reports: Array.from({ length: 200 }, (_, i) => ({ id: "r_1_" + i, legacyIssueNumber: null })) }) }]
+    ];
+    for (const [why, opts] of cases) {
+      const t = await bootHistory(opts);
+      await t.env.settle(20);
+      assert.deepEqual(kept(t.env), all, why);
+      t.env.close();
+    }
   });
 
   test("× removes a v2 entry by its id (entries without a url too)", async () => {
@@ -1580,5 +1608,182 @@ describe("report history links", () => {
     await env.settle(20);
     assert.deepEqual(env.storage.reportHistory.map((r) => r.id || r.n), [30, 31, "r_20261215_8936b4"]);
     env.close();
+  });
+});
+
+// 功能開關 account_login 開著：自訂節點列表改成從帳號的清單選，不能手動加入、移除
+describe("custom list from the account (account_login on)", () => {
+  const PROD = "https://api.biboost.app";
+  const ACC = { api: PROD, token: "tok", email: "A@B.c" };
+  const SESSION = createHash("sha256").update("tok").digest("hex");
+  const KEY = PROD + "|session:" + SESSION;
+  // customNodeList（每個帳號一份）：pick 做出 storage 的值，entry 讀出這個帳號的那一份（不含時間）
+  const pick = (id, hosts) => ({ [KEY]: { id, hosts, at: 1 } });
+  const entry = (env) => { const e = env.storage.customNodeList && env.storage.customNodeList[KEY]; if (!e) return null; const { at, ...rest } = plain(e); return rest; };
+  const ID = "a".repeat(32), NO_HOSTS = "b".repeat(32);
+  const H1 = "upos-sz-mirror08ct.bilivideo.com", H2 = "upos-sz-estgcos.bilivideo.com";
+  const LISTS = { lists: [{ id: ID, name: "Home", hosts: [H1, "evil.example", H2] }, { id: NO_HOSTS, name: "Other", hosts: null, hostCount: 4 }] };
+  let key;
+  before(async () => { key = await testKey(); });
+  async function bootOn(storage, lists = () => LISTS, session) {
+    const jws = await signJws({ iat: 1, features: { account_login: { enabled: true } } }, key.priv, "t1");
+    const env = createEnv({ htmlFile: "popup.html", session, storage: { zoneCheckedAt: Date.now(), countryAutoDone: true, featureFlags: { api: PROD, jws }, ...storage } });
+    const calls = [];
+    env.fetchHandler = (url) => {
+      if (url === PROD + "/v1/features") return { ok: true, status: 200, json: () => Promise.resolve({ ok: true, jws }) };
+      if (url === PROD + "/me/node-lists?product=ext") { calls.push(url); const body = lists(); return { ok: true, status: 200, json: () => Promise.resolve(body) }; }
+      throw new TypeError("Failed to fetch");
+    };
+    ["theme.js", "i18n.js", "common.js", "lottery-text.js", "features.js", "cdn-list.js", "cloud.js"].forEach((f) => env.load(f));
+    env.window.BBFeatures.PUBLIC_KEYS.t1 = key.pub;
+    env.load("popup.js");
+    await env.settle(60);
+    return { env, calls, p: env.internals("popup") };
+  }
+  const shown = (el) => el.style.display !== "none";
+
+  test("no manual add or remove; only the picked list's whitelisted hosts are used, the local list is never touched", async () => {
+    const { env, calls, p } = await bootOn({ cloudAccount: ACC, cdnMode: "custom", customHosts: ["x.custom.host"], cdnHost: "x.custom.host" });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(plain(p.state().customHosts), [], "nothing picked yet: the local list does not count");
+    assert.deepEqual(plain(p.activeHosts()), []);
+    assert.equal(shown(p.els.customAddRow), false);
+    assert.equal(shown(p.els.nodeListBox), true);
+    assert.equal(p.els.cdnSelectList.querySelector(".cdnOptDel"), null);
+    const sel = p.els.nodeListSelect;
+    assert.deepEqual([...sel.options].map((o) => o.value), ["", ID, NO_HOSTS], "nothing picked yet: placeholder first");
+    sel.value = ID;
+    sel.dispatchEvent(new env.window.Event("change"));
+    await env.settle(40);
+    assert.deepEqual(env.storage.customHosts, ["x.custom.host"], "the local list stays (it comes back when the switch is off)");
+    assert.equal(env.storage.cdnHost, H1);
+    assert.deepEqual(entry(env), { id: ID, hosts: [H1, H2] });
+    assert.deepEqual(plain(p.state().customHosts), [H1, H2]);
+    assert.equal(p.els.cdnSelectList.querySelector(".cdnOptDel"), null);
+    sel.value = NO_HOSTS;
+    sel.dispatchEvent(new env.window.Event("change"));
+    await env.settle(40);
+    assert.deepEqual(entry(env).hosts, [], "hosts not available: an empty list");
+    assert.deepEqual(plain(p.state().customHosts), []);
+    assert.deepEqual(env.storage.customHosts, ["x.custom.host"]);
+    assert.equal(p.els.nodeListHint.textContent, p.t("nodeListNoAccess"));
+    env.close();
+  });
+
+  test("nothing picked yet: the list moved over at sign-up is picked automatically", async () => {
+    const MIGRATED = "c".repeat(32);
+    const lists = () => ({ lists: [LISTS.lists[0], { id: MIGRATED, name: "Moved", source: "migrated", hosts: [H2] }] });
+    const { env, p } = await bootOn({ cloudAccount: ACC, cdnMode: "custom", customHosts: ["x.custom.host"], cdnHost: "x.custom.host" }, lists);
+    assert.deepEqual(entry(env), { id: MIGRATED, hosts: [H2] });
+    assert.equal(env.storage.cdnHost, H2);
+    assert.deepEqual(plain(p.state().customHosts), [H2]);
+    assert.equal(p.els.nodeListSelect.value, MIGRATED);
+    env.close();
+    // 已經選了別的：不換成搬過去的那一份
+    const picked = await bootOn({ cloudAccount: ACC, cdnMode: "custom", customNodeList: pick(ID, [H1, H2]), cdnHost: H1 }, lists);
+    assert.equal(entry(picked.env).id, ID);
+    picked.env.close();
+  });
+
+  test("the picked list was deleted from the account: forget it, then pick the moved-over one if there is one", async () => {
+    const GONE = "d".repeat(32), MIGRATED = "c".repeat(32);
+    const base = { cloudAccount: ACC, cdnMode: "custom", customNodeList: pick(GONE, [H1]), cdnHost: H1 };
+    const none = await bootOn(base);
+    assert.equal(entry(none.env), null);
+    assert.deepEqual(plain(none.p.state().customHosts), []);
+    assert.equal(none.p.els.nodeListHint.textContent, none.p.t("nodeListChoose"));
+    none.env.close();
+    const moved = await bootOn(base, () => ({ lists: [...LISTS.lists, { id: MIGRATED, name: "Moved", source: "migrated", hosts: [H2] }] }));
+    assert.deepEqual(entry(moved.env), { id: MIGRATED, hosts: [H2] });
+    moved.env.close();
+    // 拿不到清單：選擇不動
+    const failed = await bootOn(base, () => { throw new Error("down"); });
+    assert.deepEqual(entry(failed.env), { id: GONE, hosts: [H1] });
+    failed.env.close();
+  });
+
+  test("the switch is read before the custom list is worked out: the picked node is not replaced by the local list's", async () => {
+    const { env, p } = await bootOn({ cloudAccount: ACC, cdnMode: "custom", customHosts: ["x.custom.host"], customNodeList: pick(ID, [H1, H2]), cdnHost: H2, autoSpeedHosts: [H1, H2] });
+    assert.equal(env.storage.cdnHost, H2);
+    assert.deepEqual(plain(env.storage.autoSpeedHosts), [H1, H2]);
+    assert.deepEqual(plain(p.state().customHosts), [H1, H2]);
+    env.close();
+  });
+
+  test("the pick changed elsewhere (import from a page) while the popup is open: the list menu follows", async () => {
+    const NEW = "e".repeat(32);
+    let lists = LISTS;
+    const { env, calls, p } = await bootOn({ cloudAccount: ACC, cdnMode: "custom", customNodeList: pick(ID, [H1, H2]), cdnHost: H1 }, () => lists);
+    assert.equal(p.els.nodeListSelect.value, ID);
+    env.chrome.storage.local.set({ customNodeList: pick(NO_HOSTS, []) });
+    await env.settle(30);
+    assert.equal(p.els.nodeListSelect.value, NO_HOSTS);
+    assert.equal(p.els.nodeListHint.textContent, p.t("nodeListNoAccess"));
+    // 剛建的清單（畫面上的清單裡沒有）：重新拿清單（套用時 useNodeList 刪了清單的快取）
+    lists = { lists: [...LISTS.lists, { id: NEW, name: "New", hosts: [H2] }] };
+    await new Promise((r) => env.chrome.storage.session.remove("nodeListCache", r));
+    env.chrome.storage.local.set({ customNodeList: pick(NEW, [H2]) });
+    await env.settle(40);
+    assert.equal(calls.length, 2);
+    assert.equal(p.els.nodeListSelect.value, NEW);
+    env.close();
+  });
+
+  test("the account's lists are cached for 10 minutes, per account; picking a list drops the cache", async () => {
+    const cache = (at, session = SESSION) => ({ nodeListCache: { api: PROD, session, at, lists: LISTS.lists } });
+    const base = { cloudAccount: ACC, cdnMode: "custom", customNodeList: pick(ID, [H1, H2]), cdnHost: H1 };
+    const fresh = await bootOn(base, undefined, cache(Date.now() - 60000));
+    assert.equal(fresh.calls.length, 0, "fresh cache: no request");
+    assert.equal(fresh.p.els.nodeListSelect.value, ID);
+    fresh.p.els.nodeListSelect.value = NO_HOSTS;
+    fresh.p.els.nodeListSelect.dispatchEvent(new fresh.env.window.Event("change"));
+    await fresh.env.settle(40);
+    assert.equal(fresh.env.sessionStorage.nodeListCache, undefined, "picked: asked again next time");
+    fresh.env.close();
+    const stale = await bootOn(base, undefined, cache(Date.now() - 11 * 60000));
+    assert.equal(stale.calls.length, 1, "older than 10 minutes");
+    assert.ok(stale.env.sessionStorage.nodeListCache.at > Date.now() - 60000);
+    stale.env.close();
+    const other = await bootOn(base, undefined, cache(Date.now(), "0".repeat(64)));
+    assert.equal(other.calls.length, 1, "another login's cache");
+    other.env.close();
+    const failed = await bootOn(base, () => { throw new Error("down"); });
+    assert.equal(failed.env.sessionStorage.nodeListCache, undefined, "failures are not cached");
+    failed.env.close();
+  });
+
+  // 背景接手時保留的節點剛好是已經從清單拿掉的舊節點（hwov）：popup 打開時不可以把它當成舊設定換掉
+  test("the node kept at takeover stays when the popup opens, even a node removed from the list", async () => {
+    const HWOV = "upos-sz-mirrorhwov.bilivideo.com";
+    const { env, p } = await bootOn({ cloudAccount: ACC, cdnMode: "custom", cdnHost: HWOV, customHosts: [HWOV], autoSpeedHosts: [H1, H2], customNodeList: { [KEY]: { id: ID, hosts: [H1, H2], at: 1, kept: HWOV } } });
+    await env.settle(60);
+    assert.equal(env.storage.cdnHost, HWOV);
+    assert.equal(env.storage.customNodeList[KEY].kept, HWOV);
+    assert.equal(p.state().cdnSelectValue, HWOV);
+    assert.equal(shown(p.els.nodeKeptBadge), true);
+    assert.equal(p.els.cdnSelectName.textContent, "hwov", "the kept node shows its short name, not 'Unlisted server'");
+    env.close();
+  });
+  test("signed out: the local custom nodes are cleared on open; failed, empty: a hint and the local list untouched; the tool button opens the website", async () => {
+    const out = await bootOn({ cdnMode: "custom", customHosts: ["x.custom.host"], cdnHost: "x.custom.host", autoSpeedHosts: ["x.custom.host"] });
+    assert.equal(out.calls.length, 0);
+    assert.deepEqual(plain(out.env.storage.customHosts), []);
+    assert.equal(out.env.storage.cdnHost, DEFAULT_HOST);
+    assert.deepEqual(plain(out.env.storage.autoSpeedHosts), []);
+    assert.equal(out.p.state().cdnSelectValue, DEFAULT_HOST, "the popup shows the cleared setting");
+    assert.equal(shown(out.p.els.nodeListLogin), true);
+    assert.equal(out.p.els.nodeListHint.textContent, out.p.t("nodeListSignedOut"));
+    out.env.document.getElementById("autoDetectBtn").click();
+    await out.env.settle(20);
+    assert.equal(out.env.createdTabs.at(-1).url.split("?")[0], "https://biboost.app/en/speedtest");
+    out.env.close();
+    const failed = await bootOn({ cloudAccount: ACC, cdnMode: "custom", customHosts: ["x.custom.host"], cdnHost: "x.custom.host" }, () => ({ lists: [{ id: "not-an-id", name: "x", hosts: [] }] }));
+    assert.equal(failed.p.els.nodeListHint.textContent, failed.p.t("nodeListFail"));
+    assert.deepEqual(failed.env.storage.customHosts, ["x.custom.host"]);
+    failed.env.close();
+    const empty = await bootOn({ cloudAccount: ACC, cdnMode: "custom", customHosts: [], cdnHost: DEFAULT_HOST }, () => ({ lists: [] }));
+    assert.equal(empty.p.els.nodeListHint.textContent, empty.p.t("nodeListNone"));
+    assert.equal(shown(empty.p.els.nodeListSelect), false);
+    empty.env.close();
   });
 });

@@ -530,6 +530,27 @@
   "importToastFail": {
     "message": "沒辦法把測速推薦的伺服器加入「自訂伺服器列表」，請稍後再試一次。"
   },
+  "importToastAccount": {
+    "message": "自訂伺服器改成從帳號的伺服器清單選用。請到官方網站下載新版測速工具，測完存進帳號。"
+  },
+  "importListToastOk": {
+    "message": "已將「自訂伺服器列表」換成帳號裡的「{name}」（{n} 個伺服器），在擴充選單選擇它即可使用。"
+  },
+  "importListToastInUse": {
+    "message": "已將「自訂伺服器列表」換成帳號裡的「{name}」（{n} 個伺服器），現在就會使用。"
+  },
+  "importListToastSignedOut": {
+    "message": "請先在擴充登入 BiBoost 帳號，測速工具存的清單才會套用。"
+  },
+  "importListToastNotFound": {
+    "message": "這份清單不在目前登入的帳號裡，請確認擴充和測速工具登入的是同一個帳號。"
+  },
+  "importListToastNoAccess": {
+    "message": "已選用帳號裡的「{name}」，但目前無法使用這份清單裡的伺服器。"
+  },
+  "importListToastEmpty": {
+    "message": "已選用帳號裡的「{name}」，但這份清單裡沒有可以使用的伺服器。"
+  },
   "autoDetectText": {
     "message": "不知道哪些伺服器快？官方測速工具會測遍 300 多個伺服器，自動把最快的 10 個加入列表。"
   },
@@ -538,6 +559,60 @@
   },
   "autoDetectBtn": {
     "message": "⚡ 自動偵測並加入"
+  },
+  "nodeListToolText": {
+    "message": "不知道哪些伺服器快？在電腦上用官方測速工具測遍 300 多個伺服器，把最快的存進帳號，就能在這裡選用。"
+  },
+  "nodeListToolBtn": {
+    "message": "⚡ 下載測速工具"
+  },
+  "nodeListLoading": {
+    "message": "正在讀取帳號裡的伺服器清單…"
+  },
+  "nodeListSignedOut": {
+    "message": "登入後就能從帳號存的伺服器清單中選一份使用。"
+  },
+  "nodeListFail": {
+    "message": "讀不到帳號裡的伺服器清單，請稍後再試。"
+  },
+  "nodeListNone": {
+    "message": "帳號裡還沒有伺服器清單。完成第 1 步、把測速結果存進帳號，就能在這裡選用。"
+  },
+  "nodeListPick": {
+    "message": "選擇一份清單"
+  },
+  "nodeListChoose": {
+    "message": "選一份帳號裡的伺服器清單，就會用它的伺服器。"
+  },
+  "nodeStep1Title": {
+    "message": "測速並存進帳號"
+  },
+  "nodeStep1Saved": {
+    "message": "帳號裡已有 {n} 份清單。想更新就再測一次。"
+  },
+  "nodeStep2Title": {
+    "message": "選一份清單"
+  },
+  "nodeStep3Title": {
+    "message": "選要用的伺服器"
+  },
+  "nodeListRetry": {
+    "message": "重試"
+  },
+  "nodeKeptBadge": {
+    "message": "保留的舊伺服器"
+  },
+  "nodeKeptHint": {
+    "message": "目前用的是之前的伺服器，它不在這份清單裡，也不在可選的項目中。它會照常使用；換成清單裡的伺服器之後，就選不回它。"
+  },
+  "nodeFallbackHint": {
+    "message": "目前先用「清單選擇」裡的這個伺服器。選好可以使用的帳號清單後，就會改用清單裡的伺服器。"
+  },
+  "nodeListNoAccess": {
+    "message": "目前無法使用這份清單裡的伺服器。"
+  },
+  "nodeListNoHosts": {
+    "message": "這份清單裡沒有可以使用的伺服器。"
   },
   "countryMissingHint": {
     "message": "沒有你的國家？全部伺服器都很慢？試試最接近的國家，或是{link}。"
@@ -643,6 +718,12 @@
   },
   "reportFailHint": {
     "message": "請稍後再試，或複製診斷資料後到 GitHub 開 issue。"
+  },
+  "reportFailHintAccount": {
+    "message": "請稍後再試；也可以先複製診斷資料留著。"
+  },
+  "reportErrPermissionAccount": {
+    "message": "需要你允許附上診斷資料才能送出問題回報。"
   },
   "reportCopy": {
     "message": "複製診斷資料"

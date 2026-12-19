@@ -171,13 +171,16 @@
   }
   function pushNames() {
     try {
-      chrome.storage.local.get({ cdnList: null, customHosts: [], uiMsgs: null }, function (items) {
+      chrome.storage.local.get({ cdnList: null, customHosts: [], customNodeList: null, uiMsgs: null }, function (items) {
         var names = {};
         listOptions(items.cdnList).forEach(function (o, i) {
           if (!o || typeof o.value !== "string" || o.value === "backup") return;
           names[o.value] = typeof o.name === "string" && o.name ? o.name : localMsg(items.uiMsgs, "nodeFallbackName").replace("{n}", i + 1);
         });
-        (Array.isArray(items.customHosts) ? items.customHosts : []).forEach(function (h) { if (typeof h === "string" && !names[h]) names[h] = h; });
+        // 自訂節點：本機的列表與各帳號在帳號清單選的那一份（account_login 開著時用後者，見 cloud.js 的 customNodeList）都列進去，只是顯示用
+        var listHosts = [], picks = items.customNodeList;
+        if (picks && typeof picks === "object") Object.keys(picks).forEach(function (k) { if (picks[k] && Array.isArray(picks[k].hosts)) listHosts = listHosts.concat(picks[k].hosts); });
+        (Array.isArray(items.customHosts) ? items.customHosts : []).concat(listHosts).forEach(function (h) { if (typeof h === "string" && !names[h]) names[h] = h; });
         try { window.localStorage.setItem(NAMES_KEY, JSON.stringify(names)); } catch (e) {}
         try { window.postMessage({ __cdnSwitcher: 1, dir: "names", payload: names }, "*"); } catch (e) {}
       });
@@ -203,10 +206,35 @@
 
   // 測速工具（CDNSpeedTest.exe）測完後會用瀏覽器開 https://www.bilibili.com/#cdnsw-import=1.<host>,<host>…，
   // 這裡把節點交給 background 接到「自訂節點列表」後面（background 只收節點清單裡有的節點），
-  // 拿掉網址上的 hash 免得重新整理又匯入一次，再在頁面上提示結果
+  // 拿掉網址上的 hash 免得重新整理又匯入一次，再在頁面上提示結果。
+  // 功能開關 account_login 開著時 background 不收這種網址（reason: "account"），提示改用新版測速工具。
+  // 新版測速工具把清單存進帳號，開的是只帶清單編號的 #cdnsw-import=2.<32 碼小寫 hex>：交給 background 套用帳號裡的那一份（importList）
   var IMPORT_RE = /^#cdnsw-import=1\.([a-z0-9.,-]+)$/i;
+  var IMPORT_LIST_RE = /^#cdnsw-import=2\.([0-9a-f]{32})$/;
+  var IMPORT_LIST_TOAST = { "signed-out": "importListToastSignedOut", "not-found": "importListToastNotFound", "no-access": "importListToastNoAccess", empty: "importListToastEmpty" };
+  function importToast(key, n, name) {
+    try {
+      chrome.storage.local.get({ uiMsgs: null }, function (items) {
+        showImportToast(localMsg(items.uiMsgs, key).replace("{n}", n).replace("{name}", function () { return name || ""; }));
+      });
+    } catch (e) {}
+  }
+  // 功能開關關著時 background 回 off：什麼都不做（hash 也留著，跟以前不認得這種網址時一樣）
+  function importList(id) {
+    try {
+      chrome.runtime.sendMessage({ type: "CDN_SWITCHER_IMPORT_LIST", id: id }, function (r) {
+        void chrome.runtime.lastError;
+        if (r && r.off) return;
+        try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+        // 成功：已經在用自訂節點列表就是「現在就會使用」，否則提示去擴充選單選它
+        importToast(r && r.ok ? (r.active ? "importListToastInUse" : "importListToastOk") : (r && IMPORT_LIST_TOAST[r.reason]) || "importToastFail", r && r.total, r && r.name);
+      });
+    } catch (e) {}
+  }
   function importFromHash() {
     if (window.top !== window) return;
+    var list = IMPORT_LIST_RE.exec(location.hash || "");
+    if (list) { importList(list[1]); return; }
     var m = IMPORT_RE.exec(location.hash || "");
     if (!m) return;
     try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
@@ -214,12 +242,8 @@
     try {
       chrome.runtime.sendMessage({ type: "CDN_SWITCHER_IMPORT_CUSTOM", hosts: hosts }, function (r) {
         void chrome.runtime.lastError;
-        var key = !r || !r.ok ? "importToastFail" : r.added ? "importToastOk" : "importToastNone";
-        try {
-          chrome.storage.local.get({ uiMsgs: null }, function (items) {
-            showImportToast(localMsg(items.uiMsgs, key).replace("{n}", r && r.added));
-          });
-        } catch (e) {}
+        var key = r && r.reason === "account" ? "importToastAccount" : !r || !r.ok ? "importToastFail" : r.added ? "importToastOk" : "importToastNone";
+        importToast(key, r && r.added);
       });
     } catch (e) {}
   }
@@ -246,7 +270,7 @@
       if (area !== "local") return;
       loadAndPush();
       if (changes.uiMsgs) pushMessages();
-      if (changes.cdnList || changes.customHosts || changes.uiMsgs) pushNames();
+      if (changes.cdnList || changes.customHosts || changes.customNodeList || changes.uiMsgs) pushNames();
     });
   } catch (e) {}
 
@@ -471,7 +495,7 @@
   // Test seam: only the unit-test harness (test/helpers/load.mjs) defines __BCS_TEST__.
   if (globalThis.__BCS_TEST__ && typeof globalThis.__BCS_TEST__.register === "function") {
     globalThis.__BCS_TEST__.register("bridge", {
-      IMPORT_RE: IMPORT_RE, importFromHash: importFromHash, DEFAULTS: DEFAULTS,
+      IMPORT_RE: IMPORT_RE, IMPORT_LIST_RE: IMPORT_LIST_RE, importFromHash: importFromHash, DEFAULTS: DEFAULTS,
       speedTest: function () { return speedTest; }, latestDebug: function () { return latestDebug; }, latestAutoTest: function () { return latestAutoTest; },
       markOwnClick: function () { ownClickAt = Date.now(); } // jsdom 造不出 isTrusted 的点击
     });
