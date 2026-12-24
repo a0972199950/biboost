@@ -462,7 +462,7 @@ describe("survey-core：說明頁、說明、按鈕、只給還沒登記的人",
     assert.throws(() => C.cleanAnswers(d, { choose: "nope" }, false), /bad_answer/);
   });
 
-  test("resolve：選項只下發白名單裡的 action；帶上 endsAt 與 unregisteredOnly；用到新功能的問卷要 2.13.0", () => {
+  test("resolve：選項只下發白名單裡的 action；帶上 endsAt 與 unregisteredOnly；用到新功能的問卷要 2.13.0，登記問卷要 2.13.1", () => {
     const d = regDef();
     d.questions[1].options[0].action = "run_js"; // 驗證會擋；萬一存進去了也不下發
     d.endsAt = Date.UTC(2027, 0, 1);
@@ -471,7 +471,9 @@ describe("survey-core：說明頁、說明、按鈕、只給還沒登記的人",
     assert.equal(r.endsAt, Date.UTC(2027, 0, 1));
     assert.equal(r.unregisteredOnly, true);
     assert.equal(r.questions[0].description.en, "<p>until {endsAt}</p>");
-    assert.equal(r.minExtVersion, "2.13.0");
+    assert.equal(r.minExtVersion, "2.13.1");
+    assert.ok(C.cmpVersion("2.13.0", r.minExtVersion) < 0, "2.13.0 拿不到登記問卷");
+    assert.ok(C.cmpVersion("2.13.1", r.minExtVersion) >= 0, "2.13.1 拿得到登記問卷");
     const base = sampleDef();
     assert.equal(C.minExtVersion(base), C.BASE_EXT_VERSION);
     for (const change of [
@@ -479,8 +481,9 @@ describe("survey-core：說明頁、說明、按鈕、只給還沒登記的人",
       (x) => { x.audience.unregisteredOnly = true; },
       (x) => { x.questions.push({ id: "z", type: "info", text: L("z") }); },
       (x) => { x.questions[4].display = "buttons"; },
-      (x) => { x.registration = true; },
     ]) { const x = sampleDef(); change(x); assert.equal(C.minExtVersion(x), "2.13.0"); }
+    const reg = sampleDef(); reg.registration = true;
+    assert.equal(C.minExtVersion(reg), "2.13.1");
     assert.equal(C.audienceMatch(d, "TW", "en"), true, "伺服器不看 unregisteredOnly");
     assert.equal(C.resolve(sampleDef(), "TW").unregisteredOnly, undefined);
     assert.equal(r.registration, undefined, "登記問卷的旗標不下發（伺服器直接讀定義）");

@@ -55,7 +55,9 @@ var BBSurveyCore = (function () {
   var BASE_EXT_VERSION = "2.10.1";
   var FEATURE_SINCE = {
     "type:info": "2.13.0", "display:buttons": "2.13.0", "action:close": "2.13.0", "action:open_registration": "2.13.0",
-    description: "2.13.0", "audience.unregisteredOnly": "2.13.0", registration: "2.13.0"
+    description: "2.13.0", "audience.unregisteredOnly": "2.13.0",
+    // 2.13.0 畫得出登記問卷，但登記成功時不會認領舊的問題回報（2.13.1 才有，而且只在登記當下送一次），所以要 2.13.1
+    registration: "2.13.1"
   };
   var CN = "CN"; // 中國大陸一律不顯示問卷
 
